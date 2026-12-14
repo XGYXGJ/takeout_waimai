@@ -51,10 +51,11 @@ public class AdminController {
     @GetMapping("/riders")
     public R<Map<String, Object>> riders(@RequestParam(required = false) Integer auditStatus,
                                          @RequestParam(required = false) Integer workStatus,
+                                         @RequestParam(required = false) String city,
                                          @RequestParam(required = false) String keyword,
                                          @RequestParam(defaultValue = "1") int page,
                                          @RequestParam(defaultValue = "10") int size) {
-        return R.ok(adminService.riders(auditStatus, workStatus, keyword, page, size));
+        return R.ok(adminService.riders(auditStatus, workStatus, city, keyword, page, size));
     }
 
     @GetMapping("/riders/{id}/detail")

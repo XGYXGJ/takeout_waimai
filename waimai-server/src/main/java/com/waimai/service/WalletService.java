@@ -1,0 +1,798 @@
+package com.waimai.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.waimai.client.PaymentClient;
+import com.waimai.common.exception.BizException;
+import com.waimai.common.result.ResultCode;
+import com.waimai.common.util.OrderNoUtil;
+import com.waimai.entity.Merchant;
+import com.waimai.entity.Orders;
+import com.waimai.entity.Rider;
+import com.waimai.entity.WalletAccount;
+import com.waimai.entity.WalletLedger;
+import com.waimai.entity.WalletTrade;
+import com.waimai.mapper.MerchantMapper;
+import com.waimai.mapper.RiderMapper;
+import com.waimai.mapper.WalletAccountMapper;
+import com.waimai.mapper.WalletLedgerMapper;
+import com.waimai.mapper.WalletTradeMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * 商家与骑手统一钱包服务（方案 B：单钱包合一 + 复用用户端扫码收银台）。
+ * <ul>
+ *   <li>订单送达自动入账（幂等防重）；</li>
+ *   <li>商家推广点击扣费直接扣商家钱包；</li>
+ *   <li>售后退款/赔付优先扣商家钱包，不足时生成差额扫码补缴单，扫码完成后自动完结工单退款；</li>
+ *   <li>扫码提现采用 balance → frozen_balance 原子冻结防双花，扫码确认扣冻结、取消/超时自动解冻。</li>
+ * </ul>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class WalletService {
+
+    public static final String OWNER_MERCHANT = "MERCHANT";
+    public static final String OWNER_RIDER = "RIDER";
+    public static final String TRADE_PREFIX = "WT";
+
+    public static final String BIZ_WALLET_RECHARGE = "WALLET_RECHARGE";
+    public static final String BIZ_AD_RECHARGE = "AD_RECHARGE";
+    public static final String BIZ_WALLET_WITHDRAW = "WALLET_WITHDRAW";
+    public static final String BIZ_REFUND_MAKEUP = "REFUND_MAKEUP";
+    public static final String BIZ_DEBT_REPAY = "DEBT_REPAY";
+
+    private final WalletAccountMapper accountMapper;
+    private final WalletLedgerMapper ledgerMapper;
+    private final WalletTradeMapper tradeMapper;
+    private final MerchantMapper merchantMapper;
+    private final RiderMapper riderMapper;
+    private final PaymentClient paymentClient;
+    private final OrderNoUtil orderNoUtil;
+    private final SysConfigService sysConfigService;
+    private final NotificationService notificationService;
+    private final ObjectProvider<ImService> imServiceProvider;
+
+    /* ==================== 账户获取 ==================== */
+
+    public Merchant requireMerchantByUser(Long userId) {
+        Merchant m = merchantMapper.selectOne(new QueryWrapper<Merchant>().eq("user_id", userId));
+        if (m == null) throw new BizException("当前账号未绑定商家");
+        return m;
+    }
+
+    public Rider requireRiderByUser(Long userId) {
+        Rider r = riderMapper.selectOne(new QueryWrapper<Rider>().eq("user_id", userId));
+        if (r == null) throw new BizException("当前账号未绑定骑手");
+        return r;
+    }
+
+    public WalletAccount getOrCreateMerchantWallet(Long merchantId) {
+        Merchant m = merchantMapper.selectById(merchantId);
+        if (m == null) throw new BizException("商家不存在");
+        return getOrCreateAccount(OWNER_MERCHANT, merchantId, m.getUserId());
+    }
+
+    public WalletAccount getOrCreateRiderWallet(Long riderId) {
+        Rider r = riderMapper.selectById(riderId);
+        if (r == null) throw new BizException("骑手不存在");
+        return getOrCreateAccount(OWNER_RIDER, riderId, r.getUserId());
+    }
+
+    public WalletAccount getOrCreateAccount(String ownerType, Long ownerId, Long userId) {
+        WalletAccount acc = accountMapper.selectOne(new QueryWrapper<WalletAccount>()
+                .eq("owner_type", ownerType)
+                .eq("owner_id", ownerId));
+        if (acc != null) return acc;
+
+        WalletAccount created = new WalletAccount();
+        created.setOwnerType(ownerType);
+        created.setOwnerId(ownerId);
+        created.setUserId(userId == null ? 0L : userId);
+        created.setBalance(BigDecimal.ZERO);
+        created.setFrozenBalance(BigDecimal.ZERO);
+        created.setTotalIncome(BigDecimal.ZERO);
+        created.setTotalExpense(BigDecimal.ZERO);
+        created.setTotalRecharge(BigDecimal.ZERO);
+        created.setTotalWithdraw(BigDecimal.ZERO);
+        try {
+            accountMapper.insert(created);
+            return created;
+        } catch (DuplicateKeyException dup) {
+            return accountMapper.selectOne(new QueryWrapper<WalletAccount>()
+                    .eq("owner_type", ownerType)
+                    .eq("owner_id", ownerId));
+        }
+    }
+
+    /* ==================== 钱包概览 & 流水查询 ==================== */
+
+    public Map<String, Object> overview(String ownerType, Long ownerId, Long userId) {
+        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
+        expireStaleTrades(acc.getId());
+        acc = accountMapper.selectById(acc.getId());
+
+        BigDecimal bal = safe(acc.getBalance());
+        BigDecimal frozen = safe(acc.getFrozenBalance());
+        BigDecimal debt = bal.compareTo(BigDecimal.ZERO) < 0 ? bal.abs() : BigDecimal.ZERO;
+
+        BigDecimal minWithdraw = getConfigDecimal("wallet.withdraw.min_amount", new BigDecimal("1.00"), new BigDecimal("0.01"));
+        BigDecimal feeRate = getConfigDecimal("wallet.withdraw.fee_rate", BigDecimal.ZERO, BigDecimal.ZERO);
+        if (feeRate.compareTo(new BigDecimal("0.10")) > 0) feeRate = new BigDecimal("0.10");
+        BigDecimal dailyLimit = getConfigDecimal("wallet.withdraw.daily_limit", new BigDecimal("5000.00"), new BigDecimal("1.00"));
+        BigDecimal todayWithdrawn = todayWithdrawSum(acc.getId());
+
+        List<WalletTrade> pending = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
+                .eq("account_id", acc.getId())
+                .eq("status", "CREATED")
+                .orderByDesc("id")
+                .last("LIMIT 5"));
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("accountId", acc.getId());
+        out.put("ownerType", acc.getOwnerType());
+        out.put("ownerId", acc.getOwnerId());
+        out.put("balance", bal);
+        out.put("frozenBalance", frozen);
+        out.put("debtAmount", debt);
+        out.put("inDebt", debt.compareTo(BigDecimal.ZERO) > 0);
+        out.put("totalIncome", safe(acc.getTotalIncome()));
+        out.put("totalExpense", safe(acc.getTotalExpense()));
+        out.put("totalRecharge", safe(acc.getTotalRecharge()));
+        out.put("totalWithdraw", safe(acc.getTotalWithdraw()));
+        out.put("minWithdrawAmount", minWithdraw);
+        out.put("withdrawFeeRate", feeRate);
+        out.put("dailyWithdrawLimit", dailyLimit);
+        out.put("todayWithdrawn", todayWithdrawn);
+        out.put("todayWithdrawRemain", dailyLimit.subtract(todayWithdrawn).max(BigDecimal.ZERO));
+        out.put("pendingTrades", pending.stream().map(this::tradeVo).toList());
+        return out;
+    }
+
+    public Map<String, Object> ledgers(String ownerType, Long ownerId, Long userId,
+                                       String bizType, String direction, int page, int size) {
+        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
+        int safePage = Math.max(1, page);
+        int safeSize = Math.max(1, Math.min(50, size));
+        QueryWrapper<WalletLedger> qw = new QueryWrapper<WalletLedger>()
+                .eq("account_id", acc.getId());
+        if (bizType != null && !bizType.isBlank()) {
+            qw.eq("biz_type", bizType.trim().toUpperCase());
+        }
+        if (direction != null && !direction.isBlank()) {
+            qw.eq("direction", direction.trim().toUpperCase());
+        }
+        qw.orderByDesc("id");
+        Page<WalletLedger> p = ledgerMapper.selectPage(new Page<>(safePage, safeSize), qw);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total", p.getTotal());
+        out.put("page", safePage);
+        out.put("size", safeSize);
+        out.put("records", p.getRecords().stream().map(this::ledgerVo).toList());
+        return out;
+    }
+
+    public List<Map<String, Object>> recentTrades(String ownerType, Long ownerId, Long userId, int limit) {
+        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
+        expireStaleTrades(acc.getId());
+        int n = Math.max(1, Math.min(50, limit));
+        return tradeMapper.selectList(new QueryWrapper<WalletTrade>()
+                        .eq("account_id", acc.getId())
+                        .orderByDesc("id")
+                        .last("LIMIT " + n))
+                .stream().map(this::tradeVo).toList();
+    }
+
+    /* ==================== 业务资金入账 / 扣款 ==================== */
+
+    /**
+     * 订单送达（DELIVERED）自动结算收入至商家与骑手钱包（按 refId 幂等防重）。
+     */
+    @Transactional
+    public void settleOrderIncome(Orders order) {
+        if (order == null || order.getId() == null) return;
+        if (order.getMerchantId() != null && order.getMerchantIncome() != null
+                && order.getMerchantIncome().compareTo(BigDecimal.ZERO) > 0) {
+            creditOrderIncome(OWNER_MERCHANT, order.getMerchantId(), order.getMerchantIncome(), order);
+        }
+        if (order.getRiderId() != null && order.getRiderIncome() != null
+                && order.getRiderIncome().compareTo(BigDecimal.ZERO) > 0) {
+            creditOrderIncome(OWNER_RIDER, order.getRiderId(), order.getRiderIncome(), order);
+        }
+    }
+
+    private void creditOrderIncome(String ownerType, Long ownerId, BigDecimal income, Orders order) {
+        Long exists = ledgerMapper.selectCount(new QueryWrapper<WalletLedger>()
+                .eq("owner_type", ownerType)
+                .eq("owner_id", ownerId)
+                .eq("biz_type", "ORDER_INCOME")
+                .eq("ref_id", order.getId()));
+        if (exists != null && exists > 0) return;
+
+        WalletAccount acc = OWNER_MERCHANT.equals(ownerType)
+                ? getOrCreateMerchantWallet(ownerId)
+                : getOrCreateRiderWallet(ownerId);
+
+        BigDecimal amt = income.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal before = safe(acc.getBalance());
+        BigDecimal after = before.add(amt);
+
+        accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                .setSql("balance = balance + " + amt.toPlainString()
+                        + ", total_income = total_income + " + amt.toPlainString())
+                .eq("id", acc.getId()));
+
+        String remark = OWNER_MERCHANT.equals(ownerType)
+                ? "订单 " + order.getOrderNo() + " 送达结算收入"
+                : "订单 " + order.getOrderNo() + " 配送完成收入";
+        if (before.compareTo(BigDecimal.ZERO) < 0) {
+            remark += "（已自动抵扣历史欠款）";
+        }
+        insertLedger(acc, "ORDER_INCOME", "IN", amt, before, after, order.getId(), order.getOrderNo(), remark);
+        syncMerchantBalanceShadow(ownerType, ownerId, after);
+    }
+
+    /**
+     * 商家搜索推广点击原子扣费（方案 B 直接扣商家统一钱包）。
+     * 余额不足时返回 false，不产生负余额。
+     */
+    @Transactional
+    public boolean deductAdClick(Long merchantId, BigDecimal amount, Long campaignId, String keyword) {
+        if (merchantId == null || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return false;
+        WalletAccount acc = getOrCreateMerchantWallet(merchantId);
+        BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
+        int affected = accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                .setSql("balance = balance - " + amt.toPlainString()
+                        + ", total_expense = total_expense + " + amt.toPlainString())
+                .eq("id", acc.getId())
+                .ge("balance", amt));
+        if (affected == 0) return false;
+
+        WalletAccount latest = accountMapper.selectById(acc.getId());
+        BigDecimal after = safe(latest.getBalance());
+        BigDecimal before = after.add(amt);
+        insertLedger(acc, "AD_CLICK", "OUT", amt, before, after, campaignId, null,
+                "搜索推广点击扣费（关键词：" + (keyword == null ? "" : keyword) + "）");
+        syncMerchantBalanceShadow(OWNER_MERCHANT, merchantId, after);
+        return true;
+    }
+
+    /**
+     * 商家同意售后退款/赔付工单时优先从商家钱包原子扣款。
+     * 余额足够扣成功返回 true；不足返回 false（调用方据此转入扫码补缴差额流程）。
+     */
+    @Transactional
+    public boolean tryDeductMerchantRefund(Long merchantId, BigDecimal amount, Long refId, String refNo, String remark) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return true;
+        WalletAccount acc = getOrCreateMerchantWallet(merchantId);
+        BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
+        int affected = accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                .setSql("balance = balance - " + amt.toPlainString()
+                        + ", total_expense = total_expense + " + amt.toPlainString())
+                .eq("id", acc.getId())
+                .ge("balance", amt));
+        if (affected == 0) return false;
+
+        WalletAccount latest = accountMapper.selectById(acc.getId());
+        BigDecimal after = safe(latest.getBalance());
+        BigDecimal before = after.add(amt);
+        insertLedger(acc, "REFUND_DEDUCT", "OUT", amt, before, after, refId, refNo, remark);
+        syncMerchantBalanceShadow(OWNER_MERCHANT, merchantId, after);
+        return true;
+    }
+
+    /**
+     * 管理员强制退款（已送达订单）扣减商家钱包，余额不足时允许转为负余额（欠款）并通知商家扫码还款。
+     */
+    @Transactional
+    public void deductMerchantRefundAllowNegative(Long merchantId, BigDecimal amount, Long refId, String refNo, String remark) {
+        if (merchantId == null || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return;
+        // 幂等检查
+        Long exists = ledgerMapper.selectCount(new QueryWrapper<WalletLedger>()
+                .eq("owner_type", OWNER_MERCHANT)
+                .eq("owner_id", merchantId)
+                .eq("biz_type", "REFUND_DEDUCT")
+                .eq("ref_id", refId));
+        if (exists != null && exists > 0) return;
+
+        WalletAccount acc = getOrCreateMerchantWallet(merchantId);
+        BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal before = safe(acc.getBalance());
+        BigDecimal after = before.subtract(amt);
+
+        accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                .setSql("balance = balance - " + amt.toPlainString()
+                        + ", total_expense = total_expense + " + amt.toPlainString())
+                .eq("id", acc.getId()));
+        insertLedger(acc, "REFUND_DEDUCT", "OUT", amt, before, after, refId, refNo, remark);
+        syncMerchantBalanceShadow(OWNER_MERCHANT, merchantId, after);
+
+        if (after.compareTo(BigDecimal.ZERO) < 0 && acc.getUserId() != null && acc.getUserId() > 0) {
+            notificationService.notify(acc.getUserId(), "WALLET", "钱包已产生欠款，请及时扫码结清",
+                    "因订单 " + refNo + " 平台售后退款扣款 ¥" + amt.toPlainString()
+                            + "，您当前钱包欠款 ¥" + after.abs().toPlainString()
+                            + "，请前往「我的钱包」扫码还款（推广投放将暂停直至余额恢复）。");
+        }
+    }
+
+    /* ==================== 统一扫码交易单（复用用户端收银台） ==================== */
+
+    /** 创建扫码充值 / 推广充值 / 欠款还款单 */
+    @Transactional
+    public Map<String, Object> createRechargeTrade(String ownerType, Long ownerId, Long userId,
+                                                   BigDecimal amount, String bizType, String remark) {
+        if (amount == null || amount.compareTo(new BigDecimal("0.01")) < 0) {
+            throw new BizException("充值金额不能低于 ¥0.01");
+        }
+        if (amount.compareTo(new BigDecimal("100000.00")) > 0) {
+            throw new BizException("单笔充值金额不能超过 ¥100,000");
+        }
+        BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
+        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
+
+        String type = BIZ_WALLET_RECHARGE;
+        if (BIZ_AD_RECHARGE.equalsIgnoreCase(bizType)) type = BIZ_AD_RECHARGE;
+        else if (BIZ_DEBT_REPAY.equalsIgnoreCase(bizType)) type = BIZ_DEBT_REPAY;
+
+        String title = switch (type) {
+            case BIZ_AD_RECHARGE -> "商家推广与钱包扫码充值";
+            case BIZ_DEBT_REPAY -> "钱包欠款扫码还款";
+            default -> OWNER_MERCHANT.equals(ownerType) ? "商家钱包扫码充值" : "骑手钱包扫码充值";
+        };
+
+        WalletTrade trade = new WalletTrade();
+        trade.setTradeNo(TRADE_PREFIX + orderNoUtil.next());
+        trade.setAccountId(acc.getId());
+        trade.setOwnerType(ownerType);
+        trade.setOwnerId(ownerId);
+        trade.setUserId(userId);
+        trade.setBizType(type);
+        trade.setAmount(amt);
+        trade.setFeeAmount(BigDecimal.ZERO);
+        trade.setActualAmount(amt);
+        trade.setWalletDeductAmount(BigDecimal.ZERO);
+        trade.setTitle(title);
+        trade.setExtraNote(remark == null ? null : remark.trim());
+        trade.setStatus("CREATED");
+        trade.setExpireAt(LocalDateTime.now().plusMinutes(15));
+        tradeMapper.insert(trade);
+
+        return tradeVo(trade);
+    }
+
+    /** 创建扫码提现单：事务内原子将提现金额从 balance 冻结到 frozen_balance，杜绝并发双花 */
+    @Transactional
+    public Map<String, Object> createWithdrawTrade(String ownerType, Long ownerId, Long userId, BigDecimal amount) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BizException("请输入有效的提现金额");
+        }
+        BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal minWithdraw = getConfigDecimal("wallet.withdraw.min_amount", new BigDecimal("1.00"), new BigDecimal("0.01"));
+        if (amt.compareTo(minWithdraw) < 0) {
+            throw new BizException("单笔提现金额不能低于 ¥" + minWithdraw.toPlainString());
+        }
+
+        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
+        expireStaleTrades(acc.getId());
+
+        BigDecimal dailyLimit = getConfigDecimal("wallet.withdraw.daily_limit", new BigDecimal("5000.00"), new BigDecimal("1.00"));
+        BigDecimal todaySum = todayWithdrawSum(acc.getId());
+        if (todaySum.add(amt).compareTo(dailyLimit) > 0) {
+            BigDecimal remain = dailyLimit.subtract(todaySum).max(BigDecimal.ZERO);
+            throw new BizException("超出单日提现上限 ¥" + dailyLimit.toPlainString()
+                    + "，今日剩余可提现 ¥" + remain.toPlainString());
+        }
+
+        BigDecimal feeRate = getConfigDecimal("wallet.withdraw.fee_rate", BigDecimal.ZERO, BigDecimal.ZERO);
+        if (feeRate.compareTo(new BigDecimal("0.10")) > 0) feeRate = new BigDecimal("0.10");
+        BigDecimal fee = amt.multiply(feeRate).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal actual = amt.subtract(fee);
+        if (actual.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BizException("扣除手续费后实际到账金额需大于 0");
+        }
+
+        // 原子冻结：可用余额必须 >= 提现金额
+        int affected = accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                .setSql("balance = balance - " + amt.toPlainString()
+                        + ", frozen_balance = frozen_balance + " + amt.toPlainString())
+                .eq("id", acc.getId())
+                .ge("balance", amt));
+        if (affected == 0) {
+            throw new BizException("钱包可用余额不足，无法发起提现");
+        }
+
+        WalletAccount latest = accountMapper.selectById(acc.getId());
+        syncMerchantBalanceShadow(ownerType, ownerId, safe(latest.getBalance()));
+
+        WalletTrade trade = new WalletTrade();
+        trade.setTradeNo(TRADE_PREFIX + orderNoUtil.next());
+        trade.setAccountId(acc.getId());
+        trade.setOwnerType(ownerType);
+        trade.setOwnerId(ownerId);
+        trade.setUserId(userId);
+        trade.setBizType(BIZ_WALLET_WITHDRAW);
+        trade.setAmount(amt);
+        trade.setFeeAmount(fee);
+        trade.setActualAmount(actual);
+        trade.setWalletDeductAmount(BigDecimal.ZERO);
+        trade.setTitle(OWNER_MERCHANT.equals(ownerType) ? "商家钱包扫码提现" : "骑手钱包扫码提现");
+        trade.setStatus("CREATED");
+        trade.setExpireAt(LocalDateTime.now().plusMinutes(15));
+        tradeMapper.insert(trade);
+
+        return tradeVo(trade);
+    }
+
+    /**
+     * 商家同意售后退款/赔付工单但钱包余额不足时，创建「扫码补缴差额」交易单。
+     * 若已有同一工单的未完成补缴单，直接关闭旧单并按最新钱包余额重新计算差额。
+     */
+    @Transactional
+    public Map<String, Object> createRefundMakeupTrade(Long merchantId, Long userId,
+                                                       Long ticketId, String orderNo,
+                                                       BigDecimal totalAmount, String reply) {
+        WalletAccount acc = getOrCreateMerchantWallet(merchantId);
+        BigDecimal total = totalAmount.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal bal = safe(acc.getBalance());
+        BigDecimal walletPart = bal.compareTo(BigDecimal.ZERO) > 0 ? bal.min(total) : BigDecimal.ZERO;
+        BigDecimal makeupAmt = total.subtract(walletPart).setScale(2, RoundingMode.HALF_UP);
+        if (makeupAmt.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BizException("钱包余额已足够，可直接扣款审批");
+        }
+
+        // 关闭同工单历史未完成的补缴扫码单，避免重复
+        tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
+                .set("status", "CLOSED")
+                .set("fail_reason", "已重新生成最新补缴码")
+                .eq("account_id", acc.getId())
+                .eq("biz_type", BIZ_REFUND_MAKEUP)
+                .eq("ref_id", ticketId)
+                .eq("status", "CREATED"));
+
+        WalletTrade trade = new WalletTrade();
+        trade.setTradeNo(TRADE_PREFIX + orderNoUtil.next());
+        trade.setAccountId(acc.getId());
+        trade.setOwnerType(OWNER_MERCHANT);
+        trade.setOwnerId(merchantId);
+        trade.setUserId(userId);
+        trade.setBizType(BIZ_REFUND_MAKEUP);
+        trade.setAmount(makeupAmt);
+        trade.setFeeAmount(BigDecimal.ZERO);
+        trade.setActualAmount(total);
+        trade.setWalletDeductAmount(walletPart);
+        trade.setRefId(ticketId);
+        trade.setRefNo(orderNo);
+        trade.setTitle("售后退款差额扫码补缴");
+        trade.setExtraNote(reply == null ? "" : reply.trim());
+        trade.setStatus("CREATED");
+        trade.setExpireAt(LocalDateTime.now().plusMinutes(15));
+        tradeMapper.insert(trade);
+
+        return tradeVo(trade);
+    }
+
+    /** 取消未完成的扫码交易单（如果是扫码提现，自动把冻结金额解冻回可用余额） */
+    @Transactional
+    public Map<String, Object> cancelTrade(String tradeNo, Long userId) {
+        WalletTrade trade = tradeMapper.selectOne(new QueryWrapper<WalletTrade>().eq("trade_no", tradeNo));
+        if (trade == null) throw new BizException(ResultCode.PAY_TRADE_NOT_FOUND, "交易单不存在");
+        if (!Objects.equals(trade.getUserId(), userId)) {
+            throw new BizException(ResultCode.FORBIDDEN, "无权操作该交易单");
+        }
+        if ("SUCCESS".equals(trade.getStatus())) {
+            throw new BizException("该交易已完成，无法取消");
+        }
+        if (!"CREATED".equals(trade.getStatus())) {
+            return tradeVo(trade);
+        }
+        int affected = tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
+                .set("status", "CANCELLED")
+                .set("fail_reason", "用户主动取消")
+                .eq("id", trade.getId())
+                .eq("status", "CREATED"));
+        if (affected > 0 && BIZ_WALLET_WITHDRAW.equals(trade.getBizType())) {
+            unfreezeWithdraw(trade);
+        }
+        return tradeVo(tradeMapper.selectById(trade.getId()));
+    }
+
+    /* ==================== 收银台匿名查询 & 模拟网关回调（供 PaymentController 路由） ==================== */
+
+    /** 收银台匿名查单（自动检查是否过期并解冻超时提现） */
+    @Transactional
+    public Map<String, Object> byTradeNo(String tradeNo) {
+        WalletTrade trade = tradeMapper.selectOne(new QueryWrapper<WalletTrade>().eq("trade_no", tradeNo));
+        if (trade == null) {
+            throw new BizException(ResultCode.PAY_TRADE_NOT_FOUND, "交易单不存在");
+        }
+        if ("CREATED".equals(trade.getStatus()) && trade.getExpireAt() != null
+                && trade.getExpireAt().isBefore(LocalDateTime.now())) {
+            closeExpiredTrade(trade);
+            trade = tradeMapper.selectById(trade.getId());
+        }
+        return tradeVo(trade);
+    }
+
+    /** 统一扫码回调（幂等）：完成充值 / 提现 / 欠款还款 / 售后退款差额补缴 */
+    @Transactional(noRollbackFor = BizException.class)
+    public void handleNotify(String tradeNo) {
+        WalletTrade trade = tradeMapper.selectOne(new QueryWrapper<WalletTrade>().eq("trade_no", tradeNo));
+        if (trade == null) {
+            throw new BizException(ResultCode.PAY_TRADE_NOT_FOUND, "交易单不存在");
+        }
+        if ("SUCCESS".equals(trade.getStatus())) {
+            log.info("[WalletTrade] 重复回调，幂等返回 tradeNo={}", tradeNo);
+            return;
+        }
+        if (!"CREATED".equals(trade.getStatus())) {
+            throw new BizException(ResultCode.PAY_STATUS_INVALID, "交易单已关闭或已取消");
+        }
+        if (trade.getExpireAt() != null && trade.getExpireAt().isBefore(LocalDateTime.now())) {
+            closeExpiredTrade(trade);
+            throw new BizException(ResultCode.PAY_STATUS_INVALID, "交易单已超时关闭，请重新发起");
+        }
+        if (!paymentClient.verifyNotify(tradeNo, null)) {
+            throw new BizException(ResultCode.BIZ_ERROR, "模拟收银台处理失败，请重试");
+        }
+
+        // CAS 抢占单据状态，防止并发重复回调重复入账
+        LocalDateTime now = LocalDateTime.now();
+        int updated = tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
+                .set("status", "SUCCESS")
+                .set("pay_time", now)
+                .eq("id", trade.getId())
+                .eq("status", "CREATED"));
+        if (updated == 0) {
+            log.info("[WalletTrade] 并发回调已被其他请求处理 tradeNo={}", tradeNo);
+            return;
+        }
+
+        WalletAccount acc = accountMapper.selectById(trade.getAccountId());
+        String biz = trade.getBizType();
+        BigDecimal amt = safe(trade.getAmount());
+
+        if (BIZ_WALLET_RECHARGE.equals(biz) || BIZ_AD_RECHARGE.equals(biz) || BIZ_DEBT_REPAY.equals(biz)) {
+            BigDecimal before = safe(acc.getBalance());
+            BigDecimal after = before.add(amt);
+            accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                    .setSql("balance = balance + " + amt.toPlainString()
+                            + ", total_recharge = total_recharge + " + amt.toPlainString())
+                    .eq("id", acc.getId()));
+            String ledgerBiz = BIZ_DEBT_REPAY.equals(biz) ? "DEBT_REPAY" : "RECHARGE";
+            String remark = BIZ_AD_RECHARGE.equals(biz)
+                    ? "扫码充值到统一钱包（可用于搜索推广与日常经营）"
+                    : BIZ_DEBT_REPAY.equals(biz)
+                    ? "扫码结清钱包欠款"
+                    : "扫码充值到钱包";
+            if (trade.getExtraNote() != null && !trade.getExtraNote().isBlank()) {
+                remark += " · " + trade.getExtraNote();
+            }
+            insertLedger(acc, ledgerBiz, "IN", amt, before, after, trade.getId(), trade.getTradeNo(), remark);
+            syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), after);
+            log.info("[WalletTrade] 扫码充值成功 tradeNo={} owner={}:{} amount={}",
+                    tradeNo, acc.getOwnerType(), acc.getOwnerId(), amt);
+
+        } else if (BIZ_WALLET_WITHDRAW.equals(biz)) {
+            BigDecimal curBal = safe(acc.getBalance());
+            // 提现金额已在发起时从 balance 冻入 frozen_balance，这里仅扣减 frozen_balance 并累加 total_withdraw
+            accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                    .setSql("frozen_balance = GREATEST(0, frozen_balance - " + amt.toPlainString() + ")"
+                            + ", total_withdraw = total_withdraw + " + amt.toPlainString())
+                    .eq("id", acc.getId()));
+            String remark = "钱包扫码提现（实到 ¥" + safe(trade.getActualAmount()).toPlainString()
+                    + (safe(trade.getFeeAmount()).compareTo(BigDecimal.ZERO) > 0
+                    ? "，手续费 ¥" + safe(trade.getFeeAmount()).toPlainString() : "，免手续费") + "）";
+            insertLedger(acc, "WITHDRAW", "OUT", amt, curBal.add(amt), curBal,
+                    trade.getId(), trade.getTradeNo(), remark);
+            if (trade.getUserId() != null && trade.getUserId() > 0) {
+                notificationService.notify(trade.getUserId(), "WALLET", "钱包提现已到账",
+                        "您发起的 ¥" + amt.toPlainString() + " 扫码提现已完成，实际到账 ¥"
+                                + safe(trade.getActualAmount()).toPlainString());
+            }
+            log.info("[WalletTrade] 扫码提现成功 tradeNo={} owner={}:{} amount={}",
+                    tradeNo, acc.getOwnerType(), acc.getOwnerId(), amt);
+
+        } else if (BIZ_REFUND_MAKEUP.equals(biz)) {
+            // 差额补缴：先把扫码补缴金额记为 RECHARGE 入账，再统一把整笔退款额（walletPart + makeupAmt）记为 REFUND_DEDUCT 扣出，
+            // 账本进出完全闭合，且即使并发期间余额变动也不卡死顾客退款。
+            BigDecimal totalRefund = safe(trade.getActualAmount());
+            BigDecimal before = safe(acc.getBalance());
+            BigDecimal mid = before.add(amt);
+            BigDecimal after = mid.subtract(totalRefund);
+
+            accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                    .setSql("balance = balance + " + amt.toPlainString() + " - " + totalRefund.toPlainString()
+                            + ", total_recharge = total_recharge + " + amt.toPlainString()
+                            + ", total_expense = total_expense + " + totalRefund.toPlainString())
+                    .eq("id", acc.getId()));
+
+            insertLedger(acc, "RECHARGE", "IN", amt, before, mid, trade.getId(), trade.getTradeNo(),
+                    "售后退款差额扫码补缴（订单 " + (trade.getRefNo() == null ? "" : trade.getRefNo()) + "）");
+            insertLedger(acc, "REFUND_DEDUCT", "OUT", totalRefund, mid, after, trade.getRefId(), trade.getRefNo(),
+                    "售后工单同意退款/赔付扣款（钱包 ¥" + safe(trade.getWalletDeductAmount()).toPlainString()
+                            + " + 扫码补缴 ¥" + amt.toPlainString() + "）");
+            syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), after);
+
+            // 回调完结售后工单审批与订单退款
+            imServiceProvider.getObject().completeApprovedTicketAfterMakeup(
+                    trade.getRefId(), trade.getUserId(), trade.getExtraNote(), trade.getTradeNo());
+            log.info("[WalletTrade] 售后差额补缴成功并已自动完成退款 tradeNo={} ticketId={}", tradeNo, trade.getRefId());
+        }
+    }
+
+    /* ==================== 内部辅助 ==================== */
+
+    private void expireStaleTrades(Long accountId) {
+        List<WalletTrade> stale = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
+                .eq("account_id", accountId)
+                .eq("status", "CREATED")
+                .lt("expire_at", LocalDateTime.now()));
+        for (WalletTrade t : stale) {
+            closeExpiredTrade(t);
+        }
+    }
+
+    private void closeExpiredTrade(WalletTrade trade) {
+        int affected = tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
+                .set("status", "CLOSED")
+                .set("fail_reason", "超时未扫码确认，交易单自动关闭")
+                .eq("id", trade.getId())
+                .eq("status", "CREATED"));
+        if (affected > 0 && BIZ_WALLET_WITHDRAW.equals(trade.getBizType())) {
+            unfreezeWithdraw(trade);
+        }
+    }
+
+    private void unfreezeWithdraw(WalletTrade trade) {
+        BigDecimal amt = safe(trade.getAmount());
+        if (amt.compareTo(BigDecimal.ZERO) <= 0) return;
+        accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                .setSql("balance = balance + " + amt.toPlainString()
+                        + ", frozen_balance = GREATEST(0, frozen_balance - " + amt.toPlainString() + ")")
+                .eq("id", trade.getAccountId()));
+        WalletAccount latest = accountMapper.selectById(trade.getAccountId());
+        if (latest != null) {
+            syncMerchantBalanceShadow(latest.getOwnerType(), latest.getOwnerId(), safe(latest.getBalance()));
+        }
+    }
+
+    private BigDecimal todayWithdrawSum(Long accountId) {
+        LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
+        List<WalletTrade> list = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
+                .eq("account_id", accountId)
+                .eq("biz_type", BIZ_WALLET_WITHDRAW)
+                .in("status", "CREATED", "SUCCESS")
+                .ge("created_at", startOfDay));
+        BigDecimal sum = BigDecimal.ZERO;
+        for (WalletTrade t : list) {
+            sum = sum.add(safe(t.getAmount()));
+        }
+        return sum;
+    }
+
+    private void insertLedger(WalletAccount acc, String bizType, String direction,
+                              BigDecimal amount, BigDecimal before, BigDecimal after,
+                              Long refId, String refNo, String remark) {
+        WalletLedger l = new WalletLedger();
+        l.setAccountId(acc.getId());
+        l.setOwnerType(acc.getOwnerType());
+        l.setOwnerId(acc.getOwnerId());
+        l.setBizType(bizType);
+        l.setDirection(direction);
+        l.setAmount(amount.setScale(2, RoundingMode.HALF_UP));
+        l.setBalanceBefore(before.setScale(2, RoundingMode.HALF_UP));
+        l.setBalanceAfter(after.setScale(2, RoundingMode.HALF_UP));
+        l.setRefId(refId);
+        l.setRefNo(refNo);
+        l.setRemark(remark);
+        ledgerMapper.insert(l);
+    }
+
+    /** 同步更新 merchant.ad_balance 影子字段，保证任何旧代码读 merchant 表都不会看到陈旧数 */
+    private void syncMerchantBalanceShadow(String ownerType, Long ownerId, BigDecimal balance) {
+        if (!OWNER_MERCHANT.equals(ownerType) || ownerId == null) return;
+        merchantMapper.update(null, new UpdateWrapper<Merchant>()
+                .set("ad_balance", balance.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP))
+                .eq("id", ownerId));
+    }
+
+    private BigDecimal getConfigDecimal(String key, BigDecimal fallback, BigDecimal minVal) {
+        try {
+            String raw = sysConfigService.get(key);
+            if (raw != null && !raw.isBlank()) {
+                BigDecimal v = new BigDecimal(raw.trim()).setScale(2, RoundingMode.HALF_UP);
+                if (v.compareTo(minVal) >= 0) return v;
+            }
+        } catch (Exception ignored) {
+        }
+        return fallback;
+    }
+
+    private BigDecimal safe(BigDecimal v) {
+        return v == null ? BigDecimal.ZERO : v.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private Map<String, Object> ledgerVo(WalletLedger l) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", l.getId());
+        m.put("bizType", l.getBizType());
+        m.put("bizTypeText", ledgerBizText(l.getBizType()));
+        m.put("direction", l.getDirection());
+        m.put("amount", safe(l.getAmount()));
+        m.put("balanceBefore", safe(l.getBalanceBefore()));
+        m.put("balanceAfter", safe(l.getBalanceAfter()));
+        m.put("refId", l.getRefId());
+        m.put("refNo", l.getRefNo());
+        m.put("remark", l.getRemark());
+        m.put("createdAt", l.getCreatedAt());
+        return m;
+    }
+
+    private Map<String, Object> tradeVo(WalletTrade t) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", t.getId());
+        m.put("tradeNo", t.getTradeNo());
+        m.put("bizType", t.getBizType());
+        m.put("bizTypeText", tradeBizText(t.getBizType()));
+        m.put("ownerType", t.getOwnerType());
+        m.put("title", t.getTitle());
+        m.put("orderNo", t.getRefNo() != null && !t.getRefNo().isBlank() ? t.getRefNo() : t.getTradeNo());
+        m.put("amount", safe(t.getAmount()));
+        m.put("payAmount", safe(t.getAmount()));
+        m.put("feeAmount", safe(t.getFeeAmount()));
+        m.put("actualAmount", safe(t.getActualAmount()));
+        m.put("walletDeductAmount", safe(t.getWalletDeductAmount()));
+        m.put("refId", t.getRefId());
+        m.put("refNo", t.getRefNo());
+        m.put("status", t.getStatus());
+        m.put("failReason", t.getFailReason());
+        m.put("payTime", t.getPayTime());
+        m.put("expireAt", t.getExpireAt());
+        m.put("createdAt", t.getCreatedAt());
+        m.put("payUrl", paymentClient.payUrl(t.getTradeNo()));
+        return m;
+    }
+
+    private String ledgerBizText(String biz) {
+        if (biz == null) return "资金变动";
+        return switch (biz) {
+            case "ORDER_INCOME" -> "订单结算收入";
+            case "AD_CLICK" -> "搜索推广扣费";
+            case "REFUND_DEDUCT" -> "售后退款扣款";
+            case "RECHARGE" -> "扫码充值";
+            case "WITHDRAW" -> "扫码提现";
+            case "DEBT_REPAY" -> "欠款扫码还款";
+            case "INIT_SETTLE" -> "历史订单期初入账";
+            default -> biz;
+        };
+    }
+
+    private String tradeBizText(String biz) {
+        if (biz == null) return "钱包交易";
+        return switch (biz) {
+            case BIZ_WALLET_RECHARGE -> "钱包扫码充值";
+            case BIZ_AD_RECHARGE -> "推广与钱包扫码充值";
+            case BIZ_WALLET_WITHDRAW -> "钱包扫码提现";
+            case BIZ_REFUND_MAKEUP -> "售后退款差额扫码补缴";
+            case BIZ_DEBT_REPAY -> "钱包欠款扫码还款";
+            default -> biz;
+        };
+    }
+}

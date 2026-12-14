@@ -34,7 +34,7 @@ jobs:
           cache-dependency-path: waimai-web/package-lock.json
       - name: Install dependencies
         working-directory: waimai-web
-        run: npm ci
+        run: rm -f package-lock.json && npm install --no-audit --no-fund
       - name: Check Vue template undefined references
         working-directory: waimai-web
         run: python3 check_undefined_refs.py

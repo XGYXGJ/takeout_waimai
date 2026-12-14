@@ -7,6 +7,7 @@ import com.waimai.entity.*;
 import com.waimai.mapper.*;
 import com.waimai.service.BidHallService;
 import com.waimai.service.OrderService;
+import com.waimai.service.SysConfigService;
 import com.waimai.service.TrackService;
 import com.waimai.websocket.WsPusher;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +45,7 @@ public class ScheduleJobs {
     private final BidHallService bidHallService;
     private final WsPusher wsPusher;
     private final BehaviorStatsService behaviorStatsService;
+    private final SysConfigService sysConfigService;
 
     /* ---------- ItemCF 相似度（每日 3:00 兜底刷新；启动与每小时批处理亦会同步更新） ---------- */
 
@@ -242,7 +244,8 @@ public class ScheduleJobs {
      */
     @Scheduled(cron = "0 * * * * ?")
     public void cancelTimeoutOrders() {
-        LocalDateTime deadline = LocalDateTime.now().minusMinutes(RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES);
+        int payTimeoutMinutes = Math.max(1, sysConfigService.getInt("order.pay_timeout_minutes", RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES));
+        LocalDateTime deadline = LocalDateTime.now().minusMinutes(payTimeoutMinutes);
         List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
                 .eq("status", "PENDING_PAYMENT")
                 .lt("created_at", deadline));
@@ -269,7 +272,8 @@ public class ScheduleJobs {
      */
     @Scheduled(cron = "0 * * * * ?")
     public void cancelAcceptTimeoutOrders() {
-        LocalDateTime deadline = LocalDateTime.now().minusMinutes(OrderService.ORDER_ACCEPT_TIMEOUT_MINUTES);
+        int acceptTimeoutMinutes = Math.max(1, sysConfigService.getInt("order.accept_timeout_minutes", OrderService.ORDER_ACCEPT_TIMEOUT_MINUTES));
+        LocalDateTime deadline = LocalDateTime.now().minusMinutes(acceptTimeoutMinutes);
         List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
                 .eq("status", "PAID")
                 .and(w -> w.isNotNull("pay_time").lt("pay_time", deadline)

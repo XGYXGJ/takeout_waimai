@@ -19,12 +19,13 @@
         </el-menu>
 
         <div class="nav-group-label">生态治理</div>
-        <el-menu :default-active="route.path" class="apple-menu" router>
+        <el-menu :default-active="activeMenu" class="apple-menu" router>
           <el-menu-item index="/merchants"><el-icon><Shop /></el-icon><span>商户管理</span></el-menu-item>
           <el-menu-item index="/users"><el-icon><User /></el-icon><span>用户管理</span></el-menu-item>
           <el-menu-item index="/riders"><el-icon><Van /></el-icon><span>骑手管理</span></el-menu-item>
           <el-menu-item index="/reviews"><el-icon><ChatDotRound /></el-icon><span>评价治理</span></el-menu-item>
           <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon><span>竞价大厅</span></el-menu-item>
+          <el-menu-item index="/announcements"><el-icon><Bell /></el-icon><span>公告管理</span></el-menu-item>
         </el-menu>
 
         <div class="nav-group-label">智能与系统</div>
@@ -89,7 +90,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import {
   Odometer, Shop, User, Van, List, Money, ChatDotRound,
-  TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown, PieChart, Document,
+  TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown, PieChart, Document, Bell,
 } from '@element-plus/icons-vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -110,6 +111,7 @@ const TITLE_MAP: Record<string, string> = {
   '/traffic': '店铺流量分析',
   '/reviews': '评价治理',
   '/bid': '竞价大厅',
+  '/announcements': '公告管理',
   '/config': '系统参数',
   '/ai-models': 'AI 模型管理',
   '/recommend-monitor': '推荐系统监控',
@@ -117,7 +119,11 @@ const TITLE_MAP: Record<string, string> = {
   '/screen': '全屏指挥大屏',
 };
 
-const currentTitle = computed(() => TITLE_MAP[route.path] || '平台管理');
+const activeMenu = computed(() => (route.path.startsWith('/riders/') ? '/riders' : route.path));
+const currentTitle = computed(() => {
+  if (route.path.startsWith('/riders/')) return '骑手详情';
+  return TITLE_MAP[route.path] || '平台管理';
+});
 
 // 响应式同步登录态：hasValidSession() 读取非响应式的 localStorage，
 // 必须在路由切换与 storage 变更时主动刷新，否则首次登录后侧边栏不会出现。

@@ -19,6 +19,7 @@
             <span v-if="pendingOrders > 0" class="menu-badge">{{ pendingOrders > 99 ? '99+' : pendingOrders }}</span>
           </el-menu-item>
           <el-menu-item index="/dishes"><el-icon><Food /></el-icon><span>菜品管理</span></el-menu-item>
+          <el-menu-item index="/wallet"><el-icon><Wallet /></el-icon><span>我的钱包</span></el-menu-item>
           <el-menu-item index="/shop"><el-icon><Shop /></el-icon><span>店铺设置</span></el-menu-item>
         </el-menu>
 
@@ -48,20 +49,27 @@
         <div class="header-left">
           <h1 class="page-heading">{{ currentTitle }}</h1>
         </div>
-        <el-dropdown @command="handleCommand" trigger="click">
-          <div class="account-pill">
-            <span class="account-avatar">{{ avatarChar }}</span>
-            <span class="account-name">{{ shopName || '商户' }}</span>
-            <el-icon class="account-chevron"><ArrowDown /></el-icon>
-          </div>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="shop">店铺设置</el-dropdown-item>
-              <el-dropdown-item command="password">修改密码</el-dropdown-item>
-              <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <div class="header-right">
+          <button type="button" class="ann-header-btn" @click="openAnnouncementInbox" title="平台公告箱">
+            <el-icon><Bell /></el-icon>
+            <span>公告箱</span>
+            <span v-if="annUnread > 0" class="ann-header-badge">{{ annUnread > 99 ? '99+' : annUnread }}</span>
+          </button>
+          <el-dropdown @command="handleCommand" trigger="click">
+            <div class="account-pill">
+              <span class="account-avatar">{{ avatarChar }}</span>
+              <span class="account-name">{{ shopName || '商户' }}</span>
+              <el-icon class="account-chevron"><ArrowDown /></el-icon>
+            </div>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="shop">店铺设置</el-dropdown-item>
+                <el-dropdown-item command="password">修改密码</el-dropdown-item>
+                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
       </el-header>
 
       <el-main class="apple-main">
@@ -72,6 +80,8 @@
     </el-container>
   </el-container>
   <router-view v-else />
+
+  <AnnouncementCenter v-if="showShell" ref="annCenterRef" @unread-change="onAnnUnreadChange" />
 
   <el-dialog v-model="pwdDialogVisible" title="修改登录密码" width="420px" destroy-on-close>
     <el-form label-width="84px">
@@ -98,6 +108,7 @@ import { useRouter, useRoute } from 'vue-router';
 import { ElNotification, ElMessage, ElMessageBox } from 'element-plus';
 import { hasRoleSession, logoutServer, apiChangePassword, clearAuth, get, WsClient, buildBrandLogoSvg } from '@waimai/shared';
 import { apiImSessions, apiImTickets, apiMerchantOrders } from '@/api';
+import AnnouncementCenter from '@/components/AnnouncementCenter.vue';
 
 const brandLogoSvg = buildBrandLogoSvg('merchant', 38);
 
@@ -108,6 +119,7 @@ const TITLE_MAP: Record<string, string> = {
   '/': '经营工作台',
   '/orders': '订单管理',
   '/dishes': '菜品管理',
+  '/wallet': '我的钱包',
   '/shop': '店铺设置',
   '/coupons': '优惠券管理',
   '/bid': '竞价投放',
@@ -124,6 +136,16 @@ const loggedIn = ref(hasRoleSession('MERCHANT'));
 const shopName = ref('');
 const pendingOrders = ref(0);
 const imUnread = ref(0);
+const annUnread = ref(0);
+const annCenterRef = ref<InstanceType<typeof AnnouncementCenter> | null>(null);
+
+function openAnnouncementInbox() {
+  annCenterRef.value?.openInbox();
+}
+
+function onAnnUnreadChange(count: number) {
+  annUnread.value = count;
+}
 
 let ws: WsClient | null = null;
 let pollTimer: number | null = null;
@@ -508,6 +530,47 @@ onUnmounted(() => {
   font-weight: 700;
   color: var(--app-text-primary);
   letter-spacing: -0.02em;
+}
+
+.header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ann-header-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--app-separator);
+  background: rgba(255, 106, 0, 0.06);
+  color: #c2410c;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.ann-header-btn:hover {
+  background: rgba(255, 106, 0, 0.12);
+  border-color: rgba(255, 106, 0, 0.32);
+}
+
+.ann-header-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
 }
 
 .account-pill {

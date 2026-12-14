@@ -68,6 +68,10 @@ public class OrderService {
     private final StringRedisTemplate redis;
     private final RabbitTemplate rabbitTemplate;
     private final ShopTrafficService shopTrafficService;
+    private final SysConfigService sysConfigService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private WalletService walletService;
 
     /* ================= 下单 ================= */
 
@@ -477,6 +481,10 @@ public class OrderService {
             throw new BizException("当前状态不可取消");
         }
         rollback(order);
+        // 订单送达自动将商家经营收入与骑手配送收入结算入统一钱包（幂等防重）
+        if (walletService != null) {
+            walletService.settleOrderIncome(order);
+        }
         wsPusher.unwatchOrder(orderId);
         Merchant m = merchantMapper.selectById(order.getMerchantId());
         wsPusher.pushOrderStatus(userId, orderId, order.getOrderNo(), from, "PENDING_PAYMENT".equals(from) ? "CANCELLED" : "REFUNDED");
@@ -512,6 +520,19 @@ public class OrderService {
         } else {
             // 已送达售后退款不虚增菜品库存，仅退回优惠券（若存在）
             couponService.revertCoupon(order.getUserCouponId());
+            // 管理端强制退款已送达订单时，同步从商家统一钱包扣回已结算货款（余额不足允许记为欠款并通知扫码还款）
+            if ("ADMIN".equalsIgnoreCase(cancelBy) && walletService != null && order.getMerchantId() != null) {
+                BigDecimal deduct = order.getMerchantIncome() != null && order.getMerchantIncome().compareTo(BigDecimal.ZERO) > 0
+                        ? order.getMerchantIncome()
+                        : (order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount());
+                walletService.deductMerchantRefundAllowNegative(
+                        order.getMerchantId(), deduct, order.getId(), order.getOrderNo(),
+                        "平台管理端强制退款扣款（订单 " + order.getOrderNo() + "）");
+            }
+        }
+        // 订单送达自动将商家经营收入与骑手配送收入结算入统一钱包（幂等防重）
+        if (walletService != null) {
+            walletService.settleOrderIncome(order);
         }
         wsPusher.unwatchOrder(orderId);
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), from, "REFUNDED");
@@ -645,6 +666,10 @@ public class OrderService {
     /* ================= 查询 ================= */
 
     public Map<String, Object> myOrders(Long userId, String status, int page, int size) {
+        return myOrders(userId, status, null, page, size);
+    }
+
+    public Map<String, Object> myOrders(Long userId, String status, String keyword, int page, int size) {
         QueryWrapper<Orders> qw = new QueryWrapper<Orders>().eq("user_id", userId);
         if (status != null && !status.isBlank()) {
             String s = status.trim();
@@ -653,6 +678,8 @@ public class OrderService {
             } else if ("UNREVIEWED".equalsIgnoreCase(s)) {
                 qw.eq("status", "DELIVERED")
                   .notInSql("id", "SELECT order_id FROM review WHERE user_id = " + userId);
+            } else if ("REFUND_AFTER_SALE".equalsIgnoreCase(s)) {
+                qw.in("status", List.of("CANCELLED", "REFUNDED"));
             } else if (s.contains(",")) {
                 List<String> list = Arrays.stream(s.split(","))
                         .map(String::trim)
@@ -662,6 +689,20 @@ public class OrderService {
             } else {
                 qw.eq("status", s);
             }
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String kw = keyword.trim();
+            List<Long> matchedMerchantIds = merchantMapper.selectList(
+                    new QueryWrapper<Merchant>().like("shop_name", kw).select("id"))
+                    .stream().map(Merchant::getId).toList();
+            List<Long> matchedOrderIds = orderItemMapper.selectList(
+                    new QueryWrapper<OrderItem>().like("dish_name", kw).select("order_id"))
+                    .stream().map(OrderItem::getOrderId).distinct().toList();
+            qw.and(w -> {
+                w.like("order_no", kw);
+                if (!matchedMerchantIds.isEmpty()) w.or().in("merchant_id", matchedMerchantIds);
+                if (!matchedOrderIds.isEmpty()) w.or().in("id", matchedOrderIds);
+            });
         }
         qw.orderByDesc("created_at");
         return pageWithDetail(qw, page, size);
@@ -822,6 +863,10 @@ public class OrderService {
                                 .setSql("monthly_sales = IFNULL(monthly_sales, 0) + " + qty)
                                 .eq("id", oi.getDishId()));
             }
+        }
+        // 订单送达自动将商家经营收入与骑手配送收入结算入统一钱包（幂等防重）
+        if (walletService != null) {
+            walletService.settleOrderIncome(order);
         }
         wsPusher.unwatchOrder(orderId);
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "DELIVERING", "DELIVERED");
@@ -1052,22 +1097,35 @@ public class OrderService {
 
         // 批量取商家名，避免 N+1（订单列表页要显示店铺名）
         Map<Long, String> shopNames = new HashMap<>();
-        for (Orders o : rows) shopNames.putIfAbsent(o.getMerchantId(), null);
-        if (!shopNames.isEmpty()) {
-            for (Merchant m : merchantMapper.selectBatchIds(shopNames.keySet())) {
-                shopNames.put(m.getId(), m.getShopName());
+        Map<Long, Merchant> merchantMap = new HashMap<>();
+        Set<Long> merchantIds = new HashSet<>();
+        for (Orders o : rows) if (o.getMerchantId() != null) merchantIds.add(o.getMerchantId());
+        if (!merchantIds.isEmpty()) {
+            for (Merchant m : merchantMapper.selectBatchIds(merchantIds)) {
+                merchantMap.put(m.getId(), m);
             }
         }
 
-        // 一次性把订单商品捞出来（按 orderId 分组），既统计件数，也让商户接单页/用户列表看到完整菜品与规格
+        // 一次性把订单商品捞出来（按 orderId 分组），同时批量补充菜品实拍图供用户端订单卡片展示
         Set<Long> orderIds = new HashSet<>();
         for (Orders o : rows) orderIds.add(o.getId());
         Map<Long, List<OrderItem>> itemsByOrder = new HashMap<>();
         Map<Long, Integer> itemCount = new HashMap<>();
+        Set<Long> dishIds = new HashSet<>();
         for (OrderItem oi : orderItemMapper.selectList(
                 new QueryWrapper<OrderItem>().in("order_id", orderIds).orderByAsc("id"))) {
             itemsByOrder.computeIfAbsent(oi.getOrderId(), k -> new ArrayList<>()).add(oi);
-            itemCount.merge(oi.getOrderId(), 1, Integer::sum);
+            int q = oi.getQuantity() == null ? 1 : oi.getQuantity();
+            itemCount.merge(oi.getOrderId(), q, Integer::sum);
+            if (oi.getDishId() != null) dishIds.add(oi.getDishId());
+        }
+        Map<Long, String> dishImages = new HashMap<>();
+        if (!dishIds.isEmpty()) {
+            for (Dish d : dishMapper.selectBatchIds(dishIds)) {
+                if (d.getImage() != null && !d.getImage().isBlank()) {
+                    dishImages.put(d.getId(), d.getImage());
+                }
+            }
         }
 
         // 批量判断「是否已评价」：否则已完成的订单在列表里会一直显示「评价」按钮
@@ -1078,7 +1136,10 @@ public class OrderService {
 
         for (Orders o : rows) {
             Map<String, Object> vo = toVo(o);
-            vo.put("merchantName", shopNames.get(o.getMerchantId()));
+            Merchant m = merchantMap.get(o.getMerchantId());
+            vo.put("merchantName", m != null ? m.getShopName() : null);
+            vo.put("merchantLogo", m != null ? m.getLogo() : null);
+            vo.put("merchantRating", m != null ? m.getRating() : null);
             vo.put("reviewed", reviewed.contains(o.getId()));
             vo.put("itemCount", itemCount.getOrDefault(o.getId(), 0));
             // 地址快照是 JSON，列表里给「拼好的可读文本」，别把 JSON 直接甩给用户
@@ -1091,7 +1152,24 @@ public class OrderService {
                 vo.put("address", addr);
                 vo.put("addressText", addr.get("detail") == null ? "" : String.valueOf(addr.get("detail")));
             }
-            vo.put("items", itemsByOrder.getOrDefault(o.getId(), List.of()));
+            List<OrderItem> oItems = itemsByOrder.getOrDefault(o.getId(), List.of());
+            List<Map<String, Object>> enrichedItems = new ArrayList<>(oItems.size());
+            List<String> previewImages = new ArrayList<>();
+            for (OrderItem oi : oItems) {
+                Map<String, Object> im = new LinkedHashMap<>();
+                im.put("dishId", oi.getDishId());
+                im.put("dishName", oi.getDishName());
+                im.put("price", oi.getPrice());
+                im.put("quantity", oi.getQuantity());
+                im.put("specText", oi.getSpecText());
+                String img = dishImages.get(oi.getDishId());
+                im.put("image", img);
+                if (img != null && previewImages.size() < 3) previewImages.add(img);
+                enrichedItems.add(im);
+            }
+            vo.put("items", enrichedItems);
+            vo.put("previewImages", previewImages);
+            vo.put("coverImage", !previewImages.isEmpty() ? previewImages.get(0) : (m != null ? m.getLogo() : null));
             records.add(vo);
         }
         return Map.of("records", records, "total", p.getTotal(), "pages", p.getPages());
@@ -1125,8 +1203,8 @@ public class OrderService {
         // 待支付订单的支付截止时间：支付页倒计时用。
         // 与 MQ 延迟队列的 TTL 共用同一个常量，避免两边对不上。
         if ("PENDING_PAYMENT".equals(o.getStatus()) && o.getCreatedAt() != null) {
-            LocalDateTime deadline = o.getCreatedAt()
-                    .plusMinutes(RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES);
+            int payTimeoutMinutes = Math.max(1, sysConfigService.getInt("order.pay_timeout_minutes", RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES));
+            LocalDateTime deadline = o.getCreatedAt().plusMinutes(payTimeoutMinutes);
             vo.put("payDeadline", deadline);
             vo.put("payRemainSeconds",
                     Math.max(0, Duration.between(LocalDateTime.now(), deadline).getSeconds()));

@@ -27,7 +27,8 @@ public class SchemaInitializer implements CommandLineRunner {
             ensureDishFavoriteTable();
             ensureChatMessageCardsColumn();
             ensureDishRichColumns();
-            log.info("[SchemaInitializer] 增量表结构校验完成（hall_offer / hall_winner / shop_traffic_event / dish_favorite / chat_message.cards_json / dish 富详情列）");
+            ensureAdWalletAndAnnouncementTables();
+            log.info("[SchemaInitializer] 增量表结构校验完成（含推广余额/充值与平台公告表）");
         } catch (Exception e) {
             log.warn("[SchemaInitializer] 自动建表校验异常（不影响已有功能启动）: {}", e.getMessage());
         }
@@ -116,6 +117,117 @@ public class SchemaInitializer implements CommandLineRunner {
         ensureColumn("dish", "specs_json", "LONGTEXT NULL COMMENT '可选多规格配置JSON数组'");
         ensureColumn("order_item", "spec_text", "VARCHAR(200) NULL COMMENT '下单选择的规格组合文案'");
         ensureColumn("merchant", "full_reduction_json", "VARCHAR(500) NULL COMMENT '店铺满减规则JSON数组'");
+        ensureColumn("merchant", "ad_balance", "DECIMAL(10,2) NOT NULL DEFAULT 20.00 COMMENT '推广账户余额（元）'");
+    }
+
+    private void ensureAdWalletAndAnnouncementTables() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS merchant_ad_recharge (
+                  id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+                  merchant_id BIGINT NOT NULL COMMENT '商家ID',
+                  amount DECIMAL(10,2) NOT NULL COMMENT '充值金额（元）',
+                  balance_after DECIMAL(10,2) NOT NULL COMMENT '充值后余额（元）',
+                  remark VARCHAR(200) DEFAULT NULL COMMENT '备注',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '充值时间',
+                  KEY idx_merchant_time (merchant_id, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商户推广账户充值记录'
+                """);
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS platform_announcement (
+                  id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+                  title VARCHAR(120) NOT NULL COMMENT '公告标题',
+                  content TEXT NOT NULL COMMENT '公告正文',
+                  target_roles VARCHAR(64) NOT NULL DEFAULT 'ALL' COMMENT '目标受众：ALL/USER/MERCHANT/RIDER 或逗号组合',
+                  level VARCHAR(16) NOT NULL DEFAULT 'INFO' COMMENT '级别：INFO/IMPORTANT/URGENT',
+                  pinned TINYINT NOT NULL DEFAULT 0 COMMENT '是否置顶：1=置顶',
+                  status TINYINT NOT NULL DEFAULT 1 COMMENT '状态：1=已发布 / 0=已下架',
+                  publisher_name VARCHAR(64) DEFAULT '平台运营' COMMENT '发布人',
+                  published_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发布时间',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  KEY idx_status_pub (status, pinned, published_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='平台系统公告'
+                """);
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS announcement_read (
+                  id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+                  announcement_id BIGINT NOT NULL COMMENT '公告ID',
+                  user_id BIGINT NOT NULL COMMENT '阅读用户ID',
+                  dismiss_popup TINYINT NOT NULL DEFAULT 0 COMMENT '1=看完后勾选不再弹出',
+                  read_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '阅读时间',
+                  UNIQUE KEY uk_ann_user (announcement_id, user_id),
+                  KEY idx_user (user_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='平台公告阅读与不再弹出记录'
+                """);
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS wallet_account (
+                  id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+                  owner_type VARCHAR(16) NOT NULL COMMENT '账户角色：MERCHANT / RIDER',
+                  owner_id BIGINT NOT NULL COMMENT 'merchant.id 或 rider.id',
+                  user_id BIGINT NOT NULL COMMENT '关联 user.id',
+                  balance DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '可用余额（管理端强退时允许为负表示欠款）',
+                  frozen_balance DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '冻结金额（提现扫码待确认期间冻结）',
+                  total_income DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '累计订单收入',
+                  total_expense DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '累计支出（推广扣费/售后退款）',
+                  total_recharge DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '累计扫码充值/还款',
+                  total_withdraw DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '累计扫码提现',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_owner (owner_type, owner_id),
+                  KEY idx_user_id (user_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商家与骑手统一钱包账户'
+                """);
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS wallet_ledger (
+                  id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+                  account_id BIGINT NOT NULL COMMENT '钱包账户ID',
+                  owner_type VARCHAR(16) NOT NULL COMMENT 'MERCHANT / RIDER',
+                  owner_id BIGINT NOT NULL COMMENT 'merchant.id 或 rider.id',
+                  biz_type VARCHAR(32) NOT NULL COMMENT 'ORDER_INCOME/AD_CLICK/REFUND_DEDUCT/RECHARGE/WITHDRAW/DEBT_REPAY/INIT_SETTLE',
+                  direction VARCHAR(8) NOT NULL COMMENT 'IN / OUT',
+                  amount DECIMAL(12,2) NOT NULL COMMENT '变动金额（正数）',
+                  balance_before DECIMAL(12,2) NOT NULL COMMENT '变动前余额',
+                  balance_after DECIMAL(12,2) NOT NULL COMMENT '变动后余额',
+                  ref_id BIGINT DEFAULT NULL COMMENT '关联业务ID',
+                  ref_no VARCHAR(64) DEFAULT NULL COMMENT '关联业务单号',
+                  remark VARCHAR(255) DEFAULT NULL COMMENT '备注',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  KEY idx_account_time (account_id, created_at),
+                  KEY idx_ref (owner_type, owner_id, biz_type, ref_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='钱包资金流水明细'
+                """);
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS wallet_trade (
+                  id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+                  trade_no VARCHAR(64) NOT NULL COMMENT '扫码交易流水号（WT开头）',
+                  account_id BIGINT NOT NULL COMMENT '钱包账户ID',
+                  owner_type VARCHAR(16) NOT NULL COMMENT 'MERCHANT / RIDER',
+                  owner_id BIGINT NOT NULL COMMENT 'merchant.id 或 rider.id',
+                  user_id BIGINT NOT NULL COMMENT '发起人 user.id',
+                  biz_type VARCHAR(32) NOT NULL COMMENT 'WALLET_RECHARGE/AD_RECHARGE/WALLET_WITHDRAW/REFUND_MAKEUP/DEBT_REPAY',
+                  amount DECIMAL(12,2) NOT NULL COMMENT '扫码确认金额',
+                  fee_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '手续费',
+                  actual_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '实际到账/扣除总额',
+                  wallet_deduct_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '差额补缴时同步从钱包扣除金额',
+                  ref_id BIGINT DEFAULT NULL COMMENT '关联工单/业务ID',
+                  ref_no VARCHAR(64) DEFAULT NULL COMMENT '关联订单号',
+                  title VARCHAR(128) DEFAULT NULL COMMENT '收银台展示标题',
+                  extra_note VARCHAR(500) DEFAULT NULL COMMENT '附加信息（如审批意见）',
+                  status VARCHAR(16) NOT NULL DEFAULT 'CREATED' COMMENT 'CREATED/SUCCESS/CLOSED/CANCELLED',
+                  fail_reason VARCHAR(255) DEFAULT NULL COMMENT '失败或关闭原因',
+                  pay_time DATETIME DEFAULT NULL COMMENT '完成时间',
+                  expire_at DATETIME DEFAULT NULL COMMENT '过期时间',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_trade_no (trade_no),
+                  KEY idx_account_status (account_id, status, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='统一钱包扫码交易单'
+                """);
     }
 
     private void ensureColumn(String table, String column, String definition) {

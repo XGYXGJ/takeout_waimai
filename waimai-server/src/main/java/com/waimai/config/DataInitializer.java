@@ -149,13 +149,11 @@ public class DataInitializer implements CommandLineRunner {
     private void initSysConfig() {
         putIfAbsent("map.js_key", "", "高德地图 Web 端 JS API Key（管理端配置）");
         putIfAbsent("map.security_code", "", "高德地图安全密钥 securityJsCode（JS API 2.0 必填，与 Key 配套）");
-        putIfAbsent("map.amap.js_key", "", "高德 JS API Key（管理端配置）");
-        putIfAbsent("map.amap.web_key", "", "高德 Web 服务 Key（路径规划）");
+        putIfAbsent("map.amap.web_key", "", "高德 Web 服务 Key（路径规划/地理编码）");
         putIfAbsent("llm.provider", "deepseek", "LLM 提供商 deepseek/qwen");
         putIfAbsent("llm.api_key", "", "LLM API Key（管理端配置）");
         putIfAbsent("llm.base_url", "https://api.deepseek.com/v1", "LLM 接口地址");
         putIfAbsent("llm.model", "deepseek-chat", "LLM 模型名");
-        putIfAbsent("ai.base_url", "http://localhost:8000", "AI 服务地址");
         putIfAbsent("rec.weight_rec", "0.5", "推荐分权重");
         putIfAbsent("rec.weight_quality", "0.3", "质量分权重");
         putIfAbsent("rec.weight_bid", "0.2", "竞价分权重");
@@ -174,6 +172,27 @@ public class DataInitializer implements CommandLineRunner {
         // 若依（RuoYi-Vue）规范登录图形验证码开关与类型（管理端「系统参数」实时生效）
         putIfAbsent("sys.account.captchaEnabled", "true", "是否开启账号登录图形验证码（true=开启 / false=关闭）");
         putIfAbsent("sys.account.captchaType", "math", "登录验证码类型（math=算术运算 / char=4位字母数字）");
+        // 竞价投放与竞价大厅参数（管理端「系统参数」实时生效）
+        putIfAbsent("bid.cpc.min_bid", "0.05", "搜索关键词竞价最低单次点击出价(元/次)");
+        putIfAbsent("bid.cpc.max_bid", "5.00", "搜索关键词竞价最高单次点击出价(元/次)");
+        putIfAbsent("bid.cpc.default_bid", "0.30", "平台搜索推广统一单次点击单价(元/次)，管理端修改后全平台实时生效");
+        putIfAbsent("bid.cpc.min_daily_budget", "5.00", "搜索关键词竞价最低日预算(元)");
+        putIfAbsent("bid.cpc.default_daily_budget", "30.00", "商户新建搜索竞价默认日预算(元)");
+        putIfAbsent("bid.cpc.max_ads_per_search", "3", "单次搜索最多展示的推广广告位数(0表示关闭搜索广告)");
+        putIfAbsent("bid.hall.slots", "3", "首页「本周星选」竞价大厅展示席位数(1~6)");
+        putIfAbsent("bid.hall.min_amount", "50.00", "竞价大厅单周最低出价门槛(元/周)");
+        putIfAbsent("bid.hall.max_amount", "9999.00", "竞价大厅单周最高出价上限(元/周)");
+        // 订单超时与售后沟通时效
+        putIfAbsent("order.pay_timeout_minutes", "15", "待支付订单超时自动取消时长(分钟)");
+        putIfAbsent("order.accept_timeout_minutes", "30", "待接单订单超时自动取消并退款时长(分钟)");
+        putIfAbsent("im.close_after_delivered_days", "15", "订单送达后三方沟通保留天数(天)");
+        // 新入驻店铺默认配置
+        putIfAbsent("shop.default_min_order", "15.00", "新入驻商家默认起送金额(元)");
+        putIfAbsent("shop.default_package_fee", "1.00", "新入驻商家默认打包费(元)");
+        // 统一钱包提现与充值风控参数
+        putIfAbsent("wallet.withdraw.min_amount", "1.00", "商家与骑手钱包单笔最低提现金额(元)");
+        putIfAbsent("wallet.withdraw.fee_rate", "0.00", "钱包提现手续费率(0~0.1，0表示免手续费)");
+        putIfAbsent("wallet.withdraw.daily_limit", "5000.00", "钱包单日累计提现上限(元)");
     }
 
     private void putIfAbsent(String key, String value, String desc) {

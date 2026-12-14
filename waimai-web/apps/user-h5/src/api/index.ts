@@ -83,7 +83,8 @@ export const apiOrderCreate = (data: any) => post<Order>('/order', data);
 // 订单状态由网关回调（/pay/mock/notify）驱动，不再由本接口直接迁移
 export const apiOrderPay = (id: number) => post<{ tradeNo: string; payAmount: number; payUrl: string }>(`/order/${id}/pay`);
 export const apiOrderCancel = (id: number) => post(`/order/${id}/cancel`);
-export const apiMyOrders = (status?: string, page = 1, size = 10) => get('/order/my', { status, page, size });
+export const apiMyOrders = (status?: string, page = 1, size = 10, keyword?: string) =>
+  get('/order/my', { status, page, size, ...(keyword ? { keyword } : {}) });
 export const apiOrderDetail = (id: number) => get(`/order/${id}`);
 
 // 支付（模拟网关）
@@ -206,3 +207,9 @@ export const apiReadAll = () => post('/notification/read-all');
 // 搜索
 export const apiSaveSearch = (keyword: string) => post('/user/search', null, { params: { keyword } });
 export const apiSearchHistory = () => get('/user/search-history');
+
+// 平台公告箱
+export const apiAnnouncements = () => get('/announcements');
+export const apiAckAnnouncement = (id: number, dismissPopup = false) =>
+  post(`/announcements/${id}/ack`, { dismissPopup });
+export const apiReadAllAnnouncements = () => post('/announcements/read-all');

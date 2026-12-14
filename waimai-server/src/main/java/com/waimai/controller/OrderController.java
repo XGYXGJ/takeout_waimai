@@ -48,9 +48,10 @@ public class OrderController {
 
     @GetMapping("/my")
     public R<Map<String, Object>> my(@RequestParam(required = false) String status,
+                                     @RequestParam(required = false) String keyword,
                                      @RequestParam(defaultValue = "1") int page,
                                      @RequestParam(defaultValue = "10") int size) {
-        return R.ok(orderService.myOrders(UserContext.userId(), status, page, size));
+        return R.ok(orderService.myOrders(UserContext.userId(), status, keyword, page, size));
     }
 
     @GetMapping("/{id}")

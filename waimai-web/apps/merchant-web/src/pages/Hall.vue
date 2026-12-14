@@ -7,7 +7,7 @@
           <el-tag size="small" style="margin-left: 8px">{{ weekKey }}</el-tag>
         </span>
         <span style="color: #909399; font-size: 13px">
-          每周 3 个首页「本周星选」展示位 · 价高者得 · 同价先到先得 · 出价即时生效
+          每周 {{ slots }} 个首页「本周星选」展示位 · 价高者得 · 同价先到先得 · 出价即时生效
         </span>
       </div>
 
@@ -23,23 +23,23 @@
           <el-col :span="6">
             <div style="color: #909399; font-size: 13px">当前排名</div>
             <div style="margin-top: 6px">
-              <el-tag v-if="myRank" :type="myRank <= 3 ? 'success' : 'info'" size="large">
-                第 {{ myRank }} 名 {{ myRank <= 3 ? '· 已上榜' : '· 未上榜' }}
+              <el-tag v-if="myRank" :type="myRank <= slots ? 'success' : 'info'" size="large">
+                第 {{ myRank }} 名 {{ myRank <= slots ? '· 已上榜' : '· 未上榜' }}
               </el-tag>
               <el-tag v-else type="info" size="large">尚未参与</el-tag>
             </div>
           </el-col>
           <el-col :span="10">
             <div style="display: flex; gap: 8px; align-items: center">
-              <el-input-number v-model="offerAmount" :min="0.1" :max="99999" :precision="2" :step="10" style="flex: 1" />
+              <el-input-number v-model="offerAmount" :min="minAmount" :max="maxAmount" :precision="2" :step="10" style="flex: 1" />
               <el-button type="primary" :loading="submitting" @click="submitOffer">
                 {{ myAmount != null ? '改价' : '出价' }}
               </el-button>
             </div>
             <div style="color: #909399; font-size: 12px; margin-top: 6px">
-              出价（元/周），按自然周结算；改价不改变「先到先得」的时间顺序
+              允许出价 ¥{{ minAmount.toFixed(2) }} ~ ¥{{ maxAmount.toFixed(2) }}/周；改价不改变「先到先得」顺序
               <span v-if="slotThreshold != null" style="color: #ff6a00; margin-left: 6px">
-                · 当前第 3 名门槛 ¥{{ slotThreshold }}
+                · 当前第 {{ slots }} 名门槛 ¥{{ slotThreshold }}
               </span>
             </div>
           </el-col>
@@ -78,6 +78,9 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { apiBidHall, apiBidHallOffer } from '@/api';
 
 const weekKey = ref('');
+const slots = ref(3);
+const minAmount = ref(50);
+const maxAmount = ref(9999);
 const board = ref<any[]>([]);
 const loading = ref(false);
 const myAmount = ref<number | null>(null);
@@ -86,9 +89,9 @@ const offerAmount = ref<number | null>(null);
 const submitting = ref(false);
 
 const slotThreshold = computed(() => {
-  if (board.value.length < 3) return null;
-  const third = board.value[2];
-  return third?.amount != null ? Number(third.amount).toFixed(2) : null;
+  if (board.value.length < slots.value) return null;
+  const edge = board.value[slots.value - 1];
+  return edge?.amount != null ? Number(edge.amount).toFixed(2) : null;
 });
 
 function fmtTime(v: string) {
@@ -104,11 +107,14 @@ async function load() {
   try {
     const data: any = await apiBidHall();
     weekKey.value = data.weekKey || '';
+    if (data.slots != null) slots.value = Number(data.slots) || 3;
+    if (data.minAmount != null) minAmount.value = Number(data.minAmount) || 50;
+    if (data.maxAmount != null) maxAmount.value = Number(data.maxAmount) || 9999;
     board.value = data.board || [];
     myAmount.value = data.myAmount != null ? Number(data.myAmount) : null;
     myRank.value = data.myRank ?? null;
-    if (offerAmount.value == null && myAmount.value != null) {
-      offerAmount.value = myAmount.value;
+    if (offerAmount.value == null) {
+      offerAmount.value = myAmount.value != null ? myAmount.value : minAmount.value;
     }
   } catch (e: any) {
     ElMessage.error(e?.message || '加载竞价大厅失败');

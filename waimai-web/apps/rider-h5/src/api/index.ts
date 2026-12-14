@@ -54,3 +54,28 @@ export const apiUpload = async (file: File): Promise<string> => {
   });
   return res?.url || '';
 };
+
+/* ---------- 平台公告箱与必读提醒 ---------- */
+export const apiAnnouncements = () => get('/announcements');
+export const apiPendingAnnouncements = () => get('/announcements/pending-popup');
+export const apiAckAnnouncement = (id: number, dismissPopup = false) =>
+  post(`/announcements/${id}/ack`, { dismissPopup });
+export const apiReadAllAnnouncements = () => post('/announcements/read-all');
+
+/* ---------- 骑手统一钱包与扫码收银台 ---------- */
+export const apiRiderWallet = () => get('/rider/wallet');
+export const apiRiderWalletLedgers = (params: {
+  bizType?: string;
+  direction?: string;
+  page?: number;
+  size?: number;
+} = {}) => get('/rider/wallet/ledgers', params);
+export const apiRiderWalletTrades = (limit = 20) => get('/rider/wallet/trades', { limit });
+export const apiRiderWalletRecharge = (data: { amount: number; bizType?: string; remark?: string }) =>
+  post('/rider/wallet/recharge', data);
+export const apiRiderWalletWithdraw = (data: { amount: number }) =>
+  post('/rider/wallet/withdraw', data);
+export const apiRiderWalletCancelTrade = (tradeNo: string) =>
+  post(`/rider/wallet/trade/${tradeNo}/cancel`);
+export const apiPayTradeStatus = (tradeNo: string) => get(`/pay/trade/${tradeNo}`);
+export const apiPayMockNotify = (tradeNo: string) => post('/pay/mock/notify', { tradeNo });

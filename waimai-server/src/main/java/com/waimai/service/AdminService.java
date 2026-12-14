@@ -25,6 +25,7 @@ public class AdminService {
     private final UserMapper userMapper;
     private final MerchantMapper merchantMapper;
     private final RiderMapper riderMapper;
+    private final RiderLocationMapper riderLocationMapper;
     private final OrdersMapper ordersMapper;
     private final OrderItemMapper orderItemMapper;
     private final OrderStatusLogMapper orderStatusLogMapper;
@@ -89,36 +90,77 @@ public class AdminService {
 
     /* ---------- 骑手 ---------- */
 
-    public Map<String, Object> riders(Integer auditStatus, Integer workStatus, String keyword, int page, int size) {
-        String kw = keyword == null ? "" : keyword.trim();
+    public Map<String, Object> riders(Integer auditStatus, Integer workStatus, String city, String keyword, int page, int size) {
+        String kw = keyword == null ? "" : keyword.trim().toLowerCase();
+        String cityFilter = city == null ? "" : city.trim();
         QueryWrapper<Rider> qw = new QueryWrapper<Rider>()
                 .eq(auditStatus != null, "audit_status", auditStatus)
                 .eq(workStatus != null, "work_status", workStatus)
-                .and(!kw.isEmpty(), w -> w
-                        .like("real_name", kw).or().like("phone", kw).or().like("vehicle", kw))
                 .orderByDesc("created_at");
-        long total = riderMapper.selectCount(qw);
-        List<Rider> list = riderMapper.selectList(qw.last("limit " + ((page - 1) * size) + "," + size));
+        List<Rider> allRiders = riderMapper.selectList(qw);
 
-        Set<Long> riderIds = list.stream().map(Rider::getId).collect(Collectors.toSet());
-        Set<Long> userIds = list.stream().map(Rider::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, List<Orders>> ordersByRider = riderIds.isEmpty() ? Collections.emptyMap()
-                : ordersMapper.selectList(new QueryWrapper<Orders>().in("rider_id", riderIds))
-                .stream().collect(Collectors.groupingBy(Orders::getRiderId));
+        Set<Long> riderIds = allRiders.stream().map(Rider::getId).collect(Collectors.toSet());
+        Set<Long> userIds = allRiders.stream().map(Rider::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+        List<Orders> allRiderOrders = riderIds.isEmpty() ? Collections.emptyList()
+                : ordersMapper.selectList(new QueryWrapper<Orders>().in("rider_id", riderIds).orderByDesc("created_at"));
+        Map<Long, List<Orders>> ordersByRider = allRiderOrders.stream().collect(Collectors.groupingBy(Orders::getRiderId));
+
+        Set<Long> merchantIds = allRiderOrders.stream().map(Orders::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, Merchant> merchantMap = merchantIds.isEmpty() ? Collections.emptyMap()
+                : merchantMapper.selectBatchIds(merchantIds).stream()
+                .collect(Collectors.toMap(Merchant::getId, m -> m, (a, b) -> a));
+
         Map<Long, User> userMap = userIds.isEmpty() ? Collections.emptyMap()
                 : userMapper.selectBatchIds(userIds).stream()
                 .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
 
-        List<Map<String, Object>> records = new ArrayList<>(list.size());
-        for (Rider r : list) {
+        Map<Long, RiderLocation> latestLocMap = new HashMap<>();
+        if (!riderIds.isEmpty()) {
+            List<RiderLocation> locs = riderLocationMapper.selectList(new QueryWrapper<RiderLocation>()
+                    .in("rider_id", riderIds).orderByDesc("created_at"));
+            for (RiderLocation loc : locs) {
+                latestLocMap.putIfAbsent(loc.getRiderId(), loc);
+            }
+        }
+
+        Set<String> citySet = new LinkedHashSet<>();
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        for (Rider r : allRiders) {
             List<Orders> rOrders = ordersByRider.getOrDefault(r.getId(), Collections.emptyList());
+            RiderLocation latestLoc = latestLocMap.get(r.getId());
+            Map<String, Object> area = inferRiderRegion(rOrders, merchantMap, latestLoc);
+            String rCity = String.valueOf(area.getOrDefault("city", ""));
+            String serviceArea = String.valueOf(area.getOrDefault("serviceArea", "暂未接单"));
+            if (!rCity.isBlank()) citySet.add(rCity);
+
+            if (!cityFilter.isEmpty() && !cityFilter.equals(rCity)) continue;
+            if (!kw.isEmpty()) {
+                String nameStr = r.getRealName() == null ? "" : r.getRealName().toLowerCase();
+                String phoneStr = r.getPhone() == null ? "" : r.getPhone().toLowerCase();
+                String areaStr = serviceArea.toLowerCase();
+                if (!nameStr.contains(kw) && !phoneStr.contains(kw) && !areaStr.contains(kw)) continue;
+            }
+
             long delivered = 0;
             long active = 0;
             BigDecimal income = BigDecimal.ZERO;
+            BigDecimal totalKm = BigDecimal.ZERO;
+            long durationSumMin = 0;
+            long durationCnt = 0;
+            LocalDateTime lastActiveAt = latestLoc != null ? latestLoc.getCreatedAt() : null;
+
             for (Orders o : rOrders) {
+                LocalDateTime ot = o.getDeliveredTime() != null ? o.getDeliveredTime() : o.getCreatedAt();
+                if (ot != null && (lastActiveAt == null || ot.isAfter(lastActiveAt))) lastActiveAt = ot;
                 if ("DELIVERED".equals(o.getStatus())) {
                     delivered++;
                     if (o.getRiderIncome() != null) income = income.add(o.getRiderIncome());
+                    if (o.getDistanceKm() != null) totalKm = totalKm.add(o.getDistanceKm());
+                    Long mins = deliveryDurationMinutes(o);
+                    if (mins != null) {
+                        durationSumMin += mins;
+                        durationCnt++;
+                    }
                 } else if ("WAITING_PICKUP".equals(o.getStatus()) || "DELIVERING".equals(o.getStatus())) {
                     active++;
                 }
@@ -129,21 +171,36 @@ public class AdminService {
             vo.put("userId", r.getUserId());
             vo.put("realName", r.getRealName());
             vo.put("phone", r.getPhone());
-            vo.put("vehicle", r.getVehicle());
+            vo.put("city", rCity);
+            vo.put("district", area.get("district"));
+            vo.put("serviceArea", serviceArea);
             vo.put("auditStatus", r.getAuditStatus());
             vo.put("workStatus", r.getWorkStatus());
             vo.put("todayOrders", r.getTodayOrders());
             vo.put("activeOrders", active);
             vo.put("totalDelivered", delivered);
+            vo.put("totalOrders", rOrders.size());
+            vo.put("totalDistanceKm", totalKm.setScale(1, RoundingMode.HALF_UP));
+            vo.put("avgDeliveryMinutes", durationCnt > 0 ? Math.round((double) durationSumMin / durationCnt) : null);
             vo.put("totalIncome", income.setScale(2, RoundingMode.HALF_UP));
             vo.put("accountStatus", u != null ? u.getStatus() : 1);
+            vo.put("lastActiveAt", lastActiveAt);
             vo.put("createdAt", r.getCreatedAt());
-            records.add(vo);
+            filtered.add(vo);
         }
-        return Map.of("total", total, "records", records);
+
+        int safePage = clampPage(page);
+        int safeSize = clampSize(size);
+        int from = Math.min((safePage - 1) * safeSize, filtered.size());
+        int to = Math.min(from + safeSize, filtered.size());
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("total", filtered.size());
+        resp.put("records", filtered.subList(from, to));
+        resp.put("cityOptions", new ArrayList<>(citySet));
+        return resp;
     }
 
-    /** 骑手详情：基础档案 + 配送数据统计 + 最近 15 笔配送单 */
+    /** 骑手详情：完整档案、接单城市与常驻片区、履约 KPI、常跑商户与最近 30 笔配送单 */
     public Map<String, Object> riderDetail(Long riderId) {
         Rider r = riderMapper.selectById(riderId);
         if (r == null) throw new BizException("骑手不存在");
@@ -151,24 +208,68 @@ public class AdminService {
 
         List<Orders> allOrders = ordersMapper.selectList(new QueryWrapper<Orders>()
                 .eq("rider_id", riderId).orderByDesc("created_at"));
+        RiderLocation latestLoc = riderLocationMapper.selectOne(new QueryWrapper<RiderLocation>()
+                .eq("rider_id", riderId).orderByDesc("created_at").last("limit 1"));
+
+        Set<Long> allMerchantIds = allOrders.stream().map(Orders::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, Merchant> mMap = allMerchantIds.isEmpty() ? Collections.emptyMap()
+                : merchantMapper.selectBatchIds(allMerchantIds).stream()
+                .collect(Collectors.toMap(Merchant::getId, m -> m, (a, b) -> a));
+
+        Map<String, Object> area = inferRiderRegion(allOrders, mMap, latestLoc);
+
         long delivered = 0;
         long active = 0;
+        long cancelled = 0;
         BigDecimal totalIncome = BigDecimal.ZERO;
+        BigDecimal totalKm = BigDecimal.ZERO;
+        long durationSumMin = 0;
+        long durationCnt = 0;
+        LocalDateTime lastActiveAt = latestLoc != null ? latestLoc.getCreatedAt() : null;
+
+        Map<Long, long[]> merchantOrderStats = new HashMap<>(); // merchantId -> [count, incomeCents]
         for (Orders o : allOrders) {
+            LocalDateTime ot = o.getDeliveredTime() != null ? o.getDeliveredTime() : o.getCreatedAt();
+            if (ot != null && (lastActiveAt == null || ot.isAfter(lastActiveAt))) lastActiveAt = ot;
             if ("DELIVERED".equals(o.getStatus())) {
                 delivered++;
                 if (o.getRiderIncome() != null) totalIncome = totalIncome.add(o.getRiderIncome());
+                if (o.getDistanceKm() != null) totalKm = totalKm.add(o.getDistanceKm());
+                Long mins = deliveryDurationMinutes(o);
+                if (mins != null) {
+                    durationSumMin += mins;
+                    durationCnt++;
+                }
             } else if ("WAITING_PICKUP".equals(o.getStatus()) || "DELIVERING".equals(o.getStatus())) {
                 active++;
+            } else if ("CANCELLED".equals(o.getStatus()) || "REFUNDED".equals(o.getStatus())) {
+                cancelled++;
+            }
+            if (o.getMerchantId() != null) {
+                long[] st = merchantOrderStats.computeIfAbsent(o.getMerchantId(), k -> new long[2]);
+                st[0]++;
+                if ("DELIVERED".equals(o.getStatus()) && o.getRiderIncome() != null) {
+                    st[1] += o.getRiderIncome().multiply(BigDecimal.valueOf(100)).longValue();
+                }
             }
         }
 
-        List<Orders> recent = allOrders.size() > 15 ? allOrders.subList(0, 15) : allOrders;
-        Set<Long> mIds = recent.stream().map(Orders::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet());
+        List<Map<String, Object>> topMerchants = merchantOrderStats.entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0]))
+                .limit(5)
+                .map(e -> {
+                    Merchant m = mMap.get(e.getKey());
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("merchantId", e.getKey());
+                    item.put("shopName", m != null ? m.getShopName() : ("商家#" + e.getKey()));
+                    item.put("address", m != null ? m.getAddress() : "");
+                    item.put("orderCount", e.getValue()[0]);
+                    item.put("totalIncome", BigDecimal.valueOf(e.getValue()[1]).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP));
+                    return item;
+                }).toList();
+
+        List<Orders> recent = allOrders.size() > 30 ? allOrders.subList(0, 30) : allOrders;
         Set<Long> uIds = recent.stream().map(Orders::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, Merchant> mMap = mIds.isEmpty() ? Collections.emptyMap()
-                : merchantMapper.selectBatchIds(mIds).stream()
-                .collect(Collectors.toMap(Merchant::getId, m -> m, (a, b) -> a));
         Map<Long, User> buyerMap = uIds.isEmpty() ? Collections.emptyMap()
                 : userMapper.selectBatchIds(uIds).stream()
                 .collect(Collectors.toMap(User::getId, x -> x, (a, b) -> a));
@@ -180,13 +281,18 @@ public class AdminService {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", o.getId());
             row.put("orderNo", o.getOrderNo());
+            row.put("merchantId", o.getMerchantId());
             row.put("shopName", m != null ? m.getShopName() : ("商家#" + o.getMerchantId()));
+            row.put("merchantAddress", m != null ? m.getAddress() : "");
             row.put("userNickname", buyer != null ? buyer.getNickname() : ("用户#" + o.getUserId()));
             row.put("addressText", addressTextOf(o.getAddressSnapshot()));
+            row.put("distanceKm", o.getDistanceKm());
             row.put("deliveryFee", o.getDeliveryFee());
             row.put("riderIncome", o.getRiderIncome());
+            row.put("deliveryMinutes", deliveryDurationMinutes(o));
             row.put("status", o.getStatus());
             row.put("createdAt", o.getCreatedAt());
+            row.put("pickupTime", o.getPickupTime());
             row.put("deliveredTime", o.getDeliveredTime());
             recentOrders.add(row);
         }
@@ -196,25 +302,122 @@ public class AdminService {
         riderInfo.put("userId", r.getUserId());
         riderInfo.put("realName", r.getRealName());
         riderInfo.put("phone", r.getPhone());
-        riderInfo.put("vehicle", r.getVehicle());
+        riderInfo.put("avatar", u != null ? u.getAvatar() : null);
+        riderInfo.put("city", area.get("city"));
+        riderInfo.put("district", area.get("district"));
+        riderInfo.put("serviceArea", area.get("serviceArea"));
+        riderInfo.put("activeCities", area.get("activeCities"));
         riderInfo.put("auditStatus", r.getAuditStatus());
         riderInfo.put("workStatus", r.getWorkStatus());
         riderInfo.put("todayOrders", r.getTodayOrders());
         riderInfo.put("accountStatus", u != null ? u.getStatus() : 1);
+        riderInfo.put("lastActiveAt", lastActiveAt);
         riderInfo.put("createdAt", r.getCreatedAt());
+        if (latestLoc != null) {
+            Map<String, Object> locVo = new LinkedHashMap<>();
+            locVo.put("lng", latestLoc.getLng());
+            locVo.put("lat", latestLoc.getLat());
+            locVo.put("updatedAt", latestLoc.getCreatedAt());
+            riderInfo.put("latestLocation", locVo);
+        }
+
+        long settledBase = delivered + cancelled;
+        double completionRate = settledBase > 0 ? Math.round((delivered * 1000.0) / settledBase) / 10.0 : 100.0;
+        BigDecimal avgIncome = delivered > 0
+                ? totalIncome.divide(BigDecimal.valueOf(delivered), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal avgKm = delivered > 0
+                ? totalKm.divide(BigDecimal.valueOf(delivered), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
 
         Map<String, Object> stats = new LinkedHashMap<>();
         stats.put("totalOrders", allOrders.size());
         stats.put("totalDelivered", delivered);
         stats.put("activeOrders", active);
+        stats.put("cancelledOrders", cancelled);
         stats.put("todayOrders", r.getTodayOrders() == null ? 0 : r.getTodayOrders());
         stats.put("totalIncome", totalIncome.setScale(2, RoundingMode.HALF_UP));
+        stats.put("avgIncomePerOrder", avgIncome);
+        stats.put("totalDistanceKm", totalKm.setScale(1, RoundingMode.HALF_UP));
+        stats.put("avgDistanceKm", avgKm);
+        stats.put("avgDeliveryMinutes", durationCnt > 0 ? Math.round((double) durationSumMin / durationCnt) : null);
+        stats.put("completionRate", completionRate);
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("rider", riderInfo);
         resp.put("stats", stats);
+        resp.put("topMerchants", topMerchants);
         resp.put("recentOrders", recentOrders);
         return resp;
+    }
+
+    private Long deliveryDurationMinutes(Orders o) {
+        if (o == null || o.getDeliveredTime() == null) return null;
+        LocalDateTime start = o.getPickupTime() != null ? o.getPickupTime()
+                : (o.getAcceptTime() != null ? o.getAcceptTime() : o.getCreatedAt());
+        if (start == null || o.getDeliveredTime().isBefore(start)) return null;
+        long mins = java.time.Duration.between(start, o.getDeliveredTime()).toMinutes();
+        return mins <= 0 ? 1L : Math.min(mins, 360L);
+    }
+
+    /** 结合骑手历史配送地址、取餐商户地址及最近上报定位，推导常驻接单城市与片区 */
+    private Map<String, Object> inferRiderRegion(List<Orders> orders, Map<Long, Merchant> mMap, RiderLocation latestLoc) {
+        Map<String, Integer> cityCounter = new LinkedHashMap<>();
+        Map<String, Integer> districtCounter = new LinkedHashMap<>();
+        java.util.regex.Pattern cityPat = java.util.regex.Pattern.compile("([\\u4e00-\\u9fa5]{2,5}市)");
+        java.util.regex.Pattern distPat = java.util.regex.Pattern.compile("市([\\u4e00-\\u9fa5]{2,5}[区县])");
+
+        for (Orders o : orders) {
+            String addr = addressTextOf(o.getAddressSnapshot());
+            if ((addr == null || addr.isBlank()) && o.getMerchantId() != null) {
+                Merchant m = mMap.get(o.getMerchantId());
+                if (m != null) addr = m.getAddress();
+            }
+            if (addr == null || addr.isBlank()) continue;
+            java.util.regex.Matcher cm = cityPat.matcher(addr);
+            if (cm.find()) {
+                cityCounter.merge(cm.group(1), 1, Integer::sum);
+            }
+            java.util.regex.Matcher dm = distPat.matcher(addr);
+            if (dm.find()) {
+                districtCounter.merge(dm.group(1), 1, Integer::sum);
+            }
+        }
+
+        String mainCity = cityCounter.entrySet().stream()
+                .max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("");
+        String mainDistrict = districtCounter.entrySet().stream()
+                .max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("");
+
+        if (mainCity.isBlank() && latestLoc != null && latestLoc.getLng() != null && latestLoc.getLat() != null) {
+            double lng = latestLoc.getLng().doubleValue();
+            double lat = latestLoc.getLat().doubleValue();
+            if (lng >= 112.9 && lng <= 114.0 && lat >= 22.5 && lat <= 23.6) mainCity = "广州市";
+            else if (lng >= 113.7 && lng <= 114.6 && lat >= 22.4 && lat <= 22.9) mainCity = "深圳市";
+            else if (lng >= 115.7 && lng <= 117.4 && lat >= 39.4 && lat <= 41.1) mainCity = "北京市";
+            else if (lng >= 120.8 && lng <= 122.2 && lat >= 30.6 && lat <= 31.9) mainCity = "上海市";
+            else if (lng >= 111.5 && lng <= 112.4 && lat >= 21.4 && lat <= 22.3) mainCity = "阳江市";
+        }
+
+        String serviceArea = mainCity.isBlank()
+                ? "暂未接单"
+                : (mainDistrict.isBlank() ? mainCity : (mainCity + " · " + mainDistrict));
+
+        List<Map<String, Object>> activeCities = cityCounter.entrySet().stream()
+                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                .map(e -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("city", e.getKey());
+                    m.put("orders", e.getValue());
+                    return m;
+                }).toList();
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("city", mainCity);
+        res.put("district", mainDistrict);
+        res.put("serviceArea", serviceArea);
+        res.put("activeCities", activeCities);
+        return res;
     }
 
     public void auditRider(Long id, boolean pass) {

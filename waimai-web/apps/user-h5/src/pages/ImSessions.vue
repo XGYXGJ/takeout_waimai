@@ -9,6 +9,16 @@
       <div class="mc-actions">
         <button
           type="button"
+          class="mc-icon-btn mc-icon-btn--ann"
+          aria-label="平台公告箱"
+          title="平台公告箱"
+          @click="openAnnouncements"
+        >
+          <van-icon name="volume-o" size="20" />
+          <span v-if="annUnread > 0" class="mc-ann-badge">{{ annUnread > 99 ? '99+' : annUnread }}</span>
+        </button>
+        <button
+          type="button"
           class="mc-icon-btn"
           aria-label="全部已读"
           title="一键清除未读"
@@ -208,6 +218,8 @@
         </div>
       </section>
     </div>
+
+    <UserAnnouncementDrawer ref="annDrawerRef" @unread-change="onAnnUnreadChange" />
   </div>
 </template>
 
@@ -224,6 +236,7 @@ import {
   apiMyOrders,
   apiReadAll,
 } from '@/api';
+import UserAnnouncementDrawer from '@/components/UserAnnouncementDrawer.vue';
 
 const router = useRouter();
 const loading = ref(true);
@@ -233,6 +246,16 @@ const tickets = ref<any[]>([]);
 const coupons = ref<any[]>([]);
 const lastAiMsg = ref('');
 const showClosed = ref(false);
+const annUnread = ref(0);
+const annDrawerRef = ref<InstanceType<typeof UserAnnouncementDrawer> | null>(null);
+
+function openAnnouncements() {
+  annDrawerRef.value?.open();
+}
+
+function onAnnUnreadChange(count: number) {
+  annUnread.value = count;
+}
 
 const ORDER_STATUS_TEXT: Record<string, string> = {
   PENDING_PAYMENT: '待支付',
@@ -448,6 +471,26 @@ onMounted(loadAll);
 .mc-icon-btn--ai {
   background: var(--wm-primary-50);
   color: var(--wm-primary);
+}
+
+.mc-icon-btn--ann {
+  position: relative;
+}
+
+.mc-ann-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
 }
 
 .mc-body {

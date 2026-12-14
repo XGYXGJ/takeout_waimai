@@ -20,6 +20,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -243,16 +244,36 @@ public class DishService {
     public Map<String, Object> searchDishes(String keyword) {
         List<Dish> list = dishMapper.selectList(new QueryWrapper<Dish>()
                 .eq("status", 1).like("name", keyword).orderByDesc("monthly_sales").last("limit 30"));
-        List<Map<String, Object>> records = list.stream().map(d -> {
-            Map<String, Object> m = new LinkedHashMap<String, Object>();
+        if (list.isEmpty()) {
+            return Map.of("records", List.of());
+        }
+        Set<Long> mids = list.stream().map(Dish::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, Merchant> merchantMap = mids.isEmpty() ? Map.of()
+                : merchantMapper.selectBatchIds(mids).stream()
+                        .collect(Collectors.toMap(Merchant::getId, x -> x, (a, b) -> a));
+
+        List<Map<String, Object>> records = new ArrayList<>();
+        for (Dish d : list) {
+            Merchant shop = merchantMap.get(d.getMerchantId());
+            if (shop != null && (shop.getAuditStatus() == null || shop.getAuditStatus() != 1)) {
+                continue;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
             m.put("dishId", d.getId());
             m.put("dishName", d.getName());
             m.put("image", d.getImage());
+            m.put("description", d.getDescription());
             m.put("price", d.getPrice());
+            m.put("originalPrice", d.getOriginalPrice());
+            m.put("rating", d.getRating());
+            m.put("stock", d.getStock());
+            m.put("isRecommend", d.getIsRecommend());
             m.put("merchantId", d.getMerchantId());
+            m.put("merchantName", shop == null ? null : shop.getShopName());
+            m.put("merchantOpenStatus", shop == null ? 1 : shop.getOpenStatus());
             m.put("monthlySales", d.getMonthlySales());
-            return m;
-        }).toList();
+            records.add(m);
+        }
         return Map.of("records", records);
     }
 }

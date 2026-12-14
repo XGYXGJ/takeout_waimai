@@ -52,9 +52,19 @@ export const apiMerchantCoupons = () => get('/merchant/coupons');
 export const apiCreateCoupon = (data: any) => post('/merchant/coupon', data);
 export const apiOffCoupon = (id: number) => post(`/merchant/coupon/${id}/off`);
 
+export const apiBidRules = () => get('/merchant/bid/rules');
+export const apiBidWallet = () => get('/merchant/bid/wallet');
+export const apiBidRecharge = (amount: number, remark?: string) => post('/merchant/bid/recharge', { amount, remark });
 export const apiCampaigns = () => get('/merchant/campaigns');
 export const apiCreateCampaign = (data: any) => post('/merchant/campaign', data);
+export const apiUpdateCampaign = (id: number, data: any) => put(`/merchant/campaign/${id}`, data);
 export const apiCampaignStatus = (id: number, status: number) => post(`/merchant/campaign/${id}/status`, null, { params: { status } });
+
+/* ---------- 平台公告与登录必读弹窗 ---------- */
+export const apiAnnouncements = () => get('/announcements');
+export const apiPendingAnnouncements = () => get('/announcements/pending-popup');
+export const apiAckAnnouncement = (id: number, dismissPopup: boolean) => post(`/announcements/${id}/ack`, { dismissPopup });
+export const apiReadAllAnnouncements = () => post('/announcements/read-all');
 
 /* ---------- 竞价大厅（每周 3 个首页星选位，价高者得） ---------- */
 export const apiBidHall = () => get('/merchant/hall');
@@ -76,3 +86,21 @@ export const apiImSend = (sessionId: number, data: any) => post(`/merchant/im/se
 export const apiImTickets = (status?: string) => get('/merchant/im/tickets', status ? { status } : {});
 export const apiImHandleTicket = (id: number, action: string, reply: string) =>
   post(`/merchant/im/ticket/${id}/handle`, { action, reply });
+
+/* ---------- 商家统一钱包与扫码收银台 ---------- */
+export const apiMerchantWallet = () => get('/merchant/wallet');
+export const apiMerchantWalletLedgers = (params: {
+  bizType?: string;
+  direction?: string;
+  page?: number;
+  size?: number;
+} = {}) => get('/merchant/wallet/ledgers', params);
+export const apiMerchantWalletTrades = (limit = 20) => get('/merchant/wallet/trades', { limit });
+export const apiMerchantWalletRecharge = (data: { amount: number; bizType?: string; remark?: string }) =>
+  post('/merchant/wallet/recharge', data);
+export const apiMerchantWalletWithdraw = (data: { amount: number }) =>
+  post('/merchant/wallet/withdraw', data);
+export const apiMerchantWalletCancelTrade = (tradeNo: string) =>
+  post(`/merchant/wallet/trade/${tradeNo}/cancel`);
+export const apiPayTradeStatus = (tradeNo: string) => get(`/pay/trade/${tradeNo}`);
+export const apiPayMockNotify = (tradeNo: string) => post('/pay/mock/notify', { tradeNo });

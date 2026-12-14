@@ -318,6 +318,13 @@
         <el-button type="primary" :loading="handling" @click="submitHandle">提交</el-button>
       </template>
     </el-dialog>
+
+    <!-- 售后退款钱包余额不足时的扫码补缴收银台 -->
+    <WalletQrCashierDialog
+      v-model:visible="makeupCashierVisible"
+      :trade="makeupTrade"
+      @success="onMakeupSuccess"
+    />
   </div>
 </template>
 
@@ -334,6 +341,7 @@ import {
   apiImHandleTicket,
   apiUpload,
 } from '@/api';
+import WalletQrCashierDialog from '@/components/WalletQrCashierDialog.vue';
 
 const tab = ref('chat');
 const sessions = ref<any[]>([]);
@@ -586,6 +594,16 @@ function openHandle(row: any, action: string) {
   showHandle.value = true;
 }
 
+const makeupCashierVisible = ref(false);
+const makeupTrade = ref<any>(null);
+
+async function onMakeupSuccess() {
+  showHandle.value = false;
+  await loadTickets();
+  if (currentId.value) await loadMessages();
+  window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
+}
+
 async function submitHandle() {
   const reply = handleReply.value.trim();
   if ((handleAction.value === 'APPROVED' || handleAction.value === 'REJECTED') && !reply) {
@@ -595,7 +613,16 @@ async function submitHandle() {
   try {
     const tid = handleTicketId.value as number;
     const act = handleAction.value;
-    await apiImHandleTicket(tid, act, reply);
+    const res: any = await apiImHandleTicket(tid, act, reply);
+    if (res?.needMakeup && res?.trade) {
+      showHandle.value = false;
+      ElMessage.warning(
+        `商家钱包余额不足（当前 ¥${Number(res.walletBalance || 0).toFixed(2)}，需扣 ¥${Number(res.deductAmount || 0).toFixed(2)}），请扫码补缴差额 ¥${Number(res.trade.amount || 0).toFixed(2)} 后自动完成退款`
+      );
+      makeupTrade.value = res.trade;
+      makeupCashierVisible.value = true;
+      return;
+    }
     const statusTextMap: Record<string, string> = {
       PROCESSING: '处理中',
       APPROVED: '已同意',

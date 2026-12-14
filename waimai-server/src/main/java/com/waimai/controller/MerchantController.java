@@ -168,6 +168,26 @@ public class MerchantController {
     /* ---------- 商户端：竞价排名 ---------- */
 
     @RequireRole("MERCHANT")
+    @GetMapping("/bid/rules")
+    public R<Map<String, Object>> bidRules() {
+        return R.ok(bidService.bidRules());
+    }
+
+    @RequireRole("MERCHANT")
+    @GetMapping("/bid/wallet")
+    public R<Map<String, Object>> bidWallet() {
+        return R.ok(bidService.adWallet(UserContext.userId()));
+    }
+
+    @RequireRole("MERCHANT")
+    @PostMapping("/bid/recharge")
+    public R<Map<String, Object>> bidRecharge(@RequestBody Map<String, Object> body) {
+        Double amount = body == null || body.get("amount") == null ? null : Double.valueOf(String.valueOf(body.get("amount")));
+        String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        return R.ok(bidService.recharge(UserContext.userId(), amount, remark));
+    }
+
+    @RequireRole("MERCHANT")
     @GetMapping("/campaigns")
     public R<?> campaigns() {
         return R.ok(bidService.myCampaigns(UserContext.userId()));
@@ -177,6 +197,13 @@ public class MerchantController {
     @PostMapping("/campaign")
     public R<Void> createCampaign(@RequestBody WebDTO.BidCampaignReq req) {
         bidService.createCampaign(UserContext.userId(), req);
+        return R.ok();
+    }
+
+    @RequireRole("MERCHANT")
+    @PutMapping("/campaign/{id}")
+    public R<Void> updateCampaign(@PathVariable Long id, @RequestBody WebDTO.BidCampaignReq req) {
+        bidService.updateCampaign(UserContext.userId(), id, req);
         return R.ok();
     }
 

@@ -22,7 +22,7 @@ import { hasValidSession, WsClient } from '@waimai/shared';
 import { apiImSessions } from '@/api';
 
 const route = useRoute();
-const showTabbar = computed(() => ['/', '/orders', '/im', '/profile'].includes(route.path));
+const showTabbar = computed(() => ['/', '/search', '/orders', '/im', '/profile'].includes(route.path));
 
 const unreadCount = ref(0);
 const unreadBadge = computed(() => {

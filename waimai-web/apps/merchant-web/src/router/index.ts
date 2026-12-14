@@ -6,6 +6,7 @@ const routes = [
   { path: '/', component: () => import('@/pages/Dashboard.vue') },
   { path: '/orders', component: () => import('@/pages/Orders.vue') },
   { path: '/dishes', component: () => import('@/pages/Dishes.vue') },
+  { path: '/wallet', component: () => import('@/pages/Wallet.vue') },
   { path: '/shop', component: () => import('@/pages/Shop.vue') },
   { path: '/coupons', component: () => import('@/pages/Coupons.vue') },
   { path: '/bid', component: () => import('@/pages/Bid.vue') },

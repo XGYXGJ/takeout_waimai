@@ -42,6 +42,7 @@ export const apiUserStatus = (id: number, status: number) => put(`/admin/users/$
 export const apiRiders = (params: {
   auditStatus?: number;
   workStatus?: number;
+  city?: string;
   keyword?: string;
   page?: number;
   size?: number;
@@ -119,3 +120,31 @@ export const apiOperationLogs = (params: { action?: string; page?: number; size?
   get<Record<string, any>>('/admin/operation-logs', params);
 export const apiRecommendSourceStats = () => get<any[]>('/admin/recommend/source-stats');
 export const apiRecommendFunnel = () => get<Record<string, any>>('/admin/recommend/funnel');
+
+// ---- 平台公告管理 ----
+export const apiAnnouncements = (params: {
+  targetRole?: string;
+  status?: number;
+  keyword?: string;
+  page?: number;
+  size?: number;
+} = {}) => get('/admin/announcements', params);
+export const apiCreateAnnouncement = (data: {
+  title: string;
+  content: string;
+  targetRole: string;
+  level?: string;
+  isPinned?: number;
+  status?: number;
+}) => post('/admin/announcements', data);
+export const apiUpdateAnnouncement = (id: number, data: {
+  title?: string;
+  content?: string;
+  targetRole?: string;
+  level?: string;
+  isPinned?: number;
+  status?: number;
+}) => put(`/admin/announcements/${id}`, data);
+export const apiAnnouncementStatus = (id: number, status: number) =>
+  put(`/admin/announcements/${id}/status`, null, { params: { status } });
+export const apiDeleteAnnouncement = (id: number) => del(`/admin/announcements/${id}`);

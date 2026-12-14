@@ -92,6 +92,10 @@ public class AuthService {
             m.setAddress("待完善");
             m.setLng(java.math.BigDecimal.ZERO);
             m.setLat(java.math.BigDecimal.ZERO);
+            double defaultMinOrder = Math.max(0.0, sysConfigService.getDouble("shop.default_min_order", 15.0));
+            double defaultPkgFee = Math.max(0.0, sysConfigService.getDouble("shop.default_package_fee", 1.0));
+            m.setMinOrderAmount(java.math.BigDecimal.valueOf(defaultMinOrder));
+            m.setPackageFee(java.math.BigDecimal.valueOf(defaultPkgFee));
             m.setOpenStatus(0);
             m.setAuditStatus(0);
             merchantMapper.insert(m);

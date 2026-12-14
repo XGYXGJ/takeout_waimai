@@ -2,12 +2,25 @@
   <div class="chat-page">
     <van-nav-bar title="AI 智能客服" left-arrow @click-left="$router.back()">
       <template #right>
-        <button
-          v-if="messages.length"
-          type="button"
-          class="nav-clear-btn"
-          @click="clearHistory"
-        >清空</button>
+        <div class="chat-nav-right">
+          <button
+            type="button"
+            class="nav-ann-btn"
+            aria-label="平台公告箱"
+            title="平台公告箱"
+            @click="openAnnouncements"
+          >
+            <van-icon name="volume-o" size="16" />
+            <span>公告箱</span>
+            <span v-if="annUnread > 0" class="nav-ann-badge">{{ annUnread > 99 ? '99+' : annUnread }}</span>
+          </button>
+          <button
+            v-if="messages.length"
+            type="button"
+            class="nav-clear-btn"
+            @click="clearHistory"
+          >清空</button>
+        </div>
       </template>
     </van-nav-bar>
 
@@ -130,6 +143,8 @@
         <span class="send-text">发送</span>
       </van-button>
     </div>
+
+    <UserAnnouncementDrawer ref="annDrawerRef" @unread-change="onAnnUnreadChange" />
   </div>
 </template>
 
@@ -146,7 +161,19 @@ import {
   type AiPendingConfirmation,
 } from '@/api';
 import CardRenderer from '@/components/CardRenderer.vue';
+import UserAnnouncementDrawer from '@/components/UserAnnouncementDrawer.vue';
 import { renderMarkdown } from '@/utils/markdown';
+
+const annUnread = ref(0);
+const annDrawerRef = ref<InstanceType<typeof UserAnnouncementDrawer> | null>(null);
+
+function openAnnouncements() {
+  annDrawerRef.value?.open();
+}
+
+function onAnnUnreadChange(count: number) {
+  annUnread.value = count;
+}
 
 const TOOL_LABELS: Record<string, string> = {
   list_my_orders: '已查询订单列表',
@@ -337,6 +364,43 @@ onMounted(async () => {
   flex-direction: column;
   height: 100vh;
   background: var(--wm-bg-page);
+}
+
+.chat-nav-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-ann-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: none;
+  background: rgba(255, 106, 0, 0.1);
+  color: #c2410c;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.nav-ann-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
 }
 
 .nav-clear-btn {

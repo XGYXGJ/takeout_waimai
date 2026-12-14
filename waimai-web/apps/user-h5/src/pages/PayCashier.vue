@@ -1,52 +1,59 @@
 <template>
   <div class="cashier-page">
-    <van-nav-bar title="模拟收银台" />
+    <van-nav-bar :title="navTitle" />
 
     <!-- 加载中 -->
     <div v-if="loading" class="state-box">
       <van-loading size="28" />
-      <div class="state-text">正在获取支付信息…</div>
+      <div class="state-text">正在获取交易信息…</div>
     </div>
 
-    <!-- 待支付：展示金额，短暂确认后自动支付（访问即支付） -->
+    <!-- 待确认：展示金额，短暂确认后自动执行（访问即确认） -->
     <div v-else-if="phase === 'created'" class="state-box">
       <div class="brand-icon">
-        <van-icon name="coupon-o" size="34" />
+        <van-icon :name="bizIcon" size="34" />
       </div>
-      <van-tag plain type="warning" class="env-tag">模拟支付环境 · 不产生真实扣款</van-tag>
+      <van-tag plain type="warning" class="env-tag">模拟收银台 · 不产生真实资金划扣</van-tag>
+      <div class="biz-title" v-if="tradeTitle">{{ tradeTitle }}</div>
       <div class="amount price">{{ money(amount) }}</div>
-      <div class="order-no">订单号 {{ orderNo }}</div>
+      <div class="order-no">{{ orderLabel }} {{ orderNo }}</div>
+      <div v-if="bizType === 'WALLET_WITHDRAW'" class="extra-hint">
+        手续费 ¥{{ money(feeAmount) }} · 实际到账 ¥{{ money(actualAmount) }}
+      </div>
+      <div v-else-if="bizType === 'REFUND_MAKEUP'" class="extra-hint">
+        售后总额 ¥{{ money(actualAmount) }}（钱包扣 ¥{{ money(walletDeductAmount) }} + 本次扫码补缴 ¥{{ money(amount) }}）
+      </div>
       <van-button
         round block type="primary" color="var(--wm-primary)" class="pay-btn"
-        :loading="paying" loading-text="支付处理中"
+        :loading="paying" loading-text="处理中"
         @click="doPay"
-      >确认支付（{{ countdown }}s）</van-button>
-      <div class="tip">页面将于倒计时结束后自动确认支付</div>
+      >{{ actionText }}（{{ countdown }}s）</van-button>
+      <div class="tip">页面将于倒计时结束后自动确认</div>
     </div>
 
-    <!-- 支付处理中 -->
+    <!-- 处理中 -->
     <div v-else-if="phase === 'paying'" class="state-box">
       <van-loading size="34" />
-      <div class="state-text">支付处理中，请稍候…</div>
+      <div class="state-text">交易处理中，请稍候…</div>
     </div>
 
-    <!-- 成功（含「别人已代为支付」的场景） -->
+    <!-- 成功 -->
     <div v-else-if="phase === 'success'" class="state-box">
       <div class="result-icon ok">
         <van-icon name="passed" size="44" />
       </div>
-      <div class="result-text">支付成功</div>
-      <div class="order-no">订单号 {{ orderNo }}</div>
-      <div class="tip">本页面仅为模拟支付环境，可以直接关闭</div>
+      <div class="result-text">{{ successText }}</div>
+      <div class="order-no">{{ orderLabel }} {{ orderNo }}</div>
+      <div class="tip">本页面为模拟收银台环境，可以直接关闭</div>
     </div>
 
-    <!-- 已关闭（订单超时取消） -->
+    <!-- 已关闭 -->
     <div v-else-if="phase === 'closed'" class="state-box">
       <div class="result-icon">
         <van-icon name="clock-o" size="44" />
       </div>
-      <div class="result-text">支付单已关闭</div>
-      <div class="order-no">{{ failReason || '订单已超时取消' }}</div>
+      <div class="result-text">交易单已关闭</div>
+      <div class="order-no">{{ failReason || '交易已超时或取消' }}</div>
     </div>
 
     <!-- 不存在 -->
@@ -61,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { showToast } from 'vant';
 import { apiPayTrade, apiPayNotify } from '@/api';
@@ -73,10 +80,51 @@ const loading = ref(true);
 /** created(待支付) / paying(处理中) / success / closed / notfound */
 const phase = ref<'created' | 'paying' | 'success' | 'closed' | 'notfound'>('created');
 const amount = ref(0);
+const feeAmount = ref(0);
+const actualAmount = ref(0);
+const walletDeductAmount = ref(0);
+const bizType = ref('ORDER_PAY');
+const tradeTitle = ref('');
 const orderNo = ref('');
 const failReason = ref('');
 const paying = ref(false);
 const countdown = ref(3);
+
+const navTitle = computed(() => {
+  if (bizType.value === 'WALLET_WITHDRAW') return '扫码提现确认';
+  if (bizType.value === 'WALLET_RECHARGE' || bizType.value === 'AD_RECHARGE') return '扫码充值收银台';
+  if (bizType.value === 'REFUND_MAKEUP') return '售后补缴收银台';
+  if (bizType.value === 'DEBT_REPAY') return '欠款还款收银台';
+  return '模拟收银台';
+});
+
+const bizIcon = computed(() => {
+  if (bizType.value === 'WALLET_WITHDRAW') return 'gold-coin-o';
+  if (bizType.value === 'REFUND_MAKEUP') return 'refund-o';
+  return 'coupon-o';
+});
+
+const orderLabel = computed(() => {
+  if (bizType.value === 'ORDER_PAY') return '订单号';
+  if (bizType.value === 'REFUND_MAKEUP') return '关联订单';
+  return '交易流水号';
+});
+
+const actionText = computed(() => {
+  if (bizType.value === 'WALLET_WITHDRAW') return '确认收款（提现到账）';
+  if (bizType.value === 'WALLET_RECHARGE' || bizType.value === 'AD_RECHARGE') return '确认充值到账';
+  if (bizType.value === 'REFUND_MAKEUP') return '确认补缴并完成退款';
+  if (bizType.value === 'DEBT_REPAY') return '确认扫码还款';
+  return '确认支付';
+});
+
+const successText = computed(() => {
+  if (bizType.value === 'WALLET_WITHDRAW') return '提现已到账';
+  if (bizType.value === 'WALLET_RECHARGE' || bizType.value === 'AD_RECHARGE') return '充值已到账';
+  if (bizType.value === 'REFUND_MAKEUP') return '补缴成功，已自动完成顾客退款';
+  if (bizType.value === 'DEBT_REPAY') return '欠款已结清';
+  return '支付成功';
+});
 
 let autoTimer: number | null = null;
 let cdTimer: number | null = null;
@@ -121,8 +169,13 @@ async function load() {
   loading.value = true;
   try {
     const t: any = await apiPayTrade(tradeNo);
-    orderNo.value = t?.orderNo || '';
+    orderNo.value = t?.orderNo || t?.tradeNo || '';
     amount.value = Number(t?.amount || 0);
+    feeAmount.value = Number(t?.feeAmount || 0);
+    actualAmount.value = Number(t?.actualAmount || t?.amount || 0);
+    walletDeductAmount.value = Number(t?.walletDeductAmount || 0);
+    bizType.value = String(t?.bizType || 'ORDER_PAY');
+    tradeTitle.value = String(t?.title || '');
     failReason.value = t?.failReason || '';
     const st = String(t?.status || '');
     if (st === 'CREATED') {
@@ -130,7 +183,7 @@ async function load() {
       startCountdown();
     } else if (st === 'SUCCESS') {
       phase.value = 'success';
-    } else if (st === 'CLOSED' || st === 'REFUNDED') {
+    } else if (st === 'CLOSED' || st === 'REFUNDED' || st === 'CANCELLED') {
       phase.value = 'closed';
     } else {
       phase.value = 'notfound';
@@ -189,6 +242,24 @@ onUnmounted(clearTimers);
 
 .env-tag {
   margin-top: var(--wm-space-3);
+}
+
+.biz-title {
+  margin-top: var(--wm-space-3);
+  font-size: 16px;
+  font-weight: 700;
+  color: #1d1d1f;
+}
+
+.extra-hint {
+  margin-top: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #c2410c;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .amount {

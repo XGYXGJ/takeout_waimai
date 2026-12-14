@@ -41,9 +41,17 @@ public class MockPaymentClient implements PaymentClient {
         return cashierUrl(tradeNo);
     }
 
-    /** 模拟网关验签：按 pay.mock.fail_rate 概率失败（失败时支付单仍为 CREATED，可重试） */
+    /** 模拟网关验签：按 pay.mock.delay_ms 模拟处理延时，并按 pay.mock.fail_rate 概率失败 */
     @Override
     public boolean verifyNotify(String tradeNo, String sign) {
+        int delayMs = Math.max(0, Math.min(5000, sysConfigService.getInt("pay.mock.delay_ms", 0)));
+        if (delayMs > 0) {
+            try {
+                Thread.sleep(delayMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         double failRate = sysConfigService.getDouble("pay.mock.fail_rate", 0);
         if (failRate > 0 && ThreadLocalRandom.current().nextDouble() < failRate) {
             log.warn("[MockPay] 模拟支付失败（fail_rate={}）tradeNo={}", failRate, tradeNo);

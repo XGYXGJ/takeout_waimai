@@ -58,5 +58,8 @@ public class Merchant {
 
     private String auditRemark;
 
+    /** 推广账户余额（元），用于搜索推广按次点击扣费 */
+    private BigDecimal adBalance;
+
     private LocalDateTime createdAt;
 }

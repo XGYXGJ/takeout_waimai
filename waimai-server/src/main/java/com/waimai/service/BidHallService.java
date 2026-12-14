@@ -39,6 +39,20 @@ public class BidHallService {
     private final HallOfferMapper offerMapper;
     private final HallWinnerMapper winnerMapper;
     private final MerchantMapper merchantMapper;
+    private final SysConfigService sysConfigService;
+
+    private int currentSlots() {
+        return Math.max(1, Math.min(6, sysConfigService.getInt("bid.hall.slots", SLOTS)));
+    }
+
+    private double minOfferAmount() {
+        return Math.max(1.0, sysConfigService.getDouble("bid.hall.min_amount", 50.0));
+    }
+
+    private double maxOfferAmount() {
+        double min = minOfferAmount();
+        return Math.max(min, sysConfigService.getDouble("bid.hall.max_amount", MAX_AMOUNT));
+    }
 
     /* ---------- 周标识 ---------- */
 
@@ -65,7 +79,9 @@ public class BidHallService {
         String week = currentWeekKey();
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("weekKey", week);
-        resp.put("slots", SLOTS);
+        resp.put("slots", currentSlots());
+        resp.put("minAmount", minOfferAmount());
+        resp.put("maxAmount", maxOfferAmount());
         resp.put("board", board(week, null));
         HallOffer mine = offerMapper.selectOne(new QueryWrapper<HallOffer>()
                 .eq("merchant_id", m.getId()).eq("week_key", week));
@@ -83,8 +99,10 @@ public class BidHallService {
         if (m.getAuditStatus() == null || m.getAuditStatus() != 1) {
             throw new BizException("商家未通过平台审核，暂不能参与竞价");
         }
-        if (amount == null || amount <= 0) throw new BizException("出价必须大于0");
-        if (amount > MAX_AMOUNT) throw new BizException("出价超出上限");
+        double minAmt = minOfferAmount();
+        double maxAmt = maxOfferAmount();
+        if (amount == null || amount < minAmt) throw new BizException(String.format("出价不能低于平台门槛 ¥%.2f", minAmt));
+        if (amount > maxAmt) throw new BizException(String.format("出价不能超过平台上限 ¥%.2f", maxAmt));
 
         String week = currentWeekKey();
         HallOffer exist = offerMapper.selectOne(new QueryWrapper<HallOffer>()
@@ -112,12 +130,13 @@ public class BidHallService {
      * 已下架/被封禁的商家不上榜，因此多取几个候选再过滤到 SLOTS 个。
      */
     public List<Map<String, Object>> winnersView() {
-        List<Map<String, Object>> candidates = board(currentWeekKey(), SLOTS * 3);
+        int slots = currentSlots();
+        List<Map<String, Object>> candidates = board(currentWeekKey(), slots * 3);
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map<String, Object> vo : candidates) {
             if (Boolean.TRUE.equals(vo.get("open"))) {
                 result.add(vo);
-                if (result.size() >= SLOTS) break;
+                if (result.size() >= slots) break;
             }
         }
         return result;
@@ -130,7 +149,7 @@ public class BidHallService {
         String week = currentWeekKey();
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("weekKey", week);
-        resp.put("slots", SLOTS);
+        resp.put("slots", currentSlots());
         resp.put("board", board(week, null));
         return resp;
     }
@@ -162,7 +181,7 @@ public class BidHallService {
         String week = lastWeekKey();
         Long exists = winnerMapper.selectCount(new QueryWrapper<HallWinner>().eq("week_key", week));
         if (exists != null && exists > 0) return;
-        List<Map<String, Object>> top = board(week, SLOTS);
+        List<Map<String, Object>> top = board(week, currentSlots());
         for (int i = 0; i < top.size(); i++) {
             Map<String, Object> vo = top.get(i);
             HallWinner w = new HallWinner();
@@ -200,7 +219,7 @@ public class BidHallService {
             vo.put("shopName", m == null ? "商家" : m.getShopName());
             vo.put("amount", o.getAmount());
             vo.put("offerTime", o.getOfferTime());
-            vo.put("onSlot", rank <= SLOTS);
+            vo.put("onSlot", rank <= currentSlots());
             vo.put("open", m != null && m.getAuditStatus() != null && m.getAuditStatus() == 1
                     && m.getOpenStatus() != null && m.getOpenStatus() == 1);
             vo.put("rating", m == null || m.getRating() == null ? 4.5 : m.getRating().doubleValue());

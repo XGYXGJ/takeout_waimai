@@ -6,15 +6,27 @@
         <h1 class="rm-title">消息</h1>
         <span v-if="totalUnread > 0" class="rm-unread-pill">{{ totalUnread }} 条未读</span>
       </div>
-      <button
-        type="button"
-        class="rm-icon-btn"
-        aria-label="全部已读"
-        title="一键清除未读"
-        @click="markAllRead"
-      >
-        <van-icon name="brush-o" size="20" />
-      </button>
+      <div class="rm-header-actions">
+        <button
+          type="button"
+          class="rm-icon-btn rm-ann-btn"
+          aria-label="平台公告箱"
+          title="平台公告箱"
+          @click="openAnnouncements"
+        >
+          <van-icon name="volume-o" size="20" />
+          <span v-if="annUnread > 0" class="rm-ann-badge">{{ annUnread > 99 ? '99+' : annUnread }}</span>
+        </button>
+        <button
+          type="button"
+          class="rm-icon-btn"
+          aria-label="全部已读"
+          title="一键清除未读"
+          @click="markAllRead"
+        >
+          <van-icon name="brush-o" size="20" />
+        </button>
+      </div>
     </header>
 
     <div class="rm-body">
@@ -155,7 +167,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import { formatDateTime } from '@waimai/shared';
-import { apiImMarkAllRead, apiImSessions, apiImTickets } from '@/api';
+import { apiImMarkAllRead, apiImSessions, apiImTickets, apiAnnouncements } from '@/api';
 
 const router = useRouter();
 const loading = ref(true);
@@ -163,6 +175,15 @@ const sessions = ref<any[]>([]);
 const tickets = ref<any[]>([]);
 const showClosed = ref(false);
 const showTickets = ref(false);
+const annUnread = ref(0);
+
+function openAnnouncements() {
+  window.dispatchEvent(new CustomEvent('waimai:rider-open-announcements'));
+}
+
+function onAnnUnread(e: Event) {
+  annUnread.value = Number((e as CustomEvent).detail || 0);
+}
 
 const STATUS_MAP: Record<string, string> = {
   PAID: '待接单',
@@ -230,12 +251,15 @@ async function markAllRead() {
 
 async function load() {
   try {
-    const [sRes, tRes] = await Promise.allSettled([apiImSessions(), apiImTickets()]);
+    const [sRes, tRes, aRes] = await Promise.allSettled([apiImSessions(), apiImTickets(), apiAnnouncements()]);
     if (sRes.status === 'fulfilled' && Array.isArray(sRes.value)) {
       sessions.value = sRes.value;
     }
     if (tRes.status === 'fulfilled' && Array.isArray(tRes.value)) {
       tickets.value = tRes.value;
+    }
+    if (aRes.status === 'fulfilled' && aRes.value) {
+      annUnread.value = Number((aRes.value as any).unreadCount || 0);
     }
   } finally {
     loading.value = false;
@@ -248,9 +272,11 @@ function onRiderWs() {
 onMounted(async () => {
   await load();
   window.addEventListener('waimai:rider-ws', onRiderWs);
+  window.addEventListener('waimai:rider-ann-unread', onAnnUnread);
 });
 onUnmounted(() => {
   window.removeEventListener('waimai:rider-ws', onRiderWs);
+  window.removeEventListener('waimai:rider-ann-unread', onAnnUnread);
 });
 </script>
 
@@ -294,6 +320,32 @@ onUnmounted(() => {
   color: var(--rider-primary-dark);
   font-size: 11px;
   font-weight: 600;
+}
+
+.rm-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rm-ann-btn {
+  position: relative;
+}
+
+.rm-ann-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
 }
 
 .rm-icon-btn {

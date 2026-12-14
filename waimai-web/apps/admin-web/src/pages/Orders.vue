@@ -295,7 +295,7 @@
               <div class="pc-label">配送骑手</div>
               <template v-if="detail.rider">
                 <div class="pc-title">{{ detail.rider.realName }}</div>
-                <div class="pc-sub">{{ detail.rider.phone }} · {{ detail.rider.vehicle || '电动车' }}</div>
+                <div class="pc-sub">{{ detail.rider.phone }}</div>
               </template>
               <div v-else class="pc-sub">暂未分配骑手</div>
               <div v-if="detail.order.distanceKm != null" class="pc-sub tabular-nums">

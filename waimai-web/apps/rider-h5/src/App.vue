@@ -1,6 +1,7 @@
 <template>
   <div class="rider-shell">
     <router-view />
+    <RiderAnnouncementCenter v-if="isLoggedIn" ref="annCenterRef" />
     <van-tabbar route v-if="showTabbar" class="apple-tabbar" :border="false" :style="{ zIndex: 100 }" safe-area-inset-bottom>
       <van-tabbar-item replace to="/" icon="orders-o">抢单大厅</van-tabbar-item>
       <van-tabbar-item replace to="/delivering" icon="logistics">进行中</van-tabbar-item>
@@ -17,10 +18,13 @@ import { useRoute } from 'vue-router';
 import { showToast } from 'vant';
 import { hasValidSession, WsClient } from '@waimai/shared';
 import { apiImSessions } from '@/api';
+import RiderAnnouncementCenter from '@/components/RiderAnnouncementCenter.vue';
 
 const route = useRoute();
 /** 只有这几个是 tab 页；地图/沟通是二级页，隐藏 tabbar 由页面自己给出入口 */
 const showTabbar = computed(() => ['/', '/delivering', '/messages', '/history', '/me'].includes(route.path));
+const isLoggedIn = ref(hasValidSession());
+const annCenterRef = ref<InstanceType<typeof RiderAnnouncementCenter> | null>(null);
 
 const unreadCount = ref(0);
 const unreadBadge = computed(() => {
@@ -47,7 +51,9 @@ let ws: WsClient | null = null;
 let timer: number | null = null;
 
 function ensureWs() {
-  if (!hasValidSession()) {
+  const authed = hasValidSession() && route.path !== '/login';
+  isLoggedIn.value = authed;
+  if (!authed) {
     ws?.close();
     ws = null;
     unreadCount.value = 0;

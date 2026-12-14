@@ -155,15 +155,16 @@ public class MerchantService {
                 } catch (Exception ignored) { }
             }
         }
-        attachFeedExtras(pageRecords);
+        attachFeedExtras(pageRecords, keyword);
         return Map.of("records", pageRecords, "total", total, "pages", (total + size - 1) / size);
     }
 
     /**
      * 为列表页的商家批量补齐预览菜品（每店 Top 4）与生效优惠券（每店 Top 2），
-     * 仅发起 2 次批量查询避免 N+1，支撑用户端首页「商家 + 横向菜品快捷加购」卡片流。
+     * 仅发起 2 次批量查询避免 N+1，支撑用户端首页与搜索页卡片流。
+     * 当带搜索关键词时，确保命中关键词的菜品必选并放在最右侧展示。
      */
-    private void attachFeedExtras(List<Map<String, Object>> records) {
+    private void attachFeedExtras(List<Map<String, Object>> records, String keyword) {
         if (records == null || records.isEmpty()) return;
         List<Long> ids = records.stream()
                 .map(r -> r.get("id"))
@@ -173,27 +174,38 @@ public class MerchantService {
                 .toList();
         if (ids.isEmpty()) return;
 
-        // 1. 批量拉取上架菜品（按推荐与月销降序），每家最多取 4 道
+        String kw = keyword == null ? "" : keyword.trim().toLowerCase();
+
+        // 1. 批量拉取上架菜品（按推荐与月销降序）
         List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>()
                 .eq("status", 1)
                 .in("merchant_id", ids)
                 .orderByDesc("is_recommend")
                 .orderByDesc("monthly_sales"));
-        Map<Long, List<Map<String, Object>>> dishMap = new HashMap<>();
+        Map<Long, List<Dish>> allDishesByMerchant = new HashMap<>();
         for (Dish d : dishes) {
-            List<Map<String, Object>> bucket = dishMap.computeIfAbsent(d.getMerchantId(), k -> new ArrayList<>());
-            if (bucket.size() >= 4) continue;
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("id", d.getId());
-            item.put("name", d.getName());
-            item.put("image", d.getImage());
-            item.put("price", d.getPrice());
-            item.put("monthlySales", d.getMonthlySales());
-            item.put("isRecommend", d.getIsRecommend());
-            item.put("tags", d.getTags());
-            item.put("stock", d.getStock());
-            item.put("specsJson", d.getSpecsJson());
-            bucket.add(item);
+            allDishesByMerchant.computeIfAbsent(d.getMerchantId(), k -> new ArrayList<>()).add(d);
+        }
+
+        Map<Long, List<Map<String, Object>>> dishMap = new HashMap<>();
+        for (Map.Entry<Long, List<Dish>> entry : allDishesByMerchant.entrySet()) {
+            List<Dish> list = entry.getValue();
+            List<Dish> matched = new ArrayList<>();
+            List<Dish> others = new ArrayList<>();
+            for (Dish d : list) {
+                boolean hit = !kw.isEmpty() && d.getName() != null && d.getName().toLowerCase().contains(kw);
+                if (hit) matched.add(d);
+                else others.add(d);
+            }
+            // 每店最多展示 4 道：有命中词时优先保留命中菜品，并把命中菜品排在最左侧（命中在左、非命中在右）
+            List<Dish> pickedMatched = matched.size() > 4 ? matched.subList(0, 4) : matched;
+            int remain = 4 - pickedMatched.size();
+            List<Dish> pickedOthers = others.size() > remain ? others.subList(0, remain) : others;
+
+            List<Map<String, Object>> bucket = new ArrayList<>(4);
+            for (Dish d : pickedMatched) bucket.add(toPreviewDish(d, true));
+            for (Dish d : pickedOthers) bucket.add(toPreviewDish(d, false));
+            dishMap.put(entry.getKey(), bucket);
         }
 
         // 2. 批量拉取生效中的店铺优惠券，每家最多取 2 张
@@ -223,6 +235,21 @@ public class MerchantService {
             rec.put("previewDishes", dishMap.getOrDefault(mid, List.of()));
             rec.put("coupons", couponMap.getOrDefault(mid, List.of()));
         }
+    }
+
+    private Map<String, Object> toPreviewDish(Dish d, boolean matched) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", d.getId());
+        item.put("name", d.getName());
+        item.put("image", d.getImage());
+        item.put("price", d.getPrice());
+        item.put("monthlySales", d.getMonthlySales());
+        item.put("isRecommend", d.getIsRecommend());
+        item.put("tags", d.getTags());
+        item.put("stock", d.getStock());
+        item.put("specsJson", d.getSpecsJson());
+        item.put("matched", matched);
+        return item;
     }
 
     private boolean contains(int[] arr, int v) {

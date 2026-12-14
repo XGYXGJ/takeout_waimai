@@ -63,7 +63,16 @@ public class ImService {
     private final UserMapper userMapper;
     private final NotificationService notificationService;
     private final WsPusher wsPusher;
+    private final SysConfigService sysConfigService;
     private final org.springframework.beans.factory.ObjectProvider<OrderService> orderServiceProvider;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private WalletService walletService;
+
+    private int chatKeepDays() {
+        int days = sysConfigService.getInt("im.close_after_delivered_days", CHAT_KEEP_DAYS_AFTER_DELIVERED);
+        return Math.max(1, Math.min(365, days));
+    }
 
     private final ObjectMapper om = new ObjectMapper();
 
@@ -489,15 +498,75 @@ public class ImService {
             throw new BizException("请填写处理意见");
         }
 
-        // 商家同意退款工单时，真正联动触发订单原子退款（更新支付单、退优惠券、按需回补库存）
-        if ("APPROVED".equals(action) && "REFUND".equals(t.getType()) && t.getOrderId() != null) {
+        // 商家同意退款或赔付工单时：已送达订单退款或金额 > 0 的赔付优先从商家钱包扣款；
+        // 余额不足时返回 needMakeup=true 及扫码补缴差额交易单，扫码补足后由回调自动完结退款与工单。
+        if ("APPROVED".equals(action) && t.getOrderId() != null) {
             Orders ord = ordersMapper.selectById(t.getOrderId());
-            if (ord != null && !Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
+            boolean isRefund = "REFUND".equals(t.getType());
+            boolean isCompensate = "COMPENSATE".equals(t.getType());
+            BigDecimal deductAmt = BigDecimal.ZERO;
+            if (isRefund && ord != null && "DELIVERED".equals(ord.getStatus())) {
+                deductAmt = (t.getAmount() != null && t.getAmount().compareTo(BigDecimal.ZERO) > 0)
+                        ? t.getAmount()
+                        : (ord.getMerchantIncome() != null && ord.getMerchantIncome().compareTo(BigDecimal.ZERO) > 0
+                            ? ord.getMerchantIncome()
+                            : (ord.getPayAmount() == null ? BigDecimal.ZERO : ord.getPayAmount()));
+            } else if (isCompensate && t.getAmount() != null && t.getAmount().compareTo(BigDecimal.ZERO) > 0) {
+                deductAmt = t.getAmount();
+            }
+
+            if (deductAmt.compareTo(BigDecimal.ZERO) > 0 && walletService != null) {
+                String orderNo = ord != null ? ord.getOrderNo() : ("T" + t.getId());
+                String reasonDesc = (isRefund ? "售后退款工单通过扣款" : "售后赔付工单通过扣款")
+                        + "（订单 " + orderNo + "）";
+                boolean deducted = walletService.tryDeductMerchantRefund(
+                        merchantId, deductAmt, t.getId(), orderNo, reasonDesc);
+                if (!deducted) {
+                    com.waimai.entity.WalletAccount acc = walletService.getOrCreateMerchantWallet(merchantId);
+                    Map<String, Object> makeupTrade = walletService.createRefundMakeupTrade(
+                            merchantId, userId, t.getId(), orderNo, deductAmt, reply);
+                    Map<String, Object> resp = new LinkedHashMap<>();
+                    resp.put("needMakeup", true);
+                    resp.put("ticketId", t.getId());
+                    resp.put("orderNo", orderNo);
+                    resp.put("walletBalance", acc.getBalance() == null ? BigDecimal.ZERO : acc.getBalance());
+                    resp.put("deductAmount", deductAmt);
+                    resp.put("trade", makeupTrade);
+                    return resp;
+                }
+            }
+
+            if (isRefund && ord != null && !Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
                 orderServiceProvider.getObject().refundOrder(t.getOrderId(), "merchant:" + userId, "MERCHANT",
                         "售后退款工单通过：" + reply, true);
             }
         }
 
+        return finalizeTicket(t, action, reply);
+    }
+
+    /**
+     * 钱包余额不足、商家通过扫码补缴差额成功后由 WalletService 回调自动完结售后工单与退款。
+     */
+    public Map<String, Object> completeApprovedTicketAfterMakeup(Long ticketId, Long merchantUserId,
+                                                                 String reply, String tradeNo) {
+        ImTicket t = ticketMapper.selectById(ticketId);
+        if (t == null) throw new BizException("工单不存在");
+        if (Set.of("APPROVED", "REJECTED", "CLOSED").contains(t.getStatus())) {
+            return ticketVo(t);
+        }
+        String finalReply = (reply == null || reply.isBlank()) ? "已扫码补足差额并同意售后处理" : reply.trim();
+        if ("REFUND".equals(t.getType()) && t.getOrderId() != null) {
+            Orders ord = ordersMapper.selectById(t.getOrderId());
+            if (ord != null && !Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
+                orderServiceProvider.getObject().refundOrder(t.getOrderId(), "merchant:" + merchantUserId, "MERCHANT",
+                        "售后退款工单通过（扫码补差 " + tradeNo + "）：" + finalReply, true);
+            }
+        }
+        return finalizeTicket(t, "APPROVED", finalReply);
+    }
+
+    private Map<String, Object> finalizeTicket(ImTicket t, String action, String reply) {
         t.setStatus(action);
         t.setMerchantReply(reply.isEmpty() ? null : reply);
         ticketMapper.updateById(t);
@@ -593,10 +662,11 @@ public class ImService {
         if ("DELIVERED".equals(o.getStatus()) || o.getDeliveredTime() != null) {
             LocalDateTime delivered = o.getDeliveredTime();
             if (delivered == null) return;   // 状态已是送达但缺时间戳：按刚送达处理，不额外拦
-            LocalDateTime deadline = delivered.plusDays(CHAT_KEEP_DAYS_AFTER_DELIVERED);
+            int keepDays = chatKeepDays();
+            LocalDateTime deadline = delivered.plusDays(keepDays);
             if (LocalDateTime.now().isAfter(deadline)) {
                 throw new BizException("订单已送达超过 "
-                        + CHAT_KEEP_DAYS_AFTER_DELIVERED + " 天，沟通已关闭，如需帮助请联系客服");
+                        + keepDays + " 天，沟通已关闭，如需帮助请联系客服");
             }
             return;
         }
@@ -790,7 +860,7 @@ public class ImService {
             // 送达后 15 天：前端据此提示沟通有效期
             if (o.getDeliveredTime() != null) {
                 v.put("chatDeadline", FMT.format(o.getDeliveredTime()
-                        .plusDays(CHAT_KEEP_DAYS_AFTER_DELIVERED)));
+                        .plusDays(chatKeepDays())));
             }
         }
         String closeReason = closeReasonOf(s);

@@ -42,7 +42,18 @@
           />
         </template>
       </van-cell>
+      <van-cell title="我的钱包" is-link @click="router.push('/wallet')">
+        <template #value>
+          <span style="color: var(--rider-primary, #00b894); font-weight: 700;">¥{{ walletBalanceText }}</span>
+        </template>
+      </van-cell>
       <van-cell title="骑手编号" :value="String(info?.id ?? '—')" />
+      <van-cell title="平台公告箱" is-link @click="openAnnouncements">
+        <template #value>
+          <van-tag v-if="annUnread > 0" type="danger" round>{{ annUnread }} 条未读</van-tag>
+          <span v-else style="color: #969799; font-size: 12px;">查看公告</span>
+        </template>
+      </van-cell>
       <van-cell title="售后工单（只读）" is-link @click="openTickets" />
       <van-cell title="订单沟通" is-link @click="router.push('/messages')" />
       <van-cell title="修改密码" is-link @click="openPwdSheet" />
@@ -86,14 +97,39 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { clearAuth, logoutServer, apiChangePassword, getToken, parseJwt } from '@waimai/shared';
-import { apiRiderInfo, apiImTickets, apiSetOnline } from '@/api';
+import { apiRiderInfo, apiImTickets, apiSetOnline, apiAnnouncements, apiRiderWallet } from '@/api';
 
 const router = useRouter();
 const info = ref<any>(null);
+const annUnread = ref(0);
+const walletBalance = ref(0);
+const walletBalanceText = computed(() => Number(walletBalance.value || 0).toFixed(2));
+
+function openAnnouncements() {
+  window.dispatchEvent(new CustomEvent('waimai:rider-open-announcements'));
+}
+
+function onAnnUnreadEvent(e: Event) {
+  annUnread.value = Number((e as CustomEvent).detail || 0);
+}
+
+async function loadAnnUnread() {
+  try {
+    const [aRes, wRes]: any = await Promise.allSettled([apiAnnouncements(), apiRiderWallet()]);
+    if (aRes.status === 'fulfilled' && aRes.value) {
+      annUnread.value = Number(aRes.value?.unreadCount || 0);
+    }
+    if (wRes.status === 'fulfilled' && wRes.value) {
+      walletBalance.value = Number(wRes.value?.balance || 0);
+    }
+  } catch {
+    /* 静默 */
+  }
+}
 const toggling = ref(false);
 const tickets = ref(false);
 const list = ref<any[]>([]);
@@ -198,7 +234,15 @@ async function doLogout() {
   router.replace('/login');
 }
 
-onMounted(load);
+onMounted(() => {
+  load();
+  loadAnnUnread();
+  window.addEventListener('waimai:rider-ann-unread', onAnnUnreadEvent);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('waimai:rider-ann-unread', onAnnUnreadEvent);
+});
 </script>
 
 <style scoped>
