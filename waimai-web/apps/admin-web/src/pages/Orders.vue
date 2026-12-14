@@ -212,6 +212,8 @@
               v-if="canRefund(row.status)"
               size="small"
               type="danger"
+              :loading="refundingId === row.id"
+              :disabled="refundingId !== null"
               @click.stop="refund(row)"
             >
               退款
@@ -562,6 +564,7 @@ async function openDetail(row: any) {
 }
 
 async function refund(row: any) {
+  if (refundingId.value !== null) return;
   const amtText = row.payAmount != null ? `，实付金额 ¥${money(row.payAmount)}` : '';
   try {
     await ElMessageBox.confirm(

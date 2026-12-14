@@ -179,19 +179,36 @@ public class CartService {
     }
 
     public void add(Long userId, Long dishId, Integer quantity, String specText) {
+        if (quantity != null && quantity <= 0) {
+            throw new BizException(ResultCode.PARAM_ERROR, "加购数量必须大于 0");
+        }
         Dish dish = dishMapper.selectById(dishId);
-        if (dish == null || dish.getStatus() != 1) throw new BizException("菜品不存在或已下架");
+        if (dish == null || dish.getStatus() == null || dish.getStatus() != 1) {
+            throw new BizException("菜品不存在或已下架");
+        }
         Merchant m = merchantMapper.selectById(dish.getMerchantId());
-        if (m == null || m.getOpenStatus() != 1) throw new BizException(ResultCode.SHOP_CLOSED, "店铺已打烊");
+        if (m == null || m.getAuditStatus() == null || m.getAuditStatus() != 1) {
+            throw new BizException("商家不存在或未通过审核");
+        }
+        if (m.getOpenStatus() == null || m.getOpenStatus() != 1) {
+            throw new BizException(ResultCode.SHOP_CLOSED, "店铺已打烊");
+        }
+        int stock = dish.getStock() == null ? 0 : dish.getStock();
+        if (stock <= 0) {
+            throw new BizException(ResultCode.STOCK_NOT_ENOUGH, "该商品已售罄");
+        }
 
         // 各店铺购物车相互独立；同一菜品不同规格通过 dishId#specText 独立成行
         String normSpec = normalizeSpec(specText);
         String field = cartField(dishId, normSpec);
         String raw = (String) redis.opsForHash().get(key(userId), field);
-        int add = quantity == null || quantity < 1 ? 1 : quantity;
+        int add = quantity == null ? 1 : quantity;
         int qty = raw == null ? 0 : ((Number) JsonUtil.fromJson(raw, LinkedHashMap.class).get("quantity")).intValue();
-        qty = Math.min(qty + add, MAX_QTY);
-        writeItem(userId, field, dish, qty, normSpec);
+        int nextQty = Math.min(qty + add, MAX_QTY);
+        if (nextQty > stock) {
+            throw new BizException(ResultCode.STOCK_NOT_ENOUGH, "库存仅剩 " + stock + " 份");
+        }
+        writeItem(userId, field, dish, nextQty, normSpec);
         // 只有「主动加入」才算兴趣信号；stepper 调数量不算，否则推荐埋点会被稀释
         userService.logBehavior(userId, dish.getMerchantId(), dishId, "CART");
     }
@@ -214,8 +231,18 @@ public class CartService {
         String raw = (String) redis.opsForHash().get(key(userId), field);
         if (raw != null) {
             Dish dish = dishMapper.selectById(dishId);
-            if (dish == null || dish.getStatus() != 1) throw new BizException("菜品不存在或已下架");
-            writeItem(userId, field, dish, Math.min(quantity, MAX_QTY), normSpec);
+            if (dish == null || dish.getStatus() == null || dish.getStatus() != 1) {
+                throw new BizException("菜品不存在或已下架");
+            }
+            int stock = dish.getStock() == null ? 0 : dish.getStock();
+            if (stock <= 0) {
+                throw new BizException(ResultCode.STOCK_NOT_ENOUGH, "该商品已售罄");
+            }
+            int capped = Math.min(quantity, MAX_QTY);
+            if (capped > stock) {
+                throw new BizException(ResultCode.STOCK_NOT_ENOUGH, "库存仅剩 " + stock + " 份");
+            }
+            writeItem(userId, field, dish, capped, normSpec);
             return;
         }
         add(userId, dishId, quantity, normSpec);

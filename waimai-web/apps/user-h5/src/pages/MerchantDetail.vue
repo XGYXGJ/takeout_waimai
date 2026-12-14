@@ -71,7 +71,7 @@
       <button type="button" class="subnav-tab" @click="goReviews">
         评价
         <span class="subnav-count">{{ reviews.total || 0 }}</span>
-        <span class="subnav-rate" v-if="reviews.total">好评 {{ reviews.goodRate || 100 }}%</span>
+        <span class="subnav-rate" v-if="reviews.total">好评 {{ reviews.goodRate ?? 100 }}%</span>
         <van-icon name="arrow" size="11" />
       </button>
     </div>
@@ -117,7 +117,8 @@
           <p class="dish-desc">{{ d.description || '精选食材，新鲜现做' }}</p>
           <div class="dish-meta">
             <span>月售 {{ d.monthlySales || 0 }}</span>
-            <span v-if="d.stock != null && d.stock <= 10" class="stock-low">仅剩 {{ d.stock }} 份</span>
+            <span v-if="d.stock != null && d.stock <= 0" class="stock-low">已售罄</span>
+            <span v-else-if="d.stock != null && d.stock <= 10" class="stock-low">仅剩 {{ d.stock }} 份</span>
             <span class="dish-detail-hint">详情 ›</span>
           </div>
           <div class="dish-foot">
@@ -133,9 +134,9 @@
                 round
                 type="primary"
                 color="var(--wm-primary)"
-                :disabled="merchant.openStatus !== 1"
+                :disabled="merchant.openStatus !== 1 || (d.stock != null && d.stock <= 0)"
                 @click="openSpecPicker(d)"
-              >选规格{{ cartQty(d.id) > 0 ? ` (${cartQty(d.id)})` : '' }}</van-button>
+              >{{ d.stock != null && d.stock <= 0 ? '已售罄' : (cartQty(d.id) > 0 ? '选规格 (' + cartQty(d.id) + ')' : '选规格') }}</van-button>
               <van-stepper
                 v-else
                 theme="round"
@@ -143,7 +144,7 @@
                 :model-value="cartQty(d.id)"
                 :min="0"
                 :max="maxQty(d)"
-                :disabled="merchant.openStatus !== 1"
+                :disabled="merchant.openStatus !== 1 || (d.stock != null && d.stock <= 0)"
                 @change="(v: any) => changeQty(d, Number(v))"
               />
             </div>
@@ -157,7 +158,7 @@
       <div class="re-left">
         <span class="re-title">用户评价</span>
         <span class="re-score">
-          {{ reviews.avgRating || merchant.rating || 4.8 }}分 · 好评率 {{ reviews.goodRate || 100 }}%
+          {{ reviews.avgRating ?? merchant.rating ?? 4.8 }}分 · 好评率 {{ reviews.goodRate ?? 100 }}%
         </span>
       </div>
       <span class="re-link">
@@ -176,9 +177,9 @@
       <van-button
         type="primary"
         round
-        :disabled="gapToMin > 0"
+        :disabled="gapToMin > 0 || merchant.openStatus !== 1"
         @click="goCart"
-      >{{ gapToMin > 0 ? '未达起送价' : '去结算' }}</van-button>
+      >{{ merchant.openStatus !== 1 ? '已打烊' : (gapToMin > 0 ? '未达起送价' : '去结算') }}</van-button>
     </div>
 
     <!-- 店内购物车明细弹层（支持删减多规格条目） -->
@@ -520,8 +521,10 @@ function cartQty(dishId: number) {
 
 /** 单个菜品的可选上限：库存、全局上限二者取小 */
 function maxQty(d: Dish) {
-  const stock = Number(d.stock ?? MAX_QTY);
-  if (!Number.isFinite(stock) || stock <= 0) return MAX_QTY;
+  if (d.stock == null) return MAX_QTY;
+  const stock = Number(d.stock);
+  if (!Number.isFinite(stock)) return MAX_QTY;
+  if (stock <= 0) return 0;
   return Math.min(stock, MAX_QTY);
 }
 
@@ -573,6 +576,10 @@ async function changeQty(d: Dish, v: number) {
 }
 
 function goCart() {
+  if (merchant.value.openStatus !== 1) {
+    showToast('商家已打烊，暂不支持结算');
+    return;
+  }
   if (gapToMin.value > 0) {
     showToast(`还差 ¥${gapToMin.value.toFixed(2)} 起送`);
     return;

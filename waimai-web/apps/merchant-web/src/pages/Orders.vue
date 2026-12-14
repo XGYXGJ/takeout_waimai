@@ -230,7 +230,7 @@ function onTabChange() {
 async function onExportCsv() {
   exporting.value = true;
   try {
-    const data: any = await apiMerchantOrders(activeStatus.value, 1, 500);
+    const data: any = await apiMerchantOrders(activeStatus.value, 1, 500, keyword.value.trim() || undefined);
     const list = data?.records || [];
     if (!list.length) {
       ElMessage.warning('暂无可导出的订单');

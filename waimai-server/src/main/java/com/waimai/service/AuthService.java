@@ -81,25 +81,36 @@ public class AuthService {
         user.setRole(role);
         userMapper.insert(user);
 
-        // 商户/骑手注册需管理员审核
+        // 商户/骑手注册需管理员审核：不直接签发正式登录 Token，待审核通过后再登录
         if ("MERCHANT".equals(role)) {
             Merchant m = new Merchant();
             m.setUserId(user.getId());
-            m.setShopName(user.getNickname() + "的店铺");
+            String rawShopName = req.getNickname() == null ? "" : req.getNickname().trim();
+            m.setShopName(rawShopName.isEmpty() ? user.getNickname() + "的店铺" : rawShopName);
             m.setCategoryId(1);
             m.setPhone(req.getPhone());
             m.setAddress("待完善");
             m.setLng(java.math.BigDecimal.ZERO);
             m.setLat(java.math.BigDecimal.ZERO);
+            m.setOpenStatus(0);
             m.setAuditStatus(0);
             merchantMapper.insert(m);
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("pendingAudit", true);
+            resp.put("profile", buildProfile(user));
+            return resp;
         } else if ("RIDER".equals(role)) {
             Rider r = new Rider();
             r.setUserId(user.getId());
             r.setRealName(user.getNickname());
             r.setPhone(req.getPhone());
             r.setAuditStatus(0);
+            r.setWorkStatus(0);
             riderMapper.insert(r);
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("pendingAudit", true);
+            resp.put("profile", buildProfile(user));
+            return resp;
         }
         return issueLoginResult(user, false);
     }
@@ -159,6 +170,26 @@ public class AuthService {
             throw new BizException("手机号或密码错误（剩余 " + (MAX_LOGIN_FAILS - nowFails) + " 次尝试机会）");
         }
         if (user.getStatus() == 0) throw new BizException("账号已被封禁，请联系平台");
+
+        // 商户与骑手须通过平台资质审核才可登录各自工作端
+        if ("MERCHANT".equals(user.getRole())) {
+            Merchant m = merchantMapper.selectOne(new QueryWrapper<Merchant>().eq("user_id", user.getId()));
+            if (m != null && (m.getAuditStatus() == null || m.getAuditStatus() == 0)) {
+                throw new BizException(ResultCode.FORBIDDEN, "您的商户入驻申请正在审核中，请等待平台管理员通过后再登录");
+            }
+            if (m != null && m.getAuditStatus() == 2) {
+                String reason = m.getAuditRemark() == null || m.getAuditRemark().isBlank() ? "" : "（原因：" + m.getAuditRemark() + "）";
+                throw new BizException(ResultCode.FORBIDDEN, "您的商户入驻申请已被驳回" + reason);
+            }
+        } else if ("RIDER".equals(user.getRole())) {
+            Rider r = riderMapper.selectOne(new QueryWrapper<Rider>().eq("user_id", user.getId()));
+            if (r != null && (r.getAuditStatus() == null || r.getAuditStatus() == 0)) {
+                throw new BizException(ResultCode.FORBIDDEN, "您的骑手入驻申请正在审核中，请等待平台管理员通过后再登录");
+            }
+            if (r != null && r.getAuditStatus() == 2) {
+                throw new BizException(ResultCode.FORBIDDEN, "您的骑手入驻申请已被驳回，请联系平台客服");
+            }
+        }
 
         clearLoginFailCount(phone);
         return issueLoginResult(user, remember);

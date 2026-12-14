@@ -36,13 +36,13 @@
               padding: '0 10px',
               fontSize: '12px',
               fontWeight: 600,
-              background: isOnline ? 'rgba(16,185,129,0.14)' : 'rgba(100,116,139,0.14)',
-              color: isOnline ? '#059669' : '#64748b',
+              background: workStatus === null ? 'rgba(100,116,139,0.12)' : isOnline ? 'rgba(16,185,129,0.14)' : 'rgba(100,116,139,0.14)',
+              color: workStatus === null ? '#94a3b8' : isOnline ? '#059669' : '#64748b',
             }"
-            :disabled="togglingOnline"
+            :disabled="togglingOnline || workStatus === null"
             @click="toggleRiderOnline"
           >
-            {{ togglingOnline ? '切换中…' : isOnline ? '● 接单中' : '○ 休息中' }}
+            {{ togglingOnline ? '切换中…' : workStatus === null ? '状态同步中' : isOnline ? '● 接单中' : '○ 休息中' }}
           </button>
         </div>
       </div>
@@ -155,7 +155,10 @@
         </article>
       </div>
 
-      <van-empty v-if="!orders.length && !loadFailed" description="暂无待接订单" />
+      <div v-if="loading && !orders.length" style="padding:72px 16px;display:flex;justify-content:center;">
+        <van-loading size="24" vertical>正在加载可抢订单…</van-loading>
+      </div>
+      <van-empty v-else-if="!orders.length && !loadFailed" description="暂无待接订单" />
       <div v-if="loadFailed" class="load-failed">
         <van-empty :description="failMsg" />
         <van-button type="primary" round size="small" @click="load">重新加载</van-button>
@@ -183,6 +186,7 @@ import {
 
 const router = useRouter();
 const orders = ref<any[]>([]);
+const loading = ref(true);
 const refreshing = ref(false);
 const locating = ref(false);
 const loadFailed = ref(false);
@@ -190,9 +194,9 @@ const failMsg = ref('加载失败');
 const savedLoc = ref(getSavedLocation());
 const expandedRemarks = ref<Record<number, boolean>>({});
 const grabbingId = ref<number | null>(null);
-const workStatus = ref<number>(1);
+const workStatus = ref<number | null>(null);
 const togglingOnline = ref(false);
-const isOnline = computed(() => workStatus.value >= 1);
+const isOnline = computed(() => (workStatus.value ?? 0) >= 1);
 
 async function loadRiderStatus() {
   try {
@@ -340,8 +344,10 @@ async function load() {
   } catch (e: any) {
     loadFailed.value = true;
     failMsg.value = e?.message || '加载失败，请确认后端已启动';
+  } finally {
+    loading.value = false;
+    refreshing.value = false;
   }
-  refreshing.value = false;
 }
 
 onMounted(async () => {

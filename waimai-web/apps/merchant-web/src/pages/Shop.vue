@@ -73,7 +73,7 @@
         <el-switch v-model="form.openStatus" :active-value="1" :inactive-value="0" />
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" @click="save">保存</el-button>
+        <el-button type="primary" :loading="saving" :disabled="saving" @click="save">保存</el-button>
       </el-form-item>
     </el-form>
   </el-card>
@@ -89,6 +89,7 @@ const form = ref<any>({ openStatus: 1 });
 const fullReductionTiers = ref<{ threshold: number; reduce: number }[]>([]);
 const categoryOptions = ref<any[]>([]);
 const locating = ref(false);
+const saving = ref(false);
 
 function addReductionTier() {
   fullReductionTiers.value.push({ threshold: 30, reduce: 5 });
@@ -123,8 +124,8 @@ function ensureAmap(): Promise<boolean> {
 function initMap() {
   const el = document.getElementById('shop-map');
   if (!el || !(window as any).AMap) return;
-  const lng = Number(form.value.lng) || 116.397128;
-  const lat = Number(form.value.lat) || 39.916527;
+  const lng = Number(form.value.lng) || 113.32;
+  const lat = Number(form.value.lat) || 23.096;
   map = new (window as any).AMap.Map('shop-map', { zoom: 15, center: [lng, lat] });
   marker = new (window as any).AMap.Marker({
     position: [lng, lat],
@@ -135,6 +136,7 @@ function initMap() {
   map.on('click', (e: any) => {
     const { lng: clng, lat: clat } = e.lnglat;
     setCoords(clng, clat);
+    marker?.setPosition([clng, clat]);
   });
   // 拖动标记选点
   marker.on('dragend', (e: any) => {
@@ -200,6 +202,8 @@ async function save() {
       return;
     }
   }
+  if (saving.value) return;
+  saving.value = true;
   try {
     await apiUpdateShop({
       shopName: form.value.shopName.trim(),
@@ -218,8 +222,11 @@ async function save() {
       openStatus: form.value.openStatus,
     });
     ElMessage.success('店铺设置已保存生效');
+    window.dispatchEvent(new CustomEvent('waimai:merchant-shop-updated'));
   } catch (e: any) {
     ElMessage.error(e?.message || '保存失败');
+  } finally {
+    saving.value = false;
   }
 }
 

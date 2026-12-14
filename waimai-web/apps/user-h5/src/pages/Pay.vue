@@ -387,7 +387,8 @@ onMounted(async () => {
     if (remain.value > 0) startTimer();
     else refreshStatus();
   } catch (e: any) {
-    showToast(e?.message || '订单加载失败');
+    invalid.value = true;
+    invalidText.value = e?.message || '订单加载失败，请返回重试';
   } finally {
     initialLoading.value = false;
   }

@@ -284,7 +284,16 @@ public class ImService {
     public Map<String, Object> createTicket(Long userId, Long sessionId, WebDTO.ImTicketReq req) {
         ImSession s = requireSession(sessionId);
         if (!Objects.equals(s.getUserId(), userId)) throw new BizException("无权操作该会话");
+        ensureChatOpen(s);
         if (req == null) throw new BizException("参数为空");
+
+        // 同订单存在未结案工单时阻止重复提交，避免多次审批/退款冲突
+        Long activeTicketCount = ticketMapper.selectCount(new QueryWrapper<ImTicket>()
+                .eq("order_id", s.getOrderId())
+                .in("status", "PENDING", "PROCESSING"));
+        if (activeTicketCount != null && activeTicketCount > 0) {
+            throw new BizException("该订单已有处理中的售后工单，请耐心等待商家回复");
+        }
 
         String type = req.getType() == null ? "OTHER" : req.getType().trim().toUpperCase();
         if (!TICKET_TYPES.contains(type)) throw new BizException("工单类型不支持：" + type);

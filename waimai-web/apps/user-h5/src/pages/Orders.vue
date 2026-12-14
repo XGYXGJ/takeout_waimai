@@ -77,7 +77,7 @@ const tabs = [
   { key: '', label: '全部' },
   { key: 'PENDING_PAYMENT', label: '待支付' },
   { key: 'IN_PROGRESS', label: '进行中' },
-  { key: 'DELIVERED', label: '待评价' },
+  { key: 'UNREVIEWED', label: '待评价' },
 ];
 /** 与 apiMyOrders 的默认 size 保持一致：判断「还有没有下一页」要用它 */
 const PAGE_SIZE = 10;

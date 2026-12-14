@@ -53,7 +53,7 @@
 import { ref, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { showToast } from 'vant';
-import { setAuth, apiCaptcha, buildBrandLogoSvg } from '@waimai/shared';
+import { setAuth, clearAuth, apiCaptcha, buildBrandLogoSvg, consumeRedirect } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
 
 const brandLogoSvg = buildBrandLogoSvg('rider', 68);
@@ -113,9 +113,17 @@ async function login() {
       captchaEnabled.value ? captchaId.value : undefined,
       captchaEnabled.value ? captchaCode.value.trim() : undefined
     );
+    const role = (res as any)?.profile?.role;
+    if (role && role !== 'RIDER') {
+      clearAuth();
+      const roleName = ({ USER: '普通用户', MERCHANT: '商户', ADMIN: '管理员' } as Record<string, string>)[role] || role;
+      showToast(`该账号为${roleName}账号，请使用骑手账号登录`);
+      await refreshCaptcha();
+      return;
+    }
     setAuth(res.accessToken, res.refreshToken);
     showToast('登录成功');
-    router.replace((route.query.redirect as string) || '/');
+    router.replace((route.query.redirect as string) || consumeRedirect() || '/');
   } catch (e: any) {
     showToast(e?.message || '登录失败');
     await refreshCaptcha();

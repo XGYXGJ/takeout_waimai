@@ -52,14 +52,15 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRouter, useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { setAuth, apiCaptcha, buildBrandLogoSvg } from '@waimai/shared';
+import { setAuth, clearAuth, apiCaptcha, buildBrandLogoSvg, consumeRedirect } from '@waimai/shared';
 import { apiLogin } from '@/api';
 
 const brandLogoSvg = buildBrandLogoSvg('admin', 64);
 
 const router = useRouter();
+const route = useRoute();
 const phone = ref('');
 const password = ref('');
 const remember = ref(false);
@@ -108,9 +109,17 @@ async function login() {
       captchaEnabled.value ? captchaId.value : undefined,
       captchaEnabled.value ? captchaCode.value.trim() : undefined
     );
+    const role = (res as any)?.profile?.role;
+    if (role && role !== 'ADMIN') {
+      clearAuth();
+      const roleName = ({ USER: '普通用户', MERCHANT: '商户', RIDER: '骑手' } as Record<string, string>)[role] || role;
+      ElMessage.warning(`该账号为${roleName}账号，仅限平台管理员登录`);
+      await refreshCaptcha();
+      return;
+    }
     setAuth(res.accessToken, res.refreshToken);
     ElMessage.success('登录成功');
-    router.replace('/');
+    router.replace((route.query.redirect as string) || consumeRedirect() || '/');
   } catch (e: any) {
     ElMessage.error(e?.message || '登录失败');
     await refreshCaptcha();

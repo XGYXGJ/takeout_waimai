@@ -103,6 +103,7 @@ class CartAndSpecPricingTest {
         d1.setName("招牌烧鹅饭");
         d1.setPrice(new BigDecimal("32.00"));
         d1.setSpecsJson(specs);
+        d1.setStock(20);
         d1.setStatus(1);
 
         Dish d2 = new Dish();
@@ -110,11 +111,13 @@ class CartAndSpecPricingTest {
         d2.setMerchantId(2004L);
         d2.setName("小炒黄牛肉");
         d2.setPrice(new BigDecimal("38.00"));
+        d2.setStock(20);
         d2.setStatus(1);
 
         Merchant m1 = new Merchant();
         m1.setId(2003L);
         m1.setShopName("粤味烧腊饭堂");
+        m1.setAuditStatus(1);
         m1.setOpenStatus(1);
         m1.setMinOrderAmount(new BigDecimal("20"));
         m1.setPackageFee(new BigDecimal("1.5"));
@@ -122,6 +125,7 @@ class CartAndSpecPricingTest {
         Merchant m2 = new Merchant();
         m2.setId(2004L);
         m2.setShopName("湘聚楼");
+        m2.setAuditStatus(1);
         m2.setOpenStatus(1);
         m2.setMinOrderAmount(new BigDecimal("20"));
         m2.setPackageFee(new BigDecimal("1.5"));

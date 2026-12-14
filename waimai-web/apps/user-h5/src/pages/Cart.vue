@@ -471,7 +471,9 @@ const hasOfflineItem = computed(() => items.value.some((i) => i.dishStatus !== u
 
 const shopClosed = computed(() => openStatus.value !== 1);
 const hasStockShortItem = computed(() => items.value.some((it) => isStockShort(it)));
-const totalDiscount = computed(() => Number(couponDiscount.value || 0) + Number(fullReductionDiscount.value || 0));
+const totalDiscount = computed(() =>
+  Math.min(dishAmount.value, Number(discount.value || 0) + Number(fullReductionAmount.value || 0))
+);
 
 const canSubmit = computed(() =>
   !submitting.value

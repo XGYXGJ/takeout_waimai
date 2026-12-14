@@ -332,7 +332,12 @@ public class MerchantService {
             m.setPackageFee(BigDecimal.valueOf(req.getPackageFee()));
         }
         if (req.getFullReductionJson() != null) m.setFullReductionJson(req.getFullReductionJson());
-        if (req.getOpenStatus() != null) m.setOpenStatus(req.getOpenStatus());
+        if (req.getOpenStatus() != null) {
+            if (req.getOpenStatus() == 1 && (m.getAuditStatus() == null || m.getAuditStatus() != 1)) {
+                throw new BizException(ResultCode.FORBIDDEN, "店铺尚未通过平台审核，暂不能切换为营业中");
+            }
+            m.setOpenStatus(req.getOpenStatus());
+        }
         merchantMapper.updateById(m);
     }
 
@@ -343,7 +348,8 @@ public class MerchantService {
                 .eq("merchant_id", m.getId())
                 .ge("created_at", todayStart)
                 .in("status", "PAID", "ACCEPTED", "WAITING_PICKUP", "DELIVERING", "DELIVERED"));
-        double gmv = today.stream().mapToDouble(o -> o.getPayAmount().doubleValue()).sum();
+        double gmv = today.stream()
+                .mapToDouble(o -> o.getPayAmount() == null ? 0.0 : o.getPayAmount().doubleValue()).sum();
         long pending = ordersMapper.selectCount(new QueryWrapper<Orders>()
                 .eq("merchant_id", m.getId()).eq("status", "PAID"));
 
@@ -357,7 +363,8 @@ public class MerchantService {
                     .lt("created_at", d.atTime(LocalTime.MAX))
                     .in("status", "PAID", "ACCEPTED", "WAITING_PICKUP", "DELIVERING", "DELIVERED"));
             trend.add(Map.of("date", d.toString(),
-                    "amount", dayOrders.stream().mapToDouble(o -> o.getPayAmount().doubleValue()).sum(),
+                    "amount", dayOrders.stream()
+                            .mapToDouble(o -> o.getPayAmount() == null ? 0.0 : o.getPayAmount().doubleValue()).sum(),
                     "count", dayOrders.size()));
         }
 

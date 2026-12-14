@@ -41,15 +41,30 @@ public class RateLimitUtil {
         }
     }
 
-    /** 取客户端 IP：优先反向代理头，其次 socket 地址 */
+    /** 取客户端 IP：仅当来源为可信内网/回环反向代理时采信 XFF / X-Real-IP，防止公网伪造头绕过限流 */
     public static String clientIp(jakarta.servlet.http.HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            int comma = xff.indexOf(',');
-            return (comma > 0 ? xff.substring(0, comma) : xff).trim();
+        String remote = request.getRemoteAddr();
+        if (isTrustedProxy(remote)) {
+            String xff = request.getHeader("X-Forwarded-For");
+            if (xff != null && !xff.isBlank()) {
+                int comma = xff.indexOf(',');
+                return (comma > 0 ? xff.substring(0, comma) : xff).trim();
+            }
+            String real = request.getHeader("X-Real-IP");
+            if (real != null && !real.isBlank()) return real.trim();
         }
-        String real = request.getHeader("X-Real-IP");
-        if (real != null && !real.isBlank()) return real.trim();
-        return request.getRemoteAddr();
+        return remote == null ? "unknown" : remote;
+    }
+
+    private static boolean isTrustedProxy(String ip) {
+        if (ip == null || ip.isBlank()) return false;
+        return "127.0.0.1".equals(ip)
+                || "::1".equals(ip)
+                || "0:0:0:0:0:0:0:1".equals(ip)
+                || ip.startsWith("10.")
+                || ip.startsWith("192.168.")
+                || ip.startsWith("172.16.") || ip.startsWith("172.17.")
+                || ip.startsWith("172.18.") || ip.startsWith("172.19.")
+                || ip.startsWith("172.2") || ip.startsWith("172.30.") || ip.startsWith("172.31.");
     }
 }

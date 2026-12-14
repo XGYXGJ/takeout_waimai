@@ -84,6 +84,7 @@ onMounted(async () => {
   ws.connect();
   ws.subscribeOrder(orderId);
   ws.on('RIDER_LOCATION', (msg) => {
+    if (msg?.orderId != null && Number(msg.orderId) !== orderId) return;
     const lng = Number(msg.lng);
     const lat = Number(msg.lat);
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
@@ -95,6 +96,7 @@ onMounted(async () => {
     if (trackLine) trackLine.setPath([...trackLine.getPath(), [lng, lat]]);
   });
   ws.on('ORDER_STATUS', (msg) => {
+    if (msg?.orderId != null && Number(msg.orderId) !== orderId) return;
     if (msg.to === 'DELIVERED' || msg.status === 'DELIVERED') statusText.value = '已送达';
   });
 

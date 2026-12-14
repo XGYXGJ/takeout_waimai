@@ -28,11 +28,19 @@ export function loadAmap(plugins: string[] = []): Promise<boolean> {
         (window as any)._AMapSecurityConfig = { securityJsCode: securityCode };
       }
       await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = window.setTimeout(finish, 10000);
         const script = document.createElement('script');
         const ps = plugins.length ? `&plugin=${plugins.join(',')}` : '';
         script.src = `https://webapi.amap.com/maps?v=2.0&key=${jsKey}${ps}`;
-        script.onload = () => resolve();
-        script.onerror = () => resolve();
+        script.onload = finish;
+        script.onerror = finish;
         document.head.appendChild(script);
       });
       return !!(window as any).AMap;
@@ -54,46 +62,62 @@ export interface GeoPoint {
   address?: string;
 }
 
-/** 地址 → 经纬度（高德地理编码）。失败返回 null */
+/** 地址 → 经纬度（高德地理编码）。失败或超时返回 null */
 export function geocodeAddress(keyword: string): Promise<GeoPoint | null> {
   return new Promise((resolve) => {
     const AMap = (window as any).AMap;
     if (!AMap || !keyword?.trim()) return resolve(null);
+    let settled = false;
+    const finish = (val: GeoPoint | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(null), 8000);
     AMap.plugin('AMap.Geocoder', () => {
       try {
         const geocoder = new AMap.Geocoder();
         geocoder.getLocation(keyword.trim(), (status: string, result: any) => {
           const g = result?.geocodes?.[0];
           if (status === 'complete' && g?.location) {
-            resolve({ lng: g.location.lng, lat: g.location.lat, address: g.formattedAddress });
+            finish({ lng: g.location.lng, lat: g.location.lat, address: g.formattedAddress });
           } else {
-            resolve(null);
+            finish(null);
           }
         });
       } catch {
-        resolve(null);
+        finish(null);
       }
     });
   });
 }
 
-/** 经纬度 → 地址文字（逆地理编码）。失败返回 null */
+/** 经纬度 → 地址文字（逆地理编码）。失败或超时返回 null */
 export function reverseGeocode(lng: number, lat: number): Promise<string | null> {
   return new Promise((resolve) => {
     const AMap = (window as any).AMap;
     if (!AMap) return resolve(null);
+    let settled = false;
+    const finish = (val: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(null), 8000);
     AMap.plugin('AMap.Geocoder', () => {
       try {
         const geocoder = new AMap.Geocoder();
         geocoder.getAddress([lng, lat], (status: string, result: any) => {
           if (status === 'complete' && result?.regeocode) {
-            resolve(result.regeocode.formattedAddress || null);
+            finish(result.regeocode.formattedAddress || null);
           } else {
-            resolve(null);
+            finish(null);
           }
         });
       } catch {
-        resolve(null);
+        finish(null);
       }
     });
   });

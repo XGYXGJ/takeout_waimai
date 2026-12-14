@@ -32,7 +32,7 @@
         </el-table-column>
         <el-table-column label="操作" width="100">
           <template #default="{ row }">
-            <el-button v-if="row.status === 1" size="small" type="danger" plain @click="off(row)">下架</el-button>
+            <el-button v-if="row.status === 1 && couponState(row).text !== '已过期'" size="small" type="danger" plain @click="off(row)">下架</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -109,8 +109,12 @@ const form = ref<any>({
 
 function couponState(row: any): { text: string; type: any } {
   if (row.status !== 1) return { text: '已下架', type: 'info' };
-  if (row.endTime && new Date(String(row.endTime).replace(' ', 'T')).getTime() < Date.now()) {
+  const now = Date.now();
+  if (row.endTime && new Date(String(row.endTime).replace(' ', 'T')).getTime() < now) {
     return { text: '已过期', type: 'warning' };
+  }
+  if (row.startTime && new Date(String(row.startTime).replace(' ', 'T')).getTime() > now) {
+    return { text: '未开始', type: 'info' };
   }
   if (row.totalCount > 0 && Number(row.receivedCount || 0) >= Number(row.totalCount)) {
     return { text: '已抢完', type: 'warning' };

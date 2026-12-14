@@ -101,10 +101,13 @@ public class ReviewService {
 
     /** 商家回复 */
     public void reply(Long merchantUserId, Long reviewId, String reply) {
+        if (reply == null || reply.trim().isEmpty()) {
+            throw new BizException(ResultCode.PARAM_ERROR, "回复内容不能为空");
+        }
         Long merchantId = merchantService.merchantOfUser(merchantUserId).getId();
         Review r = reviewMapper.selectById(reviewId);
         if (r == null || !r.getMerchantId().equals(merchantId)) throw new BizException("评价不存在");
-        r.setReply(SensitiveWordUtil.filter(reply));
+        r.setReply(SensitiveWordUtil.filter(reply.trim()));
         reviewMapper.updateById(r);
     }
 

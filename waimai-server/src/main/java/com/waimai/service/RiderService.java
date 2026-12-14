@@ -279,6 +279,7 @@ public class RiderService {
                 .in("status", "WAITING_PICKUP", "DELIVERING"));
         Long today = ordersMapper.selectCount(new QueryWrapper<Orders>()
                 .eq("rider_id", riderId)
+                .in("status", "WAITING_PICKUP", "DELIVERING", "DELIVERED")
                 .ge("created_at", LocalDate.now().atStartOfDay()));
         boolean wsOnline = WaimaiWsHandler.USER_SESSIONS.containsKey(userId);
 
@@ -306,6 +307,9 @@ public class RiderService {
         Long riderId = riderIdOf(userId);
         Rider r = riderMapper.selectById(riderId);
         if (r == null) throw new BizException(ResultCode.FORBIDDEN, "当前账号不是骑手");
+        if (online && (r.getAuditStatus() == null || r.getAuditStatus() != 1)) {
+            throw new BizException(ResultCode.FORBIDDEN, "骑手资质尚未审核通过，暂不可上线接单");
+        }
         if (!online) {
             Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
                     .eq("rider_id", riderId)

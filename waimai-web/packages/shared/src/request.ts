@@ -36,8 +36,16 @@ export const getRedirect = () => localStorage.getItem(REDIRECT_KEY);
 export const setRedirect = (path: string) => localStorage.setItem(REDIRECT_KEY, path);
 export const clearRedirect = () => localStorage.removeItem(REDIRECT_KEY);
 
-/** 解析 JWT payload，返回 { exp, ... }；解析失败返回 null */
-export function parseJwt(token: string | null): { exp?: number } | null {
+/** 读取并消费登录前记录的回跳路径，避免滞留影响下次登录 */
+export function consumeRedirect(): string | null {
+  const p = getRedirect();
+  clearRedirect();
+  if (!p || p.startsWith('/login')) return null;
+  return p;
+}
+
+/** 解析 JWT payload，返回 { exp, role, sub, ... }；解析失败返回 null */
+export function parseJwt(token: string | null): { exp?: number; role?: string; sub?: string } | null {
   if (!token) return null;
   try {
     const part = token.split('.')[1];
@@ -91,6 +99,26 @@ export function hasValidSession(): boolean {
   return isRefreshValid();
 }
 
+/** 读取当前有效会话（access 或 refresh token）中的角色标识 */
+export function getSessionRole(): string | null {
+  const token = getToken();
+  if (token && !isTokenExpired(token)) {
+    return parseJwt(token)?.role || null;
+  }
+  const rt = getRefreshToken();
+  if (rt && isRefreshValid()) {
+    return parseJwt(rt)?.role || null;
+  }
+  return null;
+}
+
+/** 当前是否拥有有效会话且角色与当前端匹配 */
+export function hasRoleSession(expectedRole: string): boolean {
+  if (!hasValidSession()) return false;
+  const role = getSessionRole();
+  return !!role && role.toUpperCase() === expectedRole.toUpperCase();
+}
+
 export const BASE_URL = import.meta.env.VITE_API_BASE || '/api';
 
 const instance = axios.create({ baseURL: BASE_URL, timeout: 15000 });
@@ -123,8 +151,9 @@ async function doRefresh(): Promise<string | null> {
 /**
  * 确保拿到可用的 access token。
  * @param force true = 即使当前 token 还没过期也去换一个新的（提前续期 / 401 重试用）
+ * @param allowStaleFallback 刷新失败时是否允许回退到尚未 exp 过期的旧 token（401 重试时必须为 false，防被吊销 token 无效重放）
  */
-async function ensureFreshToken(force = false): Promise<string | null> {
+async function ensureFreshToken(force = false, allowStaleFallback = true): Promise<string | null> {
   const token = getToken();
   if (!force && token && !isTokenExpired(token)) return token;
   // 需要刷新 → 复用同一个 Promise，避免并发重复刷新
@@ -135,16 +164,27 @@ async function ensureFreshToken(force = false): Promise<string | null> {
   }
   const fresh = await refreshing;
   if (fresh) return fresh;
-  // 刷新失败：只要原 token 还没过期就先用着，避免把「其实还能用」的会话直接踢掉
+  if (!allowStaleFallback) return null;
+  // 提前续期失败：只要原 token 还没过期就先用着，避免把「其实还能用」的会话直接踢掉
   return token && !isTokenExpired(token) ? token : null;
+}
+
+function isAnonymousPage(): boolean {
+  const p = window.location.pathname || '';
+  return p.includes('/pay/cashier') || p === '/login' || p.endsWith('/login');
 }
 
 instance.interceptors.request.use(async (config) => {
   const token = getToken();
   if (token) {
+    // 匿名扫码收银台等公开页不携带已过期的旧 token，也不因旧 token 失效把用户踢去登录
+    if (isAnonymousPage() && isTokenExpired(token)) {
+      clearAuth();
+      return config;
+    }
     // 已过期、或即将过期（不足 5 分钟）→ 先静默续期，避免请求途中失效
     if (isTokenExpired(token) || isTokenExpiringSoon(token)) {
-      const fresh = await ensureFreshToken(true);
+      const fresh = await ensureFreshToken(true, true);
       if (fresh) {
         config.headers.Authorization = `Bearer ${fresh}`;
       } else if (isTokenExpired(token)) {
@@ -171,7 +211,13 @@ function getAppBasePath(): string {
 function redirectToLogin() {
   const base = getAppBasePath();
   const loginPath = `${base}login`;
-  if (window.location.pathname === loginPath || window.location.pathname === '/login') return;
+  if (
+    window.location.pathname === loginPath ||
+    window.location.pathname === '/login' ||
+    window.location.pathname.includes('/pay/cashier')
+  ) {
+    return;
+  }
   let relPath = window.location.pathname;
   if (base !== '/' && relPath.startsWith(base)) {
     relPath = '/' + relPath.slice(base.length);
@@ -202,10 +248,10 @@ instance.interceptors.response.use(
     const status = err?.response?.status;
     const cfg = err?.config;
     if (status === 401) {
-      // 401 多半是「access token 刚过期」：先刷新再重放原请求一次，用户无感
+      // 401 多半是「access token 刚过期」：先刷新再重放原请求一次，用户无感（禁止复用被拒旧 token）
       if (cfg && !cfg.__retried) {
         cfg.__retried = true;
-        const fresh = await ensureFreshToken(true);
+        const fresh = await ensureFreshToken(true, false);
         if (fresh) {
           cfg.headers = { ...(cfg.headers || {}), Authorization: `Bearer ${fresh}` };
           return instance.request(cfg);

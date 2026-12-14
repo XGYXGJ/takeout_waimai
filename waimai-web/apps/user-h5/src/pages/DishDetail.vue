@@ -139,7 +139,7 @@
           <div class="info-row">
             <span class="info-k">库存状态</span>
             <span class="info-v">
-              {{ dish.stock != null && dish.stock <= 10 ? `仅剩 ${dish.stock} 份` : '现做充足' }}
+              {{ dish.stock != null && dish.stock <= 0 ? '已售罄' : dish.stock != null && dish.stock <= 10 ? `仅剩 ${dish.stock} 份` : '现做充足' }}
             </span>
           </div>
         </div>
@@ -164,7 +164,7 @@
             <span class="review-count-badge">({{ reviewInfo.total || 0 }})</span>
           </h2>
           <span class="sec-link">
-            好评率 {{ reviewInfo.goodRate || 100 }}% · 查看全部
+            好评率 {{ reviewInfo.goodRate ?? 100 }}% · 查看全部
             <van-icon name="arrow" size="12" />
           </span>
         </div>
@@ -261,9 +261,13 @@
           <div class="dock-total tabular-nums">¥{{ totalCartAmount.toFixed(2) }}</div>
           <div class="dock-sub">
             {{
-              gapToMin > 0
-                ? `还差 ¥${gapToMin.toFixed(2)} 起送`
-                : `另需配送费 ¥${Number(merchant.deliveryFee || 3).toFixed(2)} 起`
+              merchant.openStatus === 0
+                ? '店铺休息中，暂不可下单'
+                : gapToMin > 0
+                  ? `还差 ¥${gapToMin.toFixed(2)} 起送`
+                  : Number(merchant.deliveryFee ?? 3) <= 0
+                    ? '免配送费'
+                    : `另需配送费 ¥${Number(merchant.deliveryFee ?? 3).toFixed(2)} 起`
             }}
           </div>
         </div>
@@ -272,10 +276,10 @@
         round
         type="primary"
         color="var(--wm-primary)"
-        :disabled="totalCartQty <= 0 || gapToMin > 0"
+        :disabled="merchant.openStatus === 0 || totalCartQty <= 0 || gapToMin > 0"
         @click="router.push({ path: '/cart', query: { merchantId: String(merchantId) } })"
       >
-        {{ totalCartQty <= 0 ? '未选购商品' : gapToMin > 0 ? '未达起送价' : '去结算' }}
+        {{ merchant.openStatus === 0 ? '店铺休息中' : totalCartQty <= 0 ? '未选购商品' : gapToMin > 0 ? '未达起送价' : '去结算' }}
       </van-button>
     </div>
   </div>
@@ -448,7 +452,8 @@ const gapToMin = computed(() =>
 
 const maxQty = computed(() => {
   const st = Number(dish.value.stock ?? 99);
-  return st > 0 ? Math.min(st, 99) : 99;
+  if (st <= 0) return 0;
+  return Math.min(st, 99);
 });
 
 function preview(images: string[], startPosition: number) {

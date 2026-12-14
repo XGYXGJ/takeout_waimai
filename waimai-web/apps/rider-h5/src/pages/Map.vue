@@ -254,6 +254,7 @@ let primaryPolyline: any = null;
 let secondaryPolyline: any = null;
 let timer: number | null = null;
 let geoWatch: number | null = null;
+let unmounted = false;
 
 /** 骑手当前位置 */
 let selfLng: number | null = null;
@@ -750,13 +751,16 @@ function initSelfPosition() {
 }
 
 onMounted(async () => {
+  unmounted = false;
   ws.connect();
   await Promise.all([
     loadOrder(),
     apiRiderInfo().then((r) => { riderProfile.value = r; }).catch(() => {}),
   ]);
+  if (unmounted) return;
 
   await initSelfPosition();
+  if (unmounted) return;
   if (selfLng == null) {
     // 桌面无 GPS 时兜底放在商家附近约 600m 处，确保三方点和路线都能清晰呈现
     if (hasShop()) {
@@ -770,6 +774,7 @@ onMounted(async () => {
 
   try {
     const mapOk = await loadAmap();
+    if (unmounted) return;
     if (!mapOk) {
       statusText.value = '在线地图暂不可用，仍可正常配送并上报实时位置';
     }
@@ -779,11 +784,19 @@ onMounted(async () => {
     console.warn('[map] 初始化失败，降级为无地图上报', e);
     statusText.value = '地图初始化失败，仍在按当前位置上报';
   }
+  if (unmounted) return;
 
-  startSimulate();
+  const st = order.value?.status;
+  if (st === 'WAITING_PICKUP' || st === 'DELIVERING') {
+    startSimulate();
+  } else {
+    simulate.value = false;
+    statusText.value = '该订单已结束，地图仅作历史路线展示';
+  }
 });
 
 onUnmounted(() => {
+  unmounted = true;
   stopSimulate();
   if (geoWatch != null) navigator.geolocation.clearWatch(geoWatch);
   ws.close();

@@ -238,6 +238,9 @@ async function load(silent = false) {
         scrollBottom();
       }
     }
+    if (!silent) {
+      window.dispatchEvent(new CustomEvent('waimai:im-unread-refresh'));
+    }
   } catch (e: any) {
     if (!silent) showToast(e.message || '加载失败');
   } finally {

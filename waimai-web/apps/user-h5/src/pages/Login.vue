@@ -58,7 +58,7 @@
 import { ref, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { showToast } from 'vant';
-import { setAuth, apiCaptcha, buildBrandLogoSvg } from '@waimai/shared';
+import { setAuth, apiCaptcha, buildBrandLogoSvg, consumeRedirect } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
 
 const brandLogoSvg = buildBrandLogoSvg('user', 72);
@@ -122,7 +122,7 @@ async function onLogin() {
     );
     setAuth(res.accessToken, res.refreshToken);
     showToast('登录成功');
-    router.replace((route.query.redirect as string) || '/');
+    router.replace((route.query.redirect as string) || consumeRedirect() || '/');
   } catch (e: any) {
     const msg = e?.message || '登录失败';
     showToast(msg);

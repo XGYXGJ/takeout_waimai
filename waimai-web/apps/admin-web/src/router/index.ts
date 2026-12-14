@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { hasValidSession, clearAuth } from '@waimai/shared';
+import { hasRoleSession, clearAuth } from '@waimai/shared';
 
 const routes = [
   { path: '/login', component: () => import('@/pages/Login.vue') },
@@ -30,9 +30,9 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   if (to.path === '/login') return true;
-  if (!hasValidSession()) {
+  if (!hasRoleSession('ADMIN')) {
     clearAuth();
-    return { path: '/login' };
+    return { path: '/login', query: to.fullPath && to.fullPath !== '/' ? { redirect: to.fullPath } : undefined };
   }
   return true;
 });

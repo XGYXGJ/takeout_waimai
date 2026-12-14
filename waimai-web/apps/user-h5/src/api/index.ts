@@ -160,7 +160,7 @@ export interface AiToolExecuteResponse {
 }
 
 export const apiChat = (content: string, location?: { lng?: number; lat?: number }) =>
-  post<AiChatResponse>('/ai/chat', { content, lng: location?.lng, lat: location?.lat });
+  post<AiChatResponse>('/ai/chat', { content, lng: location?.lng, lat: location?.lat }, { timeout: 60000 });
 
 export interface AiHistoryItem {
   id: number;

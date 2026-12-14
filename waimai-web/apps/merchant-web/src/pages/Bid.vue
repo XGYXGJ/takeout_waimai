@@ -16,9 +16,14 @@
         <el-table-column label="今日花费" width="110">
           <template #default="{ row }">¥{{ Number(row.todaySpent || 0).toFixed(2) }}</template>
         </el-table-column>
+        <el-table-column label="有效期" width="205">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.startDate && row.endDate ? (row.startDate + ' ~ ' + row.endDate) : '长期有效' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">{{ row.status === 1 ? '投放中' : '已暂停' }}</el-tag>
+            <el-tag :type="campaignState(row).type" size="small">{{ campaignState(row).text }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="110">
@@ -26,10 +31,11 @@
             <el-button
               size="small"
               :type="row.status === 1 ? 'danger' : 'success'"
+              :disabled="campaignState(row).expired"
               :loading="togglingId === row.id"
               @click="toggle(row)"
             >
-              {{ row.status === 1 ? '暂停' : '开启' }}
+              {{ campaignState(row).expired ? '已结束' : (row.status === 1 ? '暂停' : '开启') }}
             </el-button>
           </template>
         </el-table-column>
@@ -61,6 +67,26 @@ const creating = ref(false);
 const togglingId = ref<number | null>(null);
 const showCreate = ref(false);
 const form = ref<any>({ bid: 2, dailyBudget: 100 });
+
+function todayStr() {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function campaignState(row: any): { text: string; type: any; expired: boolean } {
+  const today = todayStr();
+  if (row.endDate && String(row.endDate) < today) {
+    return { text: '已过期', type: 'warning', expired: true };
+  }
+  if (row.status !== 1) {
+    return { text: '已暂停', type: 'info', expired: false };
+  }
+  if (row.startDate && String(row.startDate) > today) {
+    return { text: '未开始', type: 'info', expired: false };
+  }
+  return { text: '投放中', type: 'success', expired: false };
+}
 
 function openCreate() {
   form.value = { keyword: '', bid: 2, dailyBudget: 100 };

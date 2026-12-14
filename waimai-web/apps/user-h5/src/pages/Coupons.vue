@@ -18,7 +18,7 @@
       <article
         class="coupon-card"
         v-for="c in coupons"
-        :key="c.id"
+        :key="c.userCouponId || c.couponId"
         :class="{ 'coupon-card--off': active !== '0' }"
       >
         <div class="coupon-left">
@@ -59,7 +59,7 @@
         </div>
       </article>
 
-      <van-empty v-if="!coupons.length" description="暂无优惠券" />
+      <van-empty v-if="!loading && !coupons.length" description="暂无优惠券" />
     </div>
   </div>
 </template>
@@ -67,12 +67,14 @@
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
+import { showToast } from 'vant';
 import { formatDateTime } from '@waimai/shared';
 import { apiMyCoupons } from '@/api';
 
 const router = useRouter();
 const active = ref('0');
 const coupons = ref<any[]>([]);
+const loading = ref(false);
 
 function useCouponNow(c: any) {
   if (c.merchantId) router.push(`/merchant/${c.merchantId}`);
@@ -80,10 +82,15 @@ function useCouponNow(c: any) {
 }
 
 async function load() {
+  loading.value = true;
   try {
     const data: any = await apiMyCoupons(Number(active.value));
     coupons.value = data.records || [];
-  } catch {}
+  } catch (e: any) {
+    showToast(e?.message || '加载优惠券失败');
+  } finally {
+    loading.value = false;
+  }
 }
 
 watch(active, load);

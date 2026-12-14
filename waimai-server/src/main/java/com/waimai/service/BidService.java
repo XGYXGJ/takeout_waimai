@@ -2,6 +2,8 @@ package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.waimai.common.exception.BizException;
+import com.waimai.common.result.ResultCode;
+import com.waimai.common.util.GeoUtil;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.BidCampaign;
 import com.waimai.entity.BidLog;
@@ -30,13 +32,18 @@ public class BidService {
     private final BidCampaignMapper campaignMapper;
     private final BidLogMapper bidLogMapper;
     private final MerchantMapper merchantMapper;
+    private final PricingService pricingService;
 
     /* ---------- 商户端：投放管理 ---------- */
 
-    private Long merchantIdOf(Long merchantUserId) {
+    private Merchant merchantOf(Long merchantUserId) {
         Merchant m = merchantMapper.selectOne(new QueryWrapper<Merchant>().eq("user_id", merchantUserId));
         if (m == null) throw new BizException("非商户账号");
-        return m.getId();
+        return m;
+    }
+
+    private Long merchantIdOf(Long merchantUserId) {
+        return merchantOf(merchantUserId).getId();
     }
 
     public List<BidCampaign> myCampaigns(Long merchantUserId) {
@@ -46,18 +53,42 @@ public class BidService {
     }
 
     public void createCampaign(Long merchantUserId, WebDTO.BidCampaignReq req) {
-        Long merchantId = merchantIdOf(merchantUserId);
-        if (req.getKeyword() == null || req.getKeyword().isBlank()) throw new BizException("关键词不能为空");
-        if (req.getBid() == null || req.getBid() <= 0) throw new BizException("出价必须大于0");
+        Merchant merchant = merchantOf(merchantUserId);
+        if (merchant.getAuditStatus() == null || merchant.getAuditStatus() != 1) {
+            throw new BizException(ResultCode.FORBIDDEN, "商家未通过平台审核，暂不能创建投放计划");
+        }
+        if (req == null || req.getKeyword() == null || req.getKeyword().isBlank()) {
+            throw new BizException("关键词不能为空");
+        }
+        if (req.getBid() == null || req.getBid() <= 0) {
+            throw new BizException("出价必须大于0");
+        }
+        BigDecimal bid = BigDecimal.valueOf(req.getBid());
+        BigDecimal dailyBudget = req.getDailyBudget() == null ? BigDecimal.valueOf(100) : BigDecimal.valueOf(req.getDailyBudget());
+        if (dailyBudget.compareTo(BigDecimal.ZERO) <= 0 || dailyBudget.compareTo(bid) < 0) {
+            throw new BizException("日预算必须大于 0 且不低于单次出价");
+        }
+        LocalDate start;
+        LocalDate end;
+        try {
+            start = (req.getStartDate() == null || req.getStartDate().isBlank()) ? LocalDate.now() : LocalDate.parse(req.getStartDate().trim());
+            end = (req.getEndDate() == null || req.getEndDate().isBlank()) ? start.plusDays(30) : LocalDate.parse(req.getEndDate().trim());
+        } catch (Exception e) {
+            throw new BizException("投放日期格式不正确，应为 yyyy-MM-dd");
+        }
+        if (end.isBefore(start)) {
+            throw new BizException("结束日期不能早于开始日期");
+        }
+
         BidCampaign c = new BidCampaign();
-        c.setMerchantId(merchantId);
-        c.setKeyword(req.getKeyword());
-        c.setBid(BigDecimal.valueOf(req.getBid()));
-        c.setDailyBudget(req.getDailyBudget() == null ? BigDecimal.valueOf(100) : BigDecimal.valueOf(req.getDailyBudget()));
+        c.setMerchantId(merchant.getId());
+        c.setKeyword(req.getKeyword().trim());
+        c.setBid(bid);
+        c.setDailyBudget(dailyBudget);
         c.setTodaySpent(BigDecimal.ZERO);
         c.setStatus(1);
-        c.setStartDate(req.getStartDate() == null ? LocalDate.now() : LocalDate.parse(req.getStartDate()));
-        c.setEndDate(req.getEndDate() == null ? LocalDate.now().plusDays(30) : LocalDate.parse(req.getEndDate()));
+        c.setStartDate(start);
+        c.setEndDate(end);
         campaignMapper.insert(c);
     }
 
@@ -78,16 +109,27 @@ public class BidService {
      */
     public List<Map<String, Object>> adsForKeyword(String keyword, Double lng, Double lat, Long userId) {
         if (keyword == null || keyword.isBlank()) return List.of();
+        String kw = keyword.trim();
+        LocalDate today = LocalDate.now();
         List<BidCampaign> list = campaignMapper.selectList(new QueryWrapper<BidCampaign>()
                 .eq("status", 1)
-                .eq("keyword", keyword)
-                .ge("end_date", LocalDate.now()));
+                .le("start_date", today)
+                .ge("end_date", today));
         List<Map<String, Object>> result = new ArrayList<>();
         for (BidCampaign c : list) {
+            String ck = c.getKeyword() == null ? "" : c.getKeyword().trim();
+            if (ck.isEmpty() || !(ck.equalsIgnoreCase(kw) || kw.contains(ck) || ck.contains(kw))) continue;
             Merchant m = merchantMapper.selectById(c.getMerchantId());
-            if (m == null || m.getAuditStatus() != 1 || m.getOpenStatus() != 1) continue;
+            if (m == null || m.getAuditStatus() == null || m.getAuditStatus() != 1
+                    || m.getOpenStatus() == null || m.getOpenStatus() != 1) continue;
+            // 用户带坐标时仅展示配送范围内的广告商家，避免推 1900 公里外无法下单的店铺
+            if (lng != null && lat != null && m.getLng() != null && m.getLat() != null) {
+                double dist = GeoUtil.distanceKm(lng, lat, m.getLng().doubleValue(), m.getLat().doubleValue());
+                if (!pricingService.inRange(m.getDeliveryRadiusKm(), dist)) continue;
+            }
             // 当日预算控制
-            if (c.getTodaySpent().compareTo(c.getDailyBudget()) >= 0) continue;
+            if (c.getTodaySpent() != null && c.getDailyBudget() != null
+                    && c.getTodaySpent().compareTo(c.getDailyBudget()) >= 0) continue;
             double rating = m.getRating() == null ? 4.5 : m.getRating().doubleValue();
             double salesNorm = m.getMonthlySales() == null ? 0 : Math.min(1.0, m.getMonthlySales() / 1000.0);
             double quality = 0.4 * (rating / 5.0) + 0.3 * salesNorm + 0.3 * 0.95; // 履约率简化 0.95

@@ -593,7 +593,21 @@ async function submitHandle() {
   }
   handling.value = true;
   try {
-    await apiImHandleTicket(handleTicketId.value as number, handleAction.value, reply);
+    const tid = handleTicketId.value as number;
+    const act = handleAction.value;
+    await apiImHandleTicket(tid, act, reply);
+    const statusTextMap: Record<string, string> = {
+      PROCESSING: '处理中',
+      APPROVED: '已同意',
+      REJECTED: '已驳回',
+    };
+    messages.value.forEach((m: any) => {
+      if (m.msgType === 'TICKET' && m.payload && (m.payload.ticketId === tid || m.payload.id === tid)) {
+        m.payload.status = act;
+        m.payload.statusText = statusTextMap[act] || act;
+        if (reply) m.payload.merchantReply = reply;
+      }
+    });
     ElMessage.success('已处理');
     showHandle.value = false;
     await loadTickets();

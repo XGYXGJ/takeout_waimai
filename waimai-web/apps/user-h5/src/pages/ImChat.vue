@@ -244,6 +244,7 @@ async function loadNew(initial = false) {
     if (initial) {
       messages.value = records;
       lastId.value = data?.lastId || lastId.value;
+      window.dispatchEvent(new CustomEvent('waimai:im-unread-refresh'));
       scrollBottom();
       return;
     }
@@ -318,6 +319,9 @@ function onType(item: any) {
 
 async function submitTicket() {
   if (!form.value.reason.trim()) return showToast('请填写申请原因');
+  const amt = form.value.amount === '' || form.value.amount == null ? 0 : Number(form.value.amount);
+  if (!Number.isFinite(amt) || amt < 0) return showToast('申请金额不能为负数');
+  if (form.value.type === 'REFUND' && amt <= 0) return showToast('退款工单请填写大于 0 的金额');
   submitting.value = true;
   try {
     const images: string[] = [];
@@ -331,8 +335,8 @@ async function submitTicket() {
     }
     await apiImTicketCreate(sessionId, {
       type: form.value.type,
-      amount: Number(form.value.amount || 0),
-      reason: form.value.reason,
+      amount: amt,
+      reason: form.value.reason.trim(),
       images,
     });
     showToast('工单已提交');

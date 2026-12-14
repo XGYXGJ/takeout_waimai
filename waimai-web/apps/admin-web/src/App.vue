@@ -93,7 +93,7 @@ import {
 } from '@element-plus/icons-vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { hasValidSession, logoutServer, apiChangePassword, clearAuth, buildBrandLogoSvg } from '@waimai/shared';
+import { hasRoleSession, logoutServer, apiChangePassword, clearAuth, buildBrandLogoSvg } from '@waimai/shared';
 
 const brandLogoSvg = buildBrandLogoSvg('admin', 38);
 
@@ -121,9 +121,9 @@ const currentTitle = computed(() => TITLE_MAP[route.path] || '平台管理');
 
 // 响应式同步登录态：hasValidSession() 读取非响应式的 localStorage，
 // 必须在路由切换与 storage 变更时主动刷新，否则首次登录后侧边栏不会出现。
-const loggedIn = ref(hasValidSession());
+const loggedIn = ref(hasRoleSession('ADMIN'));
 function syncAuth() {
-  loggedIn.value = hasValidSession();
+  loggedIn.value = hasRoleSession('ADMIN');
 }
 
 watch(() => route.fullPath, syncAuth, { immediate: true });

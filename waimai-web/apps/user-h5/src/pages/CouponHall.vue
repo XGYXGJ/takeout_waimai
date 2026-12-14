@@ -169,6 +169,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
+import { hasValidSession } from '@waimai/shared';
 import { apiCouponHall, apiReceiveCoupon } from '@/api';
 
 const router = useRouter();
@@ -241,6 +242,11 @@ function resetFilter() {
 
 async function receive(c: any) {
   if (!canReceive(c) || receivingId.value) return;
+  if (!hasValidSession()) {
+    showToast('请先登录后再领取优惠券');
+    router.push({ path: '/login', query: { redirect: '/coupon-hall' } });
+    return;
+  }
   receivingId.value = c.couponId;
   try {
     await apiReceiveCoupon(c.couponId);

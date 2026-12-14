@@ -74,7 +74,10 @@
         </div>
       </article>
     </div>
-    <van-empty v-if="!orders.length && !loadFailed" description="暂无历史订单" />
+    <div v-if="loading && !orders.length" style="padding:72px 16px;display:flex;justify-content:center;">
+      <van-loading size="24" vertical>正在加载历史订单…</van-loading>
+    </div>
+    <van-empty v-else-if="!orders.length && !loadFailed" description="暂无历史订单" />
     <div v-if="loadFailed" class="load-failed">
       <van-empty :description="failMsg" />
       <van-button type="primary" round size="small" @click="load">重新加载</van-button>
@@ -90,6 +93,7 @@ import { formatDistance, formatDateTime, formatMoney } from '@waimai/shared';
 
 const router = useRouter();
 const orders = ref<any[]>([]);
+const loading = ref(true);
 const loadFailed = ref(false);
 const failMsg = ref('加载失败');
 const totalIncome = computed(() => orders.value.reduce((s, o) => s + Number(o.riderIncome || 0), 0));
@@ -115,6 +119,8 @@ async function load() {
   } catch (e: any) {
     loadFailed.value = true;
     failMsg.value = e?.message || '加载失败，请确认后端已启动';
+  } finally {
+    loading.value = false;
   }
 }
 

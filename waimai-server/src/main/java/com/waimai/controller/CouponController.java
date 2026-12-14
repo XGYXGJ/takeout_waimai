@@ -1,5 +1,6 @@
 package com.waimai.controller;
 
+import com.waimai.common.annotation.PublicApi;
 import com.waimai.common.context.UserContext;
 import com.waimai.common.result.R;
 import com.waimai.service.CouponService;
@@ -15,7 +16,8 @@ public class CouponController {
 
     private final CouponService couponService;
 
-    /** 领券大厅：全平台在售优惠券 */
+    /** 领券大厅：全平台在售优惠券（允许未登录游客先浏览，点击领取时再登录） */
+    @PublicApi
     @GetMapping("/hall")
     public R<Map<String, Object>> hall() {
         return R.ok(couponService.hall(UserContext.userId()));

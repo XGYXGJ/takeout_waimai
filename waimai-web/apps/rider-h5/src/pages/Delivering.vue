@@ -160,7 +160,10 @@
       </article>
     </div>
 
-    <van-empty v-if="!orders.length && !loadFailed" description="暂无进行中订单">
+    <div v-if="loading && !orders.length" style="padding:72px 16px;display:flex;justify-content:center;">
+      <van-loading size="24" vertical>正在加载进行中订单…</van-loading>
+    </div>
+    <van-empty v-else-if="!orders.length && !loadFailed" description="暂无进行中订单">
       <van-button round type="primary" color="var(--rider-primary)" size="small" @click="router.push('/')">
         去抢单大厅看看
       </van-button>
@@ -182,6 +185,7 @@ import { formatDistance, formatMoney, getSavedLocation, locationLabel } from '@w
 
 const router = useRouter();
 const orders = ref<any[]>([]);
+const loading = ref(true);
 const riderInfo = ref<any>(null);
 const actingId = ref<number | null>(null);
 const loadFailed = ref(false);
@@ -272,6 +276,8 @@ async function load() {
   } catch (e: any) {
     loadFailed.value = true;
     failMsg.value = e?.message || '加载失败，请确认后端已启动';
+  } finally {
+    loading.value = false;
   }
 }
 

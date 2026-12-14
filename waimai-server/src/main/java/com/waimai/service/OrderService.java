@@ -650,6 +650,9 @@ public class OrderService {
             String s = status.trim();
             if ("IN_PROGRESS".equalsIgnoreCase(s)) {
                 qw.in("status", IN_PROGRESS_STATUSES);
+            } else if ("UNREVIEWED".equalsIgnoreCase(s)) {
+                qw.eq("status", "DELIVERED")
+                  .notInSql("id", "SELECT order_id FROM review WHERE user_id = " + userId);
             } else if (s.contains(",")) {
                 List<String> list = Arrays.stream(s.split(","))
                         .map(String::trim)

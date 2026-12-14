@@ -6,15 +6,15 @@
       <!-- 评分总览卡 -->
       <section class="score-card">
         <div class="score-left">
-          <div class="score-big tabular-nums">{{ Number(summary.avgRating || 5).toFixed(1) }}</div>
-          <van-rate :model-value="Number(summary.avgRating || 5)" allow-half readonly :size="14" color="#ff8a00" />
+          <div class="score-big tabular-nums">{{ Number(summary.total > 0 ? (summary.avgRating ?? 5) : 5).toFixed(1) }}</div>
+          <van-rate :model-value="Number(summary.total > 0 ? (summary.avgRating ?? 5) : 5)" allow-half readonly :size="14" color="#ff8a00" />
           <div class="score-sub">共 {{ summary.total || 0 }} 条评价</div>
         </div>
         <div class="score-divider"></div>
         <div class="score-right">
           <div class="rate-row">
             <span class="rate-label">好评率</span>
-            <span class="rate-val tabular-nums">{{ summary.goodRate || 100 }}%</span>
+            <span class="rate-val tabular-nums">{{ summary.total > 0 ? (summary.goodRate ?? 0) : 100 }}%</span>
           </div>
           <div class="rate-row">
             <span class="rate-label">有图评价</span>

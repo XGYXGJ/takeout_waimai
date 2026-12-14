@@ -2,6 +2,7 @@ package com.waimai.ai.tool.tools.order;
 
 import com.waimai.ai.tool.annotation.AiParam;
 import com.waimai.ai.tool.annotation.AiTool;
+import com.waimai.ai.tool.dto.CardData;
 import com.waimai.ai.tool.dto.ToolRequest;
 import com.waimai.ai.tool.dto.ToolResponse;
 import com.waimai.ai.tool.gateway.OrderGateway;
@@ -74,12 +75,28 @@ public class ListMyOrdersTool {
             orders.add(m);
         }
 
+        Object totalObj = pageData.getOrDefault("total", orders.size());
         Map<String, Object> result = new HashMap<>();
-        result.put("total", pageData.getOrDefault("total", orders.size()));
+        result.put("total", totalObj);
         result.put("page", page);
         result.put("size", size);
         result.put("orders", orders);
 
-        return ToolResponse.success(result);
+        CardData card = CardData.builder()
+            .cardType("order_list")
+            .title("我的订单")
+            .subtitle("共 " + totalObj + " 笔订单")
+            .data(Map.of("orders", orders, "total", totalObj))
+            .actions(List.of(
+                CardData.Action.builder()
+                    .label("查看全部订单")
+                    .url("/orders")
+                    .style("primary")
+                    .build()
+            ))
+            .timestamp(System.currentTimeMillis())
+            .build();
+
+        return ToolResponse.success(result, card);
     }
 }

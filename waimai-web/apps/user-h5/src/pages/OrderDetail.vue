@@ -2,6 +2,11 @@
   <div class="order-detail">
     <van-nav-bar title="订单详情" left-arrow @click-left="$router.back()" />
 
+    <div v-if="loading && !order.id" style="padding:88px 16px;display:flex;justify-content:center;">
+      <van-loading size="26" vertical>正在加载订单详情…</van-loading>
+    </div>
+
+    <template v-else>
     <!-- 状态卡：状态文案 + 进度时间线，关键信息放最高层级 -->
     <section class="status-card" v-if="order.id">
       <div class="status-head">
@@ -110,10 +115,10 @@
     <!-- 操作区 -->
     <section class="actions" v-if="order.status === 'PENDING_PAYMENT'">
       <van-button round block type="primary" color="var(--wm-primary)" class="act-btn" @click="pay">去支付</van-button>
-      <van-button round block plain class="act-btn act-btn--sub" @click="cancel">取消订单</van-button>
+      <van-button round block plain class="act-btn act-btn--sub" :loading="cancelling" :disabled="cancelling" @click="cancel">取消订单</van-button>
     </section>
     <section class="actions" v-if="order.status === 'PAID'">
-      <van-button round block plain type="danger" class="act-btn" @click="cancel">取消并原路退款</van-button>
+      <van-button round block plain type="danger" class="act-btn" :loading="cancelling" :disabled="cancelling" @click="cancel">取消并原路退款</van-button>
     </section>
     <section class="actions" v-if="order.status === 'DELIVERING' || order.status === 'WAITING_PICKUP'">
       <van-button round block type="primary" color="var(--wm-primary)" class="act-btn" @click="track">追踪骑手</van-button>
@@ -130,6 +135,7 @@
         联系商家 / 骑手（售后退款）
       </van-button>
     </section>
+    </template>
   </div>
 </template>
 
@@ -144,7 +150,9 @@ const route = useRoute();
 const router = useRouter();
 const orderId = Number(route.params.id);
 const order = ref<any>({});
+const loading = ref(true);
 const opening = ref(false);
+const cancelling = ref(false);
 
 /** 打开（或创建）该订单与商家的会话 */
 async function contactMerchant() {
@@ -232,12 +240,34 @@ function goShop() {
   if (mid) router.push(`/merchant/${mid}`);
 }
 
+function fallbackCopy(text: string): boolean {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function copyOrderNo() {
   if (!order.value?.orderNo) return;
-  navigator.clipboard?.writeText(String(order.value.orderNo)).then(
-    () => showToast('订单号已复制'),
-    () => showToast('复制失败，请长按复制'),
-  );
+  const text = String(order.value.orderNo);
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => showToast('订单号已复制'),
+      () => showToast(fallbackCopy(text) ? '订单号已复制' : '复制失败，请长按复制'),
+    );
+  } else {
+    showToast(fallbackCopy(text) ? '订单号已复制' : '复制失败，请长按复制');
+  }
 }
 
 function callPhone(phone: string) {
@@ -254,6 +284,7 @@ function goReview() {
 }
 
 async function cancel() {
+  if (cancelling.value) return;
   try {
     await showConfirmDialog({
       title: '取消订单',
@@ -262,12 +293,15 @@ async function cancel() {
   } catch {
     return;
   }
+  cancelling.value = true;
   try {
     await apiOrderCancel(orderId);
     showToast('已取消');
     load();
   } catch (e: any) {
     showToast(e.message || '取消失败');
+  } finally {
+    cancelling.value = false;
   }
 }
 
@@ -276,9 +310,14 @@ function track() {
 }
 
 async function load() {
+  loading.value = true;
   try {
     order.value = await apiOrderDetail(orderId);
-  } catch {}
+  } catch (e: any) {
+    showToast(e?.message || '订单加载失败');
+  } finally {
+    loading.value = false;
+  }
 }
 
 onMounted(load);

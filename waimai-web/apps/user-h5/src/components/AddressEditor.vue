@@ -42,7 +42,7 @@
             <van-icon name="location-o" size="14" />
             <span>收货位置</span>
           </h2>
-          <van-button size="small" type="primary" plain color="var(--wm-primary)" icon="location-o" @click="useCurrent">
+          <van-button size="small" type="primary" plain color="var(--wm-primary)" icon="location-o" :loading="locating" :disabled="locating" @click="useCurrent">
             使用当前定位
           </van-button>
         </div>
@@ -79,7 +79,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import { showToast } from 'vant';
-import { loadAmap, geocodeAddress, convertWgs84ToGcj02 } from '@waimai/shared';
+import { loadAmap, geocodeAddress, reverseGeocode, convertWgs84ToGcj02 } from '@waimai/shared';
 import { apiAddressSave } from '@/api';
 
 const props = defineProps<{ address?: any }>();
@@ -88,6 +88,7 @@ const emit = defineEmits<{ (e: 'saved', id: number): void }>();
 const form = ref<any>({ contact: '', phone: '', detail: '', lng: '', lat: '' });
 const isDefault = ref(false);
 const saving = ref(false);
+const locating = ref(false);
 const addrKeyword = ref('');
 const searching = ref(false);
 const amapReady = ref(false);
@@ -124,8 +125,8 @@ async function initMap() {
   await nextTick();
   const el = mapEl.value;
   if (!el) return;
-  const lng = Number(form.value.lng) || 116.397128;
-  const lat = Number(form.value.lat) || 39.916527;
+  const lng = Number(form.value.lng) || 113.32;
+  const lat = Number(form.value.lat) || 23.096;
   map = new (window as any).AMap.Map(el, { zoom: 15, center: [lng, lat] });
   marker = new (window as any).AMap.Marker({ position: [lng, lat], draggable: true });
   map.add(marker);
@@ -155,24 +156,48 @@ async function searchAddr() {
 }
 
 function useCurrent() {
+  if (locating.value) return;
   if (!navigator.geolocation) {
     showToast('当前浏览器不支持定位');
     return;
   }
-  showToast('定位中...');
+  locating.value = true;
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
-      const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
-      setCoords(gcj.lng, gcj.lat);
-      if (map) map.setCenter([Number(form.value.lng), Number(form.value.lat)]);
-      showToast('已定位到当前位置');
+      try {
+        const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+        setCoords(gcj.lng, gcj.lat);
+        if (map) map.setCenter([Number(form.value.lng), Number(form.value.lat)]);
+        if (!form.value.detail.trim()) {
+          const addr = await reverseGeocode(gcj.lng, gcj.lat);
+          if (addr) form.value.detail = addr;
+        }
+        showToast('已定位到当前位置');
+      } finally {
+        locating.value = false;
+      }
     },
-    () => showToast('定位失败，请在地图上选点或手动填写经纬度'),
+    () => {
+      locating.value = false;
+      showToast('定位失败，请在地图上选点或手动填写经纬度');
+    },
     { enableHighAccuracy: true, timeout: 8000 }
   );
 }
 
 async function onSubmit() {
+  let lngNum: number | undefined;
+  let latNum: number | undefined;
+  const hasLng = form.value.lng !== '' && form.value.lng != null;
+  const hasLat = form.value.lat !== '' && form.value.lat != null;
+  if (hasLng || hasLat) {
+    lngNum = Number(form.value.lng);
+    latNum = Number(form.value.lat);
+    if (!Number.isFinite(lngNum) || !Number.isFinite(latNum) || lngNum < -180 || lngNum > 180 || latNum < -90 || latNum > 90) {
+      showToast('经纬度格式或范围不正确（经度 -180~180，纬度 -90~90）');
+      return;
+    }
+  }
   saving.value = true;
   try {
     const res: any = await apiAddressSave({
@@ -180,8 +205,8 @@ async function onSubmit() {
       contact: form.value.contact,
       phone: form.value.phone,
       detail: form.value.detail,
-      lng: form.value.lng ? Number(form.value.lng) : undefined,
-      lat: form.value.lat ? Number(form.value.lat) : undefined,
+      lng: lngNum,
+      lat: latNum,
       isDefault: isDefault.value ? 1 : 0,
     });
     showToast('保存成功');

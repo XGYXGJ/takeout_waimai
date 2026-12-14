@@ -59,14 +59,18 @@ public class CouponService {
             m.put("receivedCount", receivedCnt);
             m.put("remainCount", totalCnt > 0 ? Math.max(0, totalCnt - receivedCnt) : -1);
             m.put("soldOut", soldOut);
-            // 本人已领数量 / 未使用数量 / 是否达限
-            long mine = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
-                    .eq("user_id", userId).eq("coupon_id", c.getId()));
-            long mineUnused = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
-                    .eq("user_id", userId).eq("coupon_id", c.getId()).eq("status", 0));
+            // 本人已领数量 / 未使用数量 / 是否达限（支持未登录游客浏览领券大厅）
+            long mine = 0L;
+            long mineUnused = 0L;
+            if (userId != null) {
+                mine = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
+                        .eq("user_id", userId).eq("coupon_id", c.getId()));
+                mineUnused = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
+                        .eq("user_id", userId).eq("coupon_id", c.getId()).eq("status", 0));
+            }
             m.put("receivedMine", mine);
             m.put("myUnusedCount", mineUnused);
-            m.put("reachLimit", c.getPerUserLimit() != null && mine >= c.getPerUserLimit());
+            m.put("reachLimit", userId != null && c.getPerUserLimit() != null && mine >= c.getPerUserLimit());
             records.add(m);
         }
         return Map.of("records", records);
@@ -141,15 +145,29 @@ public class CouponService {
 
     public Map<String, Object> myCoupons(Long userId, Integer status) {
         List<UserCoupon> ucs = userCouponMapper.selectList(new QueryWrapper<UserCoupon>()
-                .eq("user_id", userId).eq(status != null, "status", status)
+                .eq("user_id", userId)
                 .orderByDesc("received_at"));
+        LocalDateTime now = LocalDateTime.now();
         List<Map<String, Object>> records = new ArrayList<>();
         for (UserCoupon uc : ucs) {
             Coupon c = couponMapper.selectById(uc.getCouponId());
             if (c == null) continue;
+            int effectiveStatus = uc.getStatus() == null ? 0 : uc.getStatus();
+            if (effectiveStatus == 0) {
+                boolean expired = c.getEndTime() != null && c.getEndTime().isBefore(now);
+                boolean offShelf = c.getStatus() == null || c.getStatus() != 1;
+                if (expired || offShelf) {
+                    effectiveStatus = 2;
+                    if (expired) {
+                        uc.setStatus(2);
+                        userCouponMapper.updateById(uc);
+                    }
+                }
+            }
+            if (status != null && !status.equals(effectiveStatus)) continue;
             Map<String, Object> m = toVo(c);
             m.put("userCouponId", uc.getId());
-            m.put("ucStatus", uc.getStatus());
+            m.put("ucStatus", effectiveStatus);
             records.add(m);
         }
         return Map.of("records", records);
@@ -238,20 +256,76 @@ public class CouponService {
     /* ---------- 商户侧 ---------- */
 
     public void create(Long merchantId, WebDTO.CouponReq req) {
+        if (req == null || req.getName() == null || req.getName().isBlank()) {
+            throw new BizException(ResultCode.PARAM_ERROR, "请填写优惠券名称");
+        }
+        Integer type = req.getType();
+        if (type == null || (type != 1 && type != 2 && type != 3)) {
+            throw new BizException(ResultCode.PARAM_ERROR, "优惠券类型不合法");
+        }
+        BigDecimal threshold = BigDecimal.valueOf(req.getThresholdAmount() == null ? 0 : req.getThresholdAmount());
+        if (threshold.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BizException(ResultCode.PARAM_ERROR, "使用门槛不能为负数");
+        }
+        BigDecimal discountAmt = req.getDiscountAmount() == null ? null : BigDecimal.valueOf(req.getDiscountAmount());
+        BigDecimal discountRate = req.getDiscountRate() == null ? null : BigDecimal.valueOf(req.getDiscountRate());
+        if (type == 1) {
+            if (discountAmt == null || discountAmt.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BizException(ResultCode.PARAM_ERROR, "满减金额必须大于 0");
+            }
+            if (threshold.compareTo(BigDecimal.ZERO) > 0 && discountAmt.compareTo(threshold) >= 0) {
+                throw new BizException(ResultCode.PARAM_ERROR, "满减金额必须小于使用门槛");
+            }
+            discountRate = null;
+        } else if (type == 2) {
+            if (discountRate == null || discountRate.compareTo(BigDecimal.ZERO) <= 0 || discountRate.compareTo(BigDecimal.ONE) >= 0) {
+                throw new BizException(ResultCode.PARAM_ERROR, "折扣比例需在 0.01 ~ 0.99 之间（如 0.85 表示 8.5 折）");
+            }
+            discountAmt = null;
+        } else {
+            if (discountAmt == null || discountAmt.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BizException(ResultCode.PARAM_ERROR, "无门槛券面额必须大于 0");
+            }
+            threshold = BigDecimal.ZERO;
+            discountRate = null;
+        }
+        int totalCount = req.getTotalCount() == null ? 0 : req.getTotalCount();
+        int perUserLimit = req.getPerUserLimit() == null ? 1 : req.getPerUserLimit();
+        if (totalCount < 0) throw new BizException(ResultCode.PARAM_ERROR, "发放总量不能为负数");
+        if (perUserLimit < 1) throw new BizException(ResultCode.PARAM_ERROR, "每人限领至少 1 张");
+
+        LocalDateTime start = parseDateTime(req.getStartTime(), "开始时间");
+        LocalDateTime end = parseDateTime(req.getEndTime(), "结束时间");
+        if (!end.isAfter(start)) {
+            throw new BizException(ResultCode.PARAM_ERROR, "结束时间必须晚于开始时间");
+        }
+
         Coupon c = new Coupon();
         c.setMerchantId(merchantId);
-        c.setName(req.getName());
-        c.setType(req.getType());
-        c.setThresholdAmount(BigDecimal.valueOf(req.getThresholdAmount() == null ? 0 : req.getThresholdAmount()));
-        c.setDiscountAmount(req.getDiscountAmount() == null ? null : BigDecimal.valueOf(req.getDiscountAmount()));
-        c.setDiscountRate(req.getDiscountRate() == null ? null : BigDecimal.valueOf(req.getDiscountRate()));
-        c.setTotalCount(req.getTotalCount() == null ? 0 : req.getTotalCount());
-        c.setPerUserLimit(req.getPerUserLimit() == null ? 1 : req.getPerUserLimit());
-        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-        c.setStartTime(LocalDateTime.parse(req.getStartTime(), fmt));
-        c.setEndTime(LocalDateTime.parse(req.getEndTime(), fmt));
+        c.setName(req.getName().trim());
+        c.setType(type);
+        c.setThresholdAmount(threshold);
+        c.setDiscountAmount(discountAmt);
+        c.setDiscountRate(discountRate);
+        c.setTotalCount(totalCount);
+        c.setPerUserLimit(perUserLimit);
+        c.setStartTime(start);
+        c.setEndTime(end);
         c.setStatus(1);
         couponMapper.insert(c);
+    }
+
+    private LocalDateTime parseDateTime(String raw, String fieldLabel) {
+        if (raw == null || raw.isBlank()) {
+            throw new BizException(ResultCode.PARAM_ERROR, "请填写" + fieldLabel);
+        }
+        String normalized = raw.trim().replace('T', ' ');
+        if (normalized.length() == 16) normalized += ":00";
+        try {
+            return LocalDateTime.parse(normalized, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        } catch (Exception e) {
+            throw new BizException(ResultCode.PARAM_ERROR, fieldLabel + "格式不正确，应为 yyyy-MM-dd HH:mm:ss");
+        }
     }
 
     public Map<String, Object> merchantCoupons(Long merchantId) {

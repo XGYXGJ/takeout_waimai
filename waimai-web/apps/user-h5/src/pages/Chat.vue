@@ -302,11 +302,15 @@ async function clearHistory() {
       title: '清空聊天记录',
       message: '确定清空与小饿 AI 客服的历史对话吗？',
     });
+  } catch {
+    return;
+  }
+  try {
     await apiAiClearHistory();
     messages.value = [];
     showToast('已清空');
-  } catch {
-    // 取消不提示
+  } catch (e: any) {
+    showToast(e?.message || '清空失败，请稍后重试');
   }
 }
 

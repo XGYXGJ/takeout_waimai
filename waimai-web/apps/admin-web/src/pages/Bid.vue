@@ -91,10 +91,15 @@
               ¥{{ Number(row.dailyBudget || 0).toFixed(2) }} / ¥{{ Number(row.todaySpent || 0).toFixed(2) }}
             </template>
           </el-table-column>
+          <el-table-column label="有效期" width="200">
+            <template #default="{ row }">
+              <span class="tabular-nums">{{ row.startDate && row.endDate ? (row.startDate + ' ~ ' + row.endDate) : '长期有效' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
-              <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
-                {{ row.status === 1 ? '投放中' : '已下架' }}
+              <el-tag :type="campaignState(row).type" size="small">
+                {{ campaignState(row).text }}
               </el-tag>
             </template>
           </el-table-column>
@@ -107,19 +112,21 @@
                 v-if="row.status !== 1"
                 size="small"
                 type="success"
+                :disabled="campaignState(row).expired"
                 :loading="actingId === row.id"
                 @click="auditCampaign(row, true)"
               >
-                通过恢复
+                {{ campaignState(row).expired ? '已结束' : '通过恢复' }}
               </el-button>
               <el-button
                 v-else
                 size="small"
                 type="danger"
+                :disabled="campaignState(row).expired"
                 :loading="actingId === row.id"
                 @click="auditCampaign(row, false)"
               >
-                驳回下架
+                {{ campaignState(row).expired ? '已结束' : '驳回下架' }}
               </el-button>
             </template>
           </el-table-column>
@@ -145,6 +152,26 @@ const loadingCampaigns = ref(false);
 const campaignKw = ref('');
 const campaignStatus = ref<number | undefined>(undefined);
 const actingId = ref<number | null>(null);
+
+function todayStr() {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function campaignState(row: any): { text: string; type: any; expired: boolean } {
+  const today = todayStr();
+  if (row.endDate && String(row.endDate) < today) {
+    return { text: '已过期', type: 'warning', expired: true };
+  }
+  if (row.status !== 1) {
+    return { text: '已下架', type: 'info', expired: false };
+  }
+  if (row.startDate && String(row.startDate) > today) {
+    return { text: '未开始', type: 'info', expired: false };
+  }
+  return { text: '投放中', type: 'success', expired: false };
+}
 
 function fmtTime(v?: string) {
   if (!v) return '—';

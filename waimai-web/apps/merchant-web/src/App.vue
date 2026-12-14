@@ -96,7 +96,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ElNotification, ElMessage, ElMessageBox } from 'element-plus';
-import { hasValidSession, logoutServer, apiChangePassword, clearAuth, get, WsClient, buildBrandLogoSvg } from '@waimai/shared';
+import { hasRoleSession, logoutServer, apiChangePassword, clearAuth, get, WsClient, buildBrandLogoSvg } from '@waimai/shared';
 import { apiImSessions, apiImTickets, apiMerchantOrders } from '@/api';
 
 const brandLogoSvg = buildBrandLogoSvg('merchant', 38);
@@ -120,7 +120,7 @@ const TITLE_MAP: Record<string, string> = {
 
 const currentTitle = computed(() => TITLE_MAP[route.path] || '商户中心');
 
-const loggedIn = ref(hasValidSession());
+const loggedIn = ref(hasRoleSession('MERCHANT'));
 const shopName = ref('');
 const pendingOrders = ref(0);
 const imUnread = ref(0);
@@ -150,7 +150,7 @@ function playChime() {
 }
 
 async function refreshBadges() {
-  if (!hasValidSession()) {
+  if (!hasRoleSession('MERCHANT')) {
     pendingOrders.value = 0;
     imUnread.value = 0;
     return;
@@ -175,7 +175,7 @@ async function refreshBadges() {
 }
 
 function connectWs() {
-  if (ws || !hasValidSession()) return;
+  if (ws || !hasRoleSession('MERCHANT')) return;
   ws = new WsClient();
   ws.connect();
   ws.on('NEW_ORDER', (msg: any) => {
@@ -218,6 +218,20 @@ function connectWs() {
       });
     }
   });
+  ws.on('TICKET_UPDATE', (msg: any) => {
+    refreshBadges();
+    window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'TICKET_UPDATE', msg } }));
+    if (route.path !== '/im') {
+      playChime();
+      ElNotification({
+        title: '有新的售后工单动态',
+        message: '顾客发起或更新了售后退款/赔偿工单，请及时处理',
+        type: 'warning',
+        duration: 5000,
+        onClick: () => router.push('/im'),
+      });
+    }
+  });
 }
 
 function disconnectWs() {
@@ -226,7 +240,7 @@ function disconnectWs() {
 }
 
 function syncAuth() {
-  loggedIn.value = hasValidSession();
+  loggedIn.value = hasRoleSession('MERCHANT');
 }
 
 watch(() => route.fullPath, syncAuth, { immediate: true });
@@ -235,7 +249,7 @@ const showShell = computed(() => route.path !== '/login' && loggedIn.value);
 const avatarChar = computed(() => (shopName.value ? shopName.value.slice(0, 1) : '商'));
 
 async function loadShopInfo() {
-  if (!hasValidSession()) return;
+  if (!hasRoleSession('MERCHANT')) return;
   try {
     const data: any = await get('/merchant/shop/info');
     shopName.value = data?.shopName || '';
@@ -319,9 +333,14 @@ function onRefreshBadgesEvent() {
   if (showShell.value) refreshBadges();
 }
 
+function onShopUpdatedEvent() {
+  if (showShell.value) loadShopInfo();
+}
+
 onMounted(() => {
   window.addEventListener('storage', syncAuth);
   window.addEventListener('waimai:merchant-badges', onRefreshBadgesEvent);
+  window.addEventListener('waimai:merchant-shop-updated', onShopUpdatedEvent);
   pollTimer = window.setInterval(() => {
     if (showShell.value) refreshBadges();
   }, 15000);
@@ -330,6 +349,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('storage', syncAuth);
   window.removeEventListener('waimai:merchant-badges', onRefreshBadgesEvent);
+  window.removeEventListener('waimai:merchant-shop-updated', onShopUpdatedEvent);
   if (pollTimer) clearInterval(pollTimer);
   disconnectWs();
 });

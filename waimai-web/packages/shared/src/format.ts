@@ -6,10 +6,15 @@
  */
 export function formatDateTime(input?: string | number | Date | null): string {
   if (input === null || input === undefined || input === '') return '';
-  const d = input instanceof Date ? input : new Date(input);
+  const normalized = typeof input === 'string' && /^\d{4}-\d{2}-\d{2} /.test(input.trim())
+    ? input.trim().replace(' ', 'T')
+    : input;
+  const d = normalized instanceof Date ? normalized : new Date(normalized);
   if (Number.isNaN(d.getTime())) return String(input);
   const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  const nowYear = new Date().getFullYear();
+  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return d.getFullYear() === nowYear ? md : `${d.getFullYear()}-${md}`;
 }
 
 /** 金额：¥12.30；空值统一显示 ¥0.00 */

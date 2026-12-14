@@ -36,10 +36,10 @@ const router = createRouter({
   },
 });
 
-const publicPaths = ['/login'];
+const publicPaths = ['/login', '/coupon-hall'];
 
 router.beforeEach((to) => {
-  // /pay/cashier/** 是模拟网关的收银台页（手机扫码后匿名访问），与登录页同属公开路径
+  // /pay/cashier/** 是模拟网关的收银台页（手机扫码后匿名访问），/coupon-hall 允许先逛再领
   if (publicPaths.includes(to.path) || to.path.startsWith('/pay/cashier')) return true;
   // 只判断 access token 会在 2 小时后把 7/30 天的 refresh token 一并 clearAuth() 销毁，
   // 静默续期就永远没机会执行 → 这里改用「会话是否仍可用」
