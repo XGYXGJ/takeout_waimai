@@ -50,11 +50,25 @@
           @click="enterShop(w.merchantId)"
         >
           <!-- 门店封面视觉头图 -->
-          <div class="spot-banner" :style="coverStyle(w.cover || w.logo, w.merchantId)">
+          <div class="spot-banner" :style="coverFallbackStyle(w.merchantId)">
+            <img
+              v-if="w.cover || w.logo"
+              :src="resolveAssetUrl(w.cover || w.logo)"
+              alt=""
+              class="spot-banner-img"
+              loading="lazy"
+            />
             <div class="spot-banner-scrim"></div>
             <div class="spot-banner-inner">
-              <div class="spot-avatar" :style="thumbStyle(w.logo || w.cover, w.merchantId)">
-                <span v-if="!w.logo && !w.cover" class="spot-avatar-letter">{{ (w.shopName || '店')[0] }}</span>
+              <div class="spot-avatar" :style="thumbFallbackStyle(w.merchantId)">
+                <img
+                  v-if="w.logo || w.cover"
+                  :src="resolveAssetUrl(w.logo || w.cover)"
+                  :alt="w.shopName || '门店'"
+                  class="spot-cover-img"
+                  loading="lazy"
+                />
+                <span v-else class="spot-avatar-letter">{{ (w.shopName || '店')[0] }}</span>
               </div>
               <div class="spot-head-meta">
                 <div class="spot-name-row">
@@ -99,8 +113,15 @@
                 class="spot-dish-card pressable"
                 @click="openDish(w.merchantId, d.id)"
               >
-                <div class="spot-dish-img" :style="thumbStyle(d.image, d.id)">
-                  <span v-if="!d.image" class="spot-dish-letter">{{ (d.name || '菜')[0] }}</span>
+                <div class="spot-dish-img" :style="thumbFallbackStyle(d.id)">
+                  <img
+                    v-if="d.image"
+                    :src="resolveAssetUrl(d.image)"
+                    :alt="d.name || '招牌菜'"
+                    class="spot-cover-img"
+                    loading="lazy"
+                  />
+                  <span v-else class="spot-dish-letter">{{ (d.name || '菜')[0] }}</span>
                   <span class="spot-dish-sales tabular-nums">月售 {{ d.monthlySales || 0 }}</span>
                 </div>
                 <div class="spot-dish-name">{{ d.name }}</div>
@@ -135,7 +156,7 @@
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { getSavedLocation } from '@waimai/shared';
+import { getSavedLocation, resolveAssetUrl } from '@waimai/shared';
 import { apiHallWinners, apiCartAdd } from '@/api';
 import { trackImpressions, trackTrafficEvent, rememberShopSource } from '@/utils/traffic';
 
@@ -163,17 +184,11 @@ function extractCity(text?: string): string | undefined {
   return undefined;
 }
 
-function thumbStyle(img?: string, seed = 0) {
-  if (img) {
-    return { backgroundImage: `url(${img})`, backgroundSize: 'cover', backgroundPosition: 'center' };
-  }
+function thumbFallbackStyle(seed = 0) {
   return { background: FALLBACK_GRADIENTS[Math.abs(Number(seed || 0)) % FALLBACK_GRADIENTS.length] };
 }
 
-function coverStyle(img?: string, seed = 0) {
-  if (img) {
-    return { backgroundImage: `url(${img})`, backgroundSize: 'cover', backgroundPosition: 'center' };
-  }
+function coverFallbackStyle(seed = 0) {
   const darkGradients = [
     'linear-gradient(135deg, #3b1d0a 0%, #8c3b0e 100%)',
     'linear-gradient(135deg, #1b2440 0%, #3a4f8a 100%)',
@@ -454,6 +469,23 @@ onMounted(load);
   min-height: 118px;
   display: flex;
   align-items: flex-end;
+  overflow: hidden;
+}
+
+.spot-banner-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.spot-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .spot-banner-scrim {

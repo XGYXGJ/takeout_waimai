@@ -98,6 +98,31 @@ export function buildLocalFallbackUrl(src: string): string | null {
   return null;
 }
 
+/**
+ * 统一解析静态图片资源 URL：
+ * - 完整 http(s)/data/blob URL 或以 "/" 开头的相对路径直接返回；
+ * - 无前导斜杠的相对路径自动补齐本地前缀（默认 /uploads），兼容 OSS 与本地直出。
+ */
+export function resolveAssetUrl(url?: string | null): string {
+  if (!url) return '';
+  const trimmed = String(url).trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('/')
+  ) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('uploads/')) {
+    return '/' + trimmed;
+  }
+  const localPrefix = normalizeLocalPrefix(cachedConfig.localUrlPrefix || '/uploads');
+  return `${localPrefix}/${trimmed.replace(/^\/+/, '')}`;
+}
+
 function normalizePrefix(p: string): string {
   let out = p.trim().replace(/^\/+/, '');
   if (out && !out.endsWith('/')) out += '/';

@@ -167,7 +167,7 @@ const brandLogoSvg = buildBrandLogoSvg('user', 36);
 const navItems = [
   { to: '/', icon: 'wap-home-o', label: '首页' },
   { to: '/orders', icon: 'orders-o', label: '订单' },
-  { to: '/im', icon: 'chat-o', label: 'AI 客服' },
+  { to: '/im', icon: 'chat-o', label: '消息·AI' },
   { to: '/profile', icon: 'user-o', label: '我的' },
 ];
 

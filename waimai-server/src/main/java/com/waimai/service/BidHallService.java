@@ -6,6 +6,7 @@ import com.waimai.common.util.GeoUtil;
 import com.waimai.entity.*;
 import com.waimai.mapper.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.WeekFields;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -55,6 +57,13 @@ public class BidHallService {
     private final ShopTrafficEventMapper trafficMapper;
     private final OrdersMapper ordersMapper;
     private final SysConfigService sysConfigService;
+
+    /** 进程内一次性标记：避免每次首页请求重复扫表补全历史空城市 */
+    private volatile boolean cityBackfilled = false;
+    /** 按 weekKey 维度的互斥锁，防止换周瞬间并发结算撞 uk_week_city_rank */
+    private final ConcurrentHashMap<String, Object> weekSettleLocks = new ConcurrentHashMap<>();
+    /** 已确认完成过本周检查的周次缓存，避免每次首页请求重复触发结算检查 */
+    private volatile String checkedCurrentWeekKey = null;
 
     private int currentSlots() {
         return Math.max(1, Math.min(6, sysConfigService.getInt("bid.hall.slots", SLOTS)));
@@ -105,8 +114,13 @@ public class BidHallService {
             if (idx >= 0 && idx + 1 < hit.length()) hit = hit.substring(idx + 1);
             return hit;
         }
-        // 直辖市/简称补齐“市”
-        if (!s.endsWith("市") && s.length() >= 2 && s.length() <= 4) {
+        // 直辖市/简称补齐“市”，排除以“区”“县”“旗”“镇”结尾的行政区划名（避免“海珠区”误转为“海珠区市”）
+        if (!s.endsWith("市")
+                && !s.endsWith("区")
+                && !s.endsWith("县")
+                && !s.endsWith("旗")
+                && !s.endsWith("镇")
+                && s.length() >= 2 && s.length() <= 4) {
             return s + "市";
         }
         return s;
@@ -171,38 +185,53 @@ public class BidHallService {
 
     /**
      * 平滑迁移：
-     * 1) 给历史没有填充城市的 hall_offer / hall_winner 补全所属城市；
-     * 2) 若当前周 hall_winner 尚未结算但 hall_offer 已有当前周出价（升级前的实时出价数据），
-     *    自动按城市 Top 3 固化到 hall_winner，确保首页「本周当选」无缝衔接。
+     * 1) 进程内仅执行一次：给历史没有填充城市的 hall_offer / hall_winner 补全所属城市；
+     * 2) 仅在首次进入新自然周时检查一次：若当前周 hall_winner 尚未结算但 hall_offer 已有当前周出价，
+     *    在按 weekKey 加锁的幂等保护下按城市 Top 3 固化到 hall_winner。
      */
     private void ensureCityAndCurrentWeekReady() {
-        List<HallOffer> unTaggedOffers = offerMapper.selectList(new QueryWrapper<HallOffer>()
-                .and(w -> w.isNull("city").or().eq("city", "").or().eq("city", DEFAULT_CITY)));
-        for (HallOffer o : unTaggedOffers) {
-            Merchant m = merchantMapper.selectById(o.getMerchantId());
-            String c = cityOf(m);
-            if (!c.equals(o.getCity())) {
-                o.setCity(c);
-                offerMapper.updateById(o);
-            }
-        }
-        List<HallWinner> unTaggedWinners = winnerMapper.selectList(new QueryWrapper<HallWinner>()
-                .and(w -> w.isNull("city").or().eq("city", "").or().eq("city", DEFAULT_CITY)));
-        for (HallWinner w : unTaggedWinners) {
-            Merchant m = merchantMapper.selectById(w.getMerchantId());
-            String c = cityOf(m);
-            if (!c.equals(w.getCity())) {
-                w.setCity(c);
-                winnerMapper.updateById(w);
+        if (!cityBackfilled) {
+            synchronized (this) {
+                if (!cityBackfilled) {
+                    List<HallOffer> unTaggedOffers = offerMapper.selectList(new QueryWrapper<HallOffer>()
+                            .and(w -> w.isNull("city").or().eq("city", "").or().eq("city", DEFAULT_CITY)));
+                    for (HallOffer o : unTaggedOffers) {
+                        Merchant m = merchantMapper.selectById(o.getMerchantId());
+                        String c = cityOf(m);
+                        if (!c.equals(o.getCity())) {
+                            o.setCity(c);
+                            offerMapper.updateById(o);
+                        }
+                    }
+                    List<HallWinner> unTaggedWinners = winnerMapper.selectList(new QueryWrapper<HallWinner>()
+                            .and(w -> w.isNull("city").or().eq("city", "").or().eq("city", DEFAULT_CITY)));
+                    for (HallWinner w : unTaggedWinners) {
+                        Merchant m = merchantMapper.selectById(w.getMerchantId());
+                        String c = cityOf(m);
+                        if (!c.equals(w.getCity())) {
+                            w.setCity(c);
+                            winnerMapper.updateById(w);
+                        }
+                    }
+                    cityBackfilled = true;
+                }
             }
         }
 
         String curWeek = currentWeekKey();
-        Long curWinnerCnt = winnerMapper.selectCount(new QueryWrapper<HallWinner>().eq("week_key", curWeek));
-        if (curWinnerCnt == null || curWinnerCnt == 0) {
-            Long curOfferCnt = offerMapper.selectCount(new QueryWrapper<HallOffer>().eq("week_key", curWeek));
-            if (curOfferCnt != null && curOfferCnt > 0) {
-                settleWeek(curWeek);
+        if (!curWeek.equals(checkedCurrentWeekKey)) {
+            Object lock = weekSettleLocks.computeIfAbsent(curWeek, k -> new Object());
+            synchronized (lock) {
+                if (!curWeek.equals(checkedCurrentWeekKey)) {
+                    Long curWinnerCnt = winnerMapper.selectCount(new QueryWrapper<HallWinner>().eq("week_key", curWeek));
+                    if (curWinnerCnt == null || curWinnerCnt == 0) {
+                        Long curOfferCnt = offerMapper.selectCount(new QueryWrapper<HallOffer>().eq("week_key", curWeek));
+                        if (curOfferCnt != null && curOfferCnt > 0) {
+                            settleWeek(curWeek);
+                        }
+                    }
+                    checkedCurrentWeekKey = curWeek;
+                }
             }
         }
     }
@@ -680,45 +709,53 @@ public class BidHallService {
         settleWeek(lastWeekKey());
     }
 
-    /** 按城市独立把指定周的 Top N 出价固化到 hall_winner（每城独立幂等） */
+    /** 按城市独立把指定周的 Top N 出价固化到 hall_winner（按 weekKey 互斥加锁 + 唯一键冲突幂等忽略） */
     @Transactional
     public void settleWeek(String week) {
-        List<HallOffer> offers = offerMapper.selectList(new QueryWrapper<HallOffer>()
-                .eq("week_key", week)
-                .orderByDesc("amount")
-                .orderByAsc("offer_time"));
-        if (offers.isEmpty()) return;
+        if (week == null || week.isBlank()) return;
+        Object lock = weekSettleLocks.computeIfAbsent(week, k -> new Object());
+        synchronized (lock) {
+            List<HallOffer> offers = offerMapper.selectList(new QueryWrapper<HallOffer>()
+                    .eq("week_key", week)
+                    .orderByDesc("amount")
+                    .orderByAsc("offer_time"));
+            if (offers.isEmpty()) return;
 
-        Map<String, List<HallOffer>> byCity = new LinkedHashMap<>();
-        for (HallOffer o : offers) {
-            Merchant m = merchantMapper.selectById(o.getMerchantId());
-            if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus())) continue;
-            String c = (o.getCity() != null && !o.getCity().isBlank() && !DEFAULT_CITY.equals(o.getCity()))
-                    ? o.getCity() : cityOf(m);
-            byCity.computeIfAbsent(c, k -> new ArrayList<>()).add(o);
-        }
+            Map<String, List<HallOffer>> byCity = new LinkedHashMap<>();
+            for (HallOffer o : offers) {
+                Merchant m = merchantMapper.selectById(o.getMerchantId());
+                if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus())) continue;
+                String c = (o.getCity() != null && !o.getCity().isBlank() && !DEFAULT_CITY.equals(o.getCity()))
+                        ? o.getCity() : cityOf(m);
+                byCity.computeIfAbsent(c, k -> new ArrayList<>()).add(o);
+            }
 
-        int slots = currentSlots();
-        LocalDateTime now = LocalDateTime.now();
-        for (Map.Entry<String, List<HallOffer>> entry : byCity.entrySet()) {
-            String city = entry.getKey();
-            Long exists = winnerMapper.selectCount(new QueryWrapper<HallWinner>()
-                    .eq("week_key", week).eq("city", city));
-            if (exists != null && exists > 0) continue;
+            int slots = currentSlots();
+            LocalDateTime now = LocalDateTime.now();
+            for (Map.Entry<String, List<HallOffer>> entry : byCity.entrySet()) {
+                String city = entry.getKey();
+                Long exists = winnerMapper.selectCount(new QueryWrapper<HallWinner>()
+                        .eq("week_key", week).eq("city", city));
+                if (exists != null && exists > 0) continue;
 
-            List<HallOffer> cityOffers = entry.getValue();
-            int limit = Math.min(slots, cityOffers.size());
-            for (int i = 0; i < limit; i++) {
-                HallOffer o = cityOffers.get(i);
-                HallWinner w = new HallWinner();
-                w.setWeekKey(week);
-                w.setCity(city);
-                w.setMerchantId(o.getMerchantId());
-                w.setAmount(o.getAmount());
-                w.setRankNo(i + 1);
-                w.setSettledAt(now);
-                w.setShowcaseDishIds(o.getShowcaseDishIds());
-                winnerMapper.insert(w);
+                List<HallOffer> cityOffers = entry.getValue();
+                int limit = Math.min(slots, cityOffers.size());
+                for (int i = 0; i < limit; i++) {
+                    HallOffer o = cityOffers.get(i);
+                    HallWinner w = new HallWinner();
+                    w.setWeekKey(week);
+                    w.setCity(city);
+                    w.setMerchantId(o.getMerchantId());
+                    w.setAmount(o.getAmount());
+                    w.setRankNo(i + 1);
+                    w.setSettledAt(now);
+                    w.setShowcaseDishIds(o.getShowcaseDishIds());
+                    try {
+                        winnerMapper.insert(w);
+                    } catch (DuplicateKeyException ignore) {
+                        // 并发结算撞 uk_week_city_rank / uk_week_merchant 时幂等忽略
+                    }
+                }
             }
         }
     }

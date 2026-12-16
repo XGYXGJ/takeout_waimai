@@ -22,8 +22,15 @@
             class="sn-shop-item"
             @click="goStarHall"
           >
-            <div class="sn-avatar" :style="avatarStyle(w.logo || w.cover)">
-              <span v-if="!w.logo && !w.cover" class="sn-letter">{{ (w.shopName || '店')[0] }}</span>
+            <div class="sn-avatar">
+              <img
+                v-if="w.logo || w.cover"
+                :src="resolveAssetUrl(w.logo || w.cover)"
+                :alt="w.shopName || '星选门店'"
+                class="sn-avatar-img"
+                loading="lazy"
+              />
+              <span v-else class="sn-letter">{{ (w.shopName || '店')[0] }}</span>
             </div>
             <div class="sn-shop-meta">
               <div class="sn-shop-name">{{ w.shopName }}</div>
@@ -54,7 +61,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { hasValidSession, getSavedLocation } from '@waimai/shared';
+import { hasValidSession, getSavedLocation, resolveAssetUrl } from '@waimai/shared';
 import { apiHallWinners } from '@/api';
 
 const route = useRoute();
@@ -85,13 +92,6 @@ function dismissKey() {
 
 function sessionShownKey() {
   return `waimai_star_notice_shown:${weekKey.value || 'cur'}:${city.value || 'default'}`;
-}
-
-function avatarStyle(url?: string) {
-  if (url) {
-    return { backgroundImage: `url(${url})`, backgroundSize: 'cover', backgroundPosition: 'center' };
-  }
-  return { background: 'linear-gradient(135deg, #fff1eb 0%, #ffd8c2 100%)' };
 }
 
 function dismiss(navigate: boolean) {
@@ -231,7 +231,15 @@ onMounted(() => {
   flex-shrink: 0;
   display: grid;
   place-items: center;
+  background: linear-gradient(135deg, #fff1eb 0%, #ffd8c2 100%);
   overflow: hidden;
+}
+
+.sn-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .sn-letter {

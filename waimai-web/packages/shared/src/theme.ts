@@ -181,14 +181,14 @@ function spawnWaterWaveOverlay(
   wave1.className = 'wm-theme-wave-ring';
   wave1.style.background = `radial-gradient(circle, transparent 54%, ${fill} 88%, ${rim} 100%)`;
   wave1.style.border = `2px solid ${rim}`;
-  wave1.style.boxShadow = `0 0 28px ${glow}55, inset 0 0 22px ${rim}`;
+  wave1.style.boxShadow = `0 0 28px color-mix(in srgb, ${glow} 33%, transparent), inset 0 0 22px ${rim}`;
 
   // 次级涟漪：延迟 75ms 的轻盈内圈水纹，增强液态波纹层次感
   const wave2 = document.createElement('div');
   wave2.className = 'wm-theme-wave-ring';
   wave2.style.background = 'transparent';
   wave2.style.border = `1.5px solid ${rim}`;
-  wave2.style.boxShadow = `0 0 18px ${glow}40`;
+  wave2.style.boxShadow = `0 0 18px color-mix(in srgb, ${glow} 25%, transparent)`;
 
   layer.appendChild(wave1);
   layer.appendChild(wave2);

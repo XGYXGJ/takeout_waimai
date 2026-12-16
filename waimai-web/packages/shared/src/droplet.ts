@@ -266,7 +266,7 @@ export function createLiquidDropletController(options: LiquidDropletOptions): Li
       axis === 'x' ? 'scale(0.92, 1.09)' : 'scale(1.06, 0.93)';
 
     // 主水滴：离位拉伸流淌 → 抵达轻压聚合 → 表面张力回弹定型
-    mainAnim = main.animate(
+    const curMain = main.animate(
       [
         {
           left: `${from.left}px`,
@@ -312,11 +312,14 @@ export function createLiquidDropletController(options: LiquidDropletOptions): Li
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }
     );
+    mainAnim = curMain;
 
-    mainAnim.finished
+    curMain.finished
       .catch(() => {})
       .finally(() => {
-        applyBox(main, next);
+        if (mainAnim === curMain) {
+          applyBox(main, next);
+        }
       });
 
     // 尾随小水珠：略微滞后从原位脱离，顺着轨迹加速追上并在落点与主水滴汇合消失
@@ -332,7 +335,7 @@ export function createLiquidDropletController(options: LiquidDropletOptions): Li
     const trailStretch =
       axis === 'x' ? 'scale(1.45, 0.72)' : 'scale(0.72, 1.45)';
 
-    trailAnim = trail.animate(
+    const curTrail = trail.animate(
       [
         {
           left: `${fromCx - pearlW / 2}px`,
@@ -366,11 +369,14 @@ export function createLiquidDropletController(options: LiquidDropletOptions): Li
         easing: 'cubic-bezier(0.25, 1, 0.5, 1)',
       }
     );
+    trailAnim = curTrail;
 
-    trailAnim.finished
+    curTrail.finished
       .catch(() => {})
       .finally(() => {
-        trail.style.opacity = '0';
+        if (trailAnim === curTrail) {
+          trail.style.opacity = '0';
+        }
       });
 
     prevBox = next;

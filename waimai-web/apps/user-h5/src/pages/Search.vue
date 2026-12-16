@@ -458,8 +458,8 @@ onMounted(async () => {
   gap: 6px;
   padding: 0 12px;
   border-radius: 999px;
-  background: var(--wm-bg-page);
-  border: 1px solid rgba(0, 0, 0, 0.05);
+  background: var(--wm-bg-fill);
+  border: 1px solid var(--wm-border);
 }
 
 .search-ico {
@@ -564,16 +564,16 @@ onMounted(async () => {
   padding: 7px 13px;
   border-radius: 999px;
   font-size: 13px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  background: #f7f8fa;
+  border: 1px solid var(--wm-border);
+  background: var(--wm-bg-fill);
   color: var(--wm-text-1);
   cursor: pointer;
 }
 
 .hot-chip--top {
-  background: #fff4ec;
-  border-color: rgba(255, 106, 0, 0.22);
-  color: #d94e00;
+  background: var(--wm-primary-50);
+  border-color: rgba(255, 59, 48, 0.25);
+  color: var(--wm-primary);
   font-weight: 600;
 }
 
@@ -605,8 +605,8 @@ onMounted(async () => {
 .sort-pill {
   padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  background: #fff;
+  border: 1px solid var(--wm-border);
+  background: var(--wm-bg-card);
   font-size: 12px;
   color: var(--wm-text-3);
   white-space: nowrap;
@@ -614,9 +614,9 @@ onMounted(async () => {
 }
 
 .sort-pill.active {
-  background: #fff3ea;
-  border-color: rgba(255, 106, 0, 0.35);
-  color: #ff5500;
+  background: var(--wm-primary-50);
+  border-color: rgba(255, 59, 48, 0.35);
+  color: var(--wm-primary);
   font-weight: 600;
 }
 
@@ -724,8 +724,8 @@ onMounted(async () => {
   margin-left: auto;
   padding: 1px 6px;
   border-radius: 5px;
-  background: #eff6ff;
-  color: #2563eb;
+  background: rgba(0, 122, 255, 0.14);
+  color: #3b82f6;
   font-size: 10px;
   font-weight: 600;
   flex-shrink: 0;
@@ -735,8 +735,8 @@ onMounted(async () => {
   margin-left: auto;
   padding: 1px 6px;
   border-radius: 5px;
-  background: #f3f4f6;
-  color: #6b7280;
+  background: var(--wm-bg-fill);
+  color: var(--wm-text-3);
   font-size: 10px;
   font-weight: 600;
   flex-shrink: 0;
@@ -800,15 +800,15 @@ onMounted(async () => {
 }
 
 .red-tag {
-  background: #fff2f0;
-  color: #e11d48;
-  border: 0.5px solid rgba(225, 29, 72, 0.25);
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+  border: 0.5px solid rgba(255, 59, 48, 0.28);
 }
 
 .coupon-tag {
-  background: #fff7ed;
-  color: #ea580c;
-  border: 0.5px solid rgba(234, 88, 12, 0.25);
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+  border: 0.5px solid rgba(255, 149, 0, 0.28);
 }
 
 /* 商家内菜品实拍横滑货架：命中菜品贴最左侧高亮展示 */
@@ -831,8 +831,8 @@ onMounted(async () => {
 }
 
 .mini-dish--matched {
-  background: #fff8f2;
-  box-shadow: inset 0 0 0 1px rgba(255, 106, 0, 0.28);
+  background: var(--wm-primary-50);
+  box-shadow: inset 0 0 0 1px rgba(255, 59, 48, 0.28);
 }
 
 .mini-thumb {

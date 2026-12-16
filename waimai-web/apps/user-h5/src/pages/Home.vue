@@ -1040,14 +1040,20 @@ onUnmounted(() => {
 }
 
 .cat-squircle--all {
-  background: #fff2f0;
+  background: var(--wm-primary-50);
   color: var(--wm-primary);
 }
-.cat-tone--0 { background: #fff4e8; color: #e86c00; }
-.cat-tone--1 { background: #eef6ff; color: #007aff; }
-.cat-tone--2 { background: #eefaf2; color: #248a3d; }
-.cat-tone--3 { background: #f5f0ff; color: #7c3aed; }
-.cat-tone--4 { background: #fff0f3; color: #e11d48; }
+.cat-tone--0 { background: rgba(255, 149, 0, 0.13); color: #e86c00; }
+.cat-tone--1 { background: rgba(0, 122, 255, 0.12); color: #007aff; }
+.cat-tone--2 { background: rgba(36, 180, 90, 0.12); color: #248a3d; }
+.cat-tone--3 { background: rgba(124, 58, 237, 0.12); color: #7c3aed; }
+.cat-tone--4 { background: rgba(225, 29, 72, 0.12); color: #e11d48; }
+
+:global(html[data-theme="dark"]) .cat-tone--0 { background: rgba(255, 159, 10, 0.22); color: #ffb340; }
+:global(html[data-theme="dark"]) .cat-tone--1 { background: rgba(10, 132, 255, 0.22); color: #5ac8fa; }
+:global(html[data-theme="dark"]) .cat-tone--2 { background: rgba(48, 209, 88, 0.22); color: #4ade80; }
+:global(html[data-theme="dark"]) .cat-tone--3 { background: rgba(168, 85, 247, 0.22); color: #c084fc; }
+:global(html[data-theme="dark"]) .cat-tone--4 { background: rgba(244, 63, 94, 0.22); color: #fb7185; }
 
 .cat-item.active .cat-squircle {
   background: var(--wm-primary);
@@ -1103,8 +1109,8 @@ onUnmounted(() => {
 }
 
 .brand-tile--promo {
-  background: linear-gradient(160deg, #ffe9e6 0%, #ffd5ce 100%);
-  border: 0.5px solid rgba(255, 59, 48, 0.18);
+  background: linear-gradient(160deg, var(--wm-primary-50) 0%, rgba(255, 59, 48, 0.18) 100%);
+  border: 0.5px solid rgba(255, 59, 48, 0.22);
 }
 
 .brand-tile-top {
@@ -1116,7 +1122,7 @@ onUnmounted(() => {
 .brand-tile-word {
   font-size: 15px;
   font-weight: 800;
-  color: #1c1c1e;
+  color: var(--wm-text-1);
   letter-spacing: -0.02em;
 }
 
@@ -1336,8 +1342,8 @@ onUnmounted(() => {
   width: 84px;
   border-radius: 12px;
   overflow: hidden;
-  border: 1.5px solid #ff3b30;
-  background: #fff;
+  border: 1.5px solid var(--wm-primary);
+  background: var(--wm-bg-card);
   display: flex;
   flex-direction: column;
   cursor: pointer;

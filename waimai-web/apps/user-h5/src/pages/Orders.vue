@@ -517,7 +517,9 @@ async function reorder(o: any) {
   position: sticky;
   top: 54px;
   z-index: 25;
-  background: #fff;
+  background: var(--wm-material-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border-bottom: 0.5px solid var(--wm-border);
 }
 
@@ -638,7 +640,7 @@ async function reorder(o: any) {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background-color: #f3f4f6;
+  background-color: var(--wm-bg-fill);
 }
 
 .thumb-letter {
@@ -706,8 +708,8 @@ async function reorder(o: any) {
   margin-top: 5px;
   padding: 2px 7px;
   border-radius: 6px;
-  background: #fff5f5;
-  color: #d93025;
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
   font-size: 11px;
   max-width: 100%;
   overflow: hidden;
@@ -778,11 +780,11 @@ async function reorder(o: any) {
 
 .act-pill--ghost {
   color: var(--wm-text-2);
-  border-color: #dcdfe6;
+  border-color: var(--wm-border);
 }
 
 .act-pill--reorder {
-  background: #fffaf5;
+  background: var(--wm-primary-50);
 }
 
 .load-failed {

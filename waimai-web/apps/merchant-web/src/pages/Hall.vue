@@ -21,8 +21,9 @@
           class="winner-tile"
           :class="{ 'winner-tile--self': w.isSelf }"
         >
-          <div class="winner-avatar" :style="dishThumbStyle(w.logo)">
-            <span v-if="!w.logo" class="winner-letter">{{ (w.shopName || '店')[0] }}</span>
+          <div class="winner-avatar">
+            <img v-if="w.logo" :src="resolveAssetUrl(w.logo)" :alt="w.shopName || '店铺'" class="thumb-cover-img" loading="lazy" />
+            <span v-else class="winner-letter">{{ (w.shopName || '店')[0] }}</span>
           </div>
           <div class="winner-meta">
             <div class="winner-name">
@@ -112,8 +113,9 @@
           :class="{ selected: isSelected(d.id), disabled: !isSelected(d.id) && selectedIds.length >= 3 }"
           @click="toggleDish(d.id)"
         >
-          <div class="dish-pick-thumb" :style="dishThumbStyle(d.image)">
-            <span v-if="!d.image" class="dish-pick-letter">{{ (d.name || '菜')[0] }}</span>
+          <div class="dish-pick-thumb">
+            <img v-if="d.image" :src="resolveAssetUrl(d.image)" :alt="d.name || '菜品'" class="thumb-cover-img" loading="lazy" />
+            <span v-else class="dish-pick-letter">{{ (d.name || '菜')[0] }}</span>
             <span v-if="isSelected(d.id)" class="dish-pick-order">{{ selectedIds.indexOf(d.id) + 1 }}</span>
           </div>
           <div class="dish-pick-meta">
@@ -214,6 +216,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { resolveAssetUrl } from '@waimai/shared';
 import { apiBidHall, apiBidHallOffer, apiBidHallShowcase, apiBidHallAnalytics } from '@/api';
 
 const city = ref('');
@@ -254,8 +257,10 @@ function rowClass({ row }: { row: any }) {
 }
 
 function dishThumbStyle(img?: string) {
-  if (img) {
-    return { backgroundImage: `url(${img})`, backgroundSize: 'cover', backgroundPosition: 'center' };
+  const url = resolveAssetUrl(img);
+  if (url) {
+    const safe = url.replace(/["\\]/g, '\\$&');
+    return { backgroundImage: `url("${safe}")`, backgroundSize: 'cover', backgroundPosition: 'center' };
   }
   return { background: 'var(--app-bg-subtle)' };
 }
@@ -446,6 +451,15 @@ onMounted(() => {
   display: grid;
   place-items: center;
   border: 1px solid var(--app-separator);
+  background: var(--app-bg-subtle);
+  overflow: hidden;
+}
+
+.thumb-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .winner-letter {
@@ -625,6 +639,7 @@ onMounted(() => {
   flex-shrink: 0;
   display: grid;
   place-items: center;
+  background: var(--app-bg-subtle);
   overflow: hidden;
 }
 
