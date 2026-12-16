@@ -890,9 +890,9 @@ onUnmounted(() => {
 .confirm-card {
   width: 100%;
   max-width: 310px;
-  padding: 10px 12px;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
+  padding: 12px 14px;
+  background: var(--wm-amber-bg);
+  border: 1px solid var(--wm-border);
   border-radius: var(--wm-radius-lg);
 }
 
@@ -901,8 +901,8 @@ onUnmounted(() => {
   align-items: center;
   gap: 5px;
   font-size: 13px;
-  font-weight: 600;
-  color: #c2410c;
+  font-weight: 700;
+  color: var(--wm-amber-text);
 }
 
 .confirm-text {
@@ -927,22 +927,39 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: var(--wm-space-2);
-  padding: 10px var(--wm-space-3);
-  padding-bottom: calc(10px + env(safe-area-inset-bottom));
-  background: var(--wm-material-bg);
-  backdrop-filter: var(--wm-material-blur);
-  -webkit-backdrop-filter: var(--wm-material-blur);
-  border-top: 0.5px solid var(--wm-border);
+  margin: 0 12px calc(12px + env(safe-area-inset-bottom));
+  padding: 8px 10px;
+  border-radius: 999px;
+  background: var(--wm-glass-bg-strong);
+  backdrop-filter: var(--wm-glass-blur);
+  -webkit-backdrop-filter: var(--wm-glass-blur);
+  border: var(--wm-glass-border);
+  box-shadow: var(--wm-glass-highlight), var(--wm-glass-shadow);
 }
 
 .chat-field {
   flex: 1;
   min-width: 0;
-  min-height: var(--wm-tap-min);
-  padding: var(--wm-space-1) var(--wm-space-3);
+  min-height: 38px;
+  padding: 4px 12px;
   border-radius: var(--wm-radius-full);
-  background: var(--wm-bg-page);
+  background: var(--wm-bg-fill) !important;
   font-size: var(--wm-font-md);
+}
+
+.chat-hero,
+.assistant-bubble {
+  border-radius: var(--wm-radius-lg) !important;
+  border: 1px solid var(--wm-border);
+}
+
+@media (min-width: 768px) {
+  .chat-body,
+  .chat-input {
+    width: min(860px, calc(100% - 32px));
+    margin-left: auto;
+    margin-right: auto;
+  }
 }
 
 .send-text {

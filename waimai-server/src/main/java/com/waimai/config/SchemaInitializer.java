@@ -60,6 +60,9 @@ public class SchemaInitializer implements CommandLineRunner {
                   UNIQUE KEY uk_week_merchant (week_key, merchant_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='竞价大厅-每周中标存档（每周一凌晨结算上一周）'
                 """);
+
+        ensureColumn("hall_offer", "showcase_dish_ids", "VARCHAR(255) DEFAULT NULL COMMENT '商户自选展示招牌菜ID列表(最多3道,逗号分隔)'");
+        ensureColumn("hall_winner", "showcase_dish_ids", "VARCHAR(255) DEFAULT NULL COMMENT '商户自选展示招牌菜ID列表(最多3道,逗号分隔)'");
     }
 
     private void ensureShopTrafficTable() {

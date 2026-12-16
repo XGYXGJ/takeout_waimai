@@ -1,6 +1,6 @@
 <template>
   <el-container v-if="showShell" class="apple-shell">
-    <el-aside width="232px" class="apple-aside">
+    <el-aside width="232px" class="apple-aside liquid-glass-strong">
       <div class="brand">
         <div class="brand-badge brand-badge--svg" v-html="brandLogoSvg" aria-hidden="true"></div>
         <div class="brand-text">
@@ -9,7 +9,7 @@
         </div>
       </div>
 
-      <div class="nav-scroll">
+      <div ref="navScrollRef" class="nav-scroll">
         <div class="nav-group-label">日常经营</div>
         <el-menu :default-active="route.path" class="apple-menu" router>
           <el-menu-item index="/"><el-icon><HomeFilled /></el-icon><span>工作台</span></el-menu-item>
@@ -42,10 +42,23 @@
           </el-menu-item>
         </el-menu>
       </div>
+
+      <!-- 侧栏底部 ☀️/🌙 主题切换 -->
+      <div class="aside-footer">
+        <button
+          type="button"
+          class="theme-toggle-pill"
+          :title="resolvedTheme === 'dark' ? '切换浅色模式' : '切换暗色模式'"
+          @click="handleToggleTheme"
+        >
+          <span class="theme-toggle-ico">{{ resolvedTheme === 'dark' ? '☀️' : '🌙' }}</span>
+          <span class="theme-toggle-label">{{ resolvedTheme === 'dark' ? '浅色模式' : '暗色模式' }}</span>
+        </button>
+      </div>
     </el-aside>
 
     <el-container class="apple-content-wrap">
-      <el-header class="apple-header">
+      <el-header class="apple-header liquid-glass">
         <div class="header-left">
           <h1 class="page-heading">{{ currentTitle }}</h1>
         </div>
@@ -103,10 +116,24 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ElNotification, ElMessage, ElMessageBox } from 'element-plus';
-import { hasRoleSession, logoutServer, apiChangePassword, clearAuth, get, WsClient, buildBrandLogoSvg } from '@waimai/shared';
+import {
+  hasRoleSession,
+  logoutServer,
+  apiChangePassword,
+  clearAuth,
+  get,
+  WsClient,
+  buildBrandLogoSvg,
+  resolveTheme,
+  toggleTheme,
+  subscribeTheme,
+  createLiquidDropletController,
+  type LiquidDropletController,
+  type ResolvedTheme,
+} from '@waimai/shared';
 import { apiImSessions, apiImTickets, apiMerchantOrders } from '@/api';
 import AnnouncementCenter from '@/components/AnnouncementCenter.vue';
 
@@ -114,6 +141,33 @@ const brandLogoSvg = buildBrandLogoSvg('merchant', 38);
 
 const router = useRouter();
 const route = useRoute();
+
+const resolvedTheme = ref<ResolvedTheme>(resolveTheme());
+function handleToggleTheme(e?: MouseEvent) {
+  resolvedTheme.value = toggleTheme(e);
+}
+let unsubTheme: (() => void) | null = null;
+const navScrollRef = ref<HTMLElement | null>(null);
+let navDroplet: LiquidDropletController | null = null;
+
+function syncNavDroplet(animate = false) {
+  if (!navScrollRef.value) return;
+  if (!navDroplet) {
+    navDroplet = createLiquidDropletController({
+      container: navScrollRef.value,
+      activeSelector: '.el-menu-item.is-active',
+      axis: 'y',
+      accent: 'var(--app-accent)',
+      radius: '12px',
+    });
+  }
+  navDroplet.sync(animate);
+}
+
+function destroyNavDroplet() {
+  navDroplet?.destroy();
+  navDroplet = null;
+}
 
 const TITLE_MAP: Record<string, string> = {
   '/': '经营工作台',
@@ -282,23 +336,30 @@ async function loadShopInfo() {
 
 watch(
   showShell,
-  (visible) => {
+  async (visible) => {
     if (visible) {
       loadShopInfo();
       refreshBadges();
       connectWs();
+      await nextTick();
+      requestAnimationFrame(() => syncNavDroplet(false));
     } else {
       shopName.value = '';
       pendingOrders.value = 0;
       imUnread.value = 0;
       disconnectWs();
+      destroyNavDroplet();
     }
   },
   { immediate: true }
 );
 
-watch(() => route.path, () => {
-  if (showShell.value) refreshBadges();
+watch(() => route.path, async () => {
+  if (showShell.value) {
+    refreshBadges();
+    await nextTick();
+    requestAnimationFrame(() => syncNavDroplet(true));
+  }
 });
 
 const pwdDialogVisible = ref(false);
@@ -360,6 +421,9 @@ function onShopUpdatedEvent() {
 }
 
 onMounted(() => {
+  unsubTheme = subscribeTheme(({ resolved }) => {
+    resolvedTheme.value = resolved;
+  });
   window.addEventListener('storage', syncAuth);
   window.addEventListener('waimai:merchant-badges', onRefreshBadgesEvent);
   window.addEventListener('waimai:merchant-shop-updated', onShopUpdatedEvent);
@@ -369,6 +433,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  unsubTheme?.();
+  destroyNavDroplet();
   window.removeEventListener('storage', syncAuth);
   window.removeEventListener('waimai:merchant-badges', onRefreshBadgesEvent);
   window.removeEventListener('waimai:merchant-shop-updated', onShopUpdatedEvent);
@@ -380,18 +446,51 @@ onUnmounted(() => {
 <style scoped>
 .apple-shell {
   height: 100vh;
+  padding: 12px;
+  gap: 14px;
   background: var(--app-bg-page);
   overflow: hidden;
 }
 
 .apple-aside {
-  background: var(--app-material-bg);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
-  border-right: 1px solid var(--app-separator);
+  border-radius: 26px;
   display: flex;
   flex-direction: column;
   user-select: none;
+  overflow: hidden;
+}
+
+.aside-footer {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--app-separator);
+}
+
+.theme-toggle-pill {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid var(--app-separator);
+  background: var(--app-bg-subtle);
+  color: var(--app-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.14s ease;
+}
+
+.theme-toggle-pill:hover {
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+}
+
+.theme-toggle-ico {
+  font-size: 15px;
+  line-height: 1;
 }
 
 .brand {
@@ -449,12 +548,15 @@ onUnmounted(() => {
 }
 
 .nav-scroll {
+  position: relative;
   flex: 1;
   overflow-y: auto;
   padding: 4px 10px 18px;
 }
 
 .nav-group-label {
+  position: relative;
+  z-index: 1;
   font-size: 11px;
   font-weight: 600;
   color: var(--app-text-tertiary);
@@ -463,6 +565,8 @@ onUnmounted(() => {
 }
 
 .apple-menu {
+  position: relative;
+  z-index: 1;
   border-right: none !important;
   background: transparent !important;
 }
@@ -486,8 +590,8 @@ onUnmounted(() => {
   transition: color 0.16s ease;
 }
 
-.apple-menu :deep(.el-menu-item:hover) {
-  background: rgba(60, 60, 67, 0.055) !important;
+.apple-menu :deep(.el-menu-item:hover:not(.is-active)) {
+  background: var(--app-bg-subtle) !important;
   color: var(--app-text-primary);
 }
 
@@ -496,7 +600,7 @@ onUnmounted(() => {
 }
 
 .apple-menu :deep(.el-menu-item.is-active) {
-  background: var(--app-accent-soft) !important;
+  background: transparent !important;
   color: var(--app-accent) !important;
   font-weight: 600;
 }
@@ -509,18 +613,16 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 12px;
 }
 
 .apple-header {
   height: 58px !important;
-  background: var(--app-material-bg);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 1px solid var(--app-separator);
+  border-radius: 20px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 24px !important;
+  padding: 0 22px !important;
   z-index: 10;
 }
 
@@ -547,8 +649,8 @@ onUnmounted(() => {
   padding: 0 13px;
   border-radius: 999px;
   border: 1px solid var(--app-separator);
-  background: rgba(255, 106, 0, 0.06);
-  color: #c2410c;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -556,8 +658,7 @@ onUnmounted(() => {
 }
 
 .ann-header-btn:hover {
-  background: rgba(255, 106, 0, 0.12);
-  border-color: rgba(255, 106, 0, 0.32);
+  background: var(--app-accent-soft-hover);
 }
 
 .ann-header-badge {
@@ -579,14 +680,14 @@ onUnmounted(() => {
   gap: 8px;
   padding: 4px 12px 4px 5px;
   border-radius: 999px;
-  background: rgba(60, 60, 67, 0.05);
+  background: var(--app-bg-subtle);
   border: 1px solid var(--app-separator);
   cursor: pointer;
   transition: background-color 0.16s ease;
 }
 
 .account-pill:hover {
-  background: rgba(60, 60, 67, 0.09);
+  background: var(--app-accent-soft);
 }
 
 .account-avatar {
@@ -616,8 +717,8 @@ onUnmounted(() => {
 .apple-main {
   flex: 1;
   overflow-y: auto;
-  padding: 22px 24px 32px !important;
-  background: var(--app-bg-page);
+  padding: 4px 2px 24px !important;
+  background: transparent;
 }
 
 .main-inner {

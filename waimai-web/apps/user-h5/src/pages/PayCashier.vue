@@ -248,15 +248,15 @@ onUnmounted(clearTimers);
   margin-top: var(--wm-space-3);
   font-size: 16px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--wm-text-1);
 }
 
 .extra-hint {
   margin-top: 6px;
   padding: 6px 12px;
-  border-radius: 8px;
-  background: #fff7ed;
-  color: #c2410c;
+  border-radius: 10px;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
   font-size: 12px;
   line-height: 1.5;
   text-align: center;

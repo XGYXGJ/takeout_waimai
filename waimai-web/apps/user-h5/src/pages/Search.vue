@@ -84,8 +84,8 @@
           </div>
         </div>
 
-        <!-- 骨架屏 -->
-        <div v-if="searching" class="skeleton-wrap">
+        <!-- 骨架屏（仅首次无结果时显示，切排序保持列表挂载不闪烁） -->
+        <div v-if="searching && !merchants.length" class="skeleton-wrap">
           <div class="panel" v-for="n in 3" :key="n">
             <van-skeleton title avatar :row="3" />
           </div>
@@ -93,7 +93,7 @@
 
         <template v-else>
           <!-- 商家卡片列表 -->
-          <section v-if="merchants.length" class="section-block">
+          <section v-if="merchants.length" class="section-block" :class="{ 'is-updating': searching }">
             <div class="section-head">
               <span class="section-title">
                 <van-icon name="shop-o" size="15" class="sec-ico" />
@@ -365,9 +365,12 @@ function openDish(m: any, dishId: number, idx: number) {
   });
 }
 
+let searchSeq = 0;
+
 async function search() {
   const k = keyword.value.trim();
   if (!k) return;
+  const seq = ++searchSeq;
   searched.value = true;
   searchedKeyword.value = k;
   searching.value = true;
@@ -378,6 +381,7 @@ async function search() {
   const loc = getSavedLocation();
   try {
     const m: any = await apiMerchantList({ keyword: k, sortType: sortType.value, lng: loc?.lng, lat: loc?.lat });
+    if (seq !== searchSeq) return;
     merchants.value = m?.records || [];
     trackImpressions(
       merchants.value.map((x: any) => ({
@@ -386,9 +390,9 @@ async function search() {
       }))
     );
   } catch {
-    merchants.value = [];
+    if (seq === searchSeq) merchants.value = [];
   } finally {
-    searching.value = false;
+    if (seq === searchSeq) searching.value = false;
   }
 }
 
@@ -417,10 +421,18 @@ onMounted(async () => {
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: saturate(180%) blur(18px);
-  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  background: var(--wm-material-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border-bottom: 0.5px solid var(--wm-border);
+}
+
+.section-block {
+  transition: opacity 0.2s ease;
+}
+
+.section-block.is-updating {
+  opacity: 0.62;
 }
 
 .back-btn {

@@ -20,6 +20,37 @@
       </span>
     </section>
 
+    <!-- 外观主题切换（浅色 / 暗色 / 跟随系统） -->
+    <section class="card theme-card">
+      <div class="theme-card-head">
+        <div>
+          <div class="theme-card-title">外观模式</div>
+          <div class="theme-card-sub">Apple Liquid Glass · 晴空晶透双模</div>
+        </div>
+        <span class="theme-current-emoji">{{ resolvedTheme === 'dark' ? '🌙' : '☀️' }}</span>
+      </div>
+      <div class="theme-seg">
+        <button
+          type="button"
+          class="theme-seg-btn pressable"
+          :class="{ active: themePref === 'light' }"
+          @click="(e) => chooseTheme('light', e)"
+        >☀️ 浅色</button>
+        <button
+          type="button"
+          class="theme-seg-btn pressable"
+          :class="{ active: themePref === 'dark' }"
+          @click="(e) => chooseTheme('dark', e)"
+        >🌙 暗色</button>
+        <button
+          type="button"
+          class="theme-seg-btn pressable"
+          :class="{ active: themePref === 'system' }"
+          @click="(e) => chooseTheme('system', e)"
+        >跟随系统</button>
+      </div>
+    </section>
+
     <!-- 常用功能 -->
     <van-cell-group inset class="card menu-card">
       <van-cell title="领券大厅" icon="coupon-o" is-link to="/coupon-hall" />
@@ -165,16 +196,34 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
-import { clearAuth, logoutServer, apiChangePassword } from '@waimai/shared';
+import {
+  clearAuth,
+  logoutServer,
+  apiChangePassword,
+  getThemePreference,
+  resolveTheme,
+  setThemePreference,
+  subscribeTheme,
+  type ThemePreference,
+  type ResolvedTheme,
+} from '@waimai/shared';
 import { useUserStore } from '@/stores/user';
 import { apiFavorites, apiUpdateProfile, apiUpload } from '@/api';
 
 const router = useRouter();
 const userStore = useUserStore();
 const user = ref<any>(null);
+
+const themePref = ref<ThemePreference>(getThemePreference());
+const resolvedTheme = ref<ResolvedTheme>(resolveTheme());
+let unsubTheme: (() => void) | null = null;
+function chooseTheme(pref: ThemePreference, e?: MouseEvent) {
+  themePref.value = pref;
+  resolvedTheme.value = setThemePreference(pref, e);
+}
 
 const showFav = ref(false);
 const favTab = ref('shop');
@@ -328,9 +377,17 @@ async function loadFav() {
 }
 
 onMounted(async () => {
+  unsubTheme = subscribeTheme(({ pref, resolved }) => {
+    themePref.value = pref;
+    resolvedTheme.value = resolved;
+  });
   await userStore.fetch();
   user.value = userStore.info;
   loadFav();
+});
+
+onUnmounted(() => {
+  unsubTheme?.();
 });
 </script>
 
@@ -338,15 +395,72 @@ onMounted(async () => {
 .profile-page {
   min-height: 100vh;
   background: var(--wm-bg-page);
-  padding-bottom: calc(50px + env(safe-area-inset-bottom));
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .profile-page {
+    max-width: 820px;
+    margin: 0 auto;
+    padding-bottom: 48px;
+  }
 }
 
 .card {
   margin: 12px;
   padding: 14px 16px;
   background: var(--wm-bg-card);
-  border-radius: 18px;
-  border: 0.5px solid var(--wm-hairline);
+  border-radius: var(--wm-radius-lg);
+  border: 1px solid var(--wm-border);
+  box-shadow: var(--wm-shadow-1);
+}
+
+.theme-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.theme-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--wm-text-1);
+}
+
+.theme-card-sub {
+  font-size: 12px;
+  color: var(--wm-text-3);
+  margin-top: 2px;
+}
+
+.theme-current-emoji {
+  font-size: 20px;
+}
+
+.theme-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--wm-bg-fill);
+}
+
+.theme-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--wm-text-2);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.theme-seg-btn.active {
+  background: var(--wm-bg-card);
+  color: var(--wm-primary);
   box-shadow: var(--wm-shadow-1);
 }
 

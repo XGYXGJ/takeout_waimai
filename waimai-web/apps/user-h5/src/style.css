@@ -1,45 +1,48 @@
 /**
- * 用户端全局设计系统（Apple SwiftUI / HIG + dickwu/apple-design-skill 规范）
- *
- * 核心原则：
- * 1. Clarity（清晰层级）：SF Pro / PingFang SC 动态字阶、强对比主标题 + 克制次级元数据、价格等宽数字
- * 2. Deference（内容优先）：#F2F2F7 系统分组底色托起纯白 18px 连续圆角卡片、0.5px 细发丝分隔线
- * 3. Depth（通透纵深）：半透明高斯模糊材质（Material）、轻柔环境阴影、SwiftUI 阻尼按压反馈
- * 4. Touch（触控友好）：所有核心交互目标 >= 44px，桌面端自动居中适配多列卡片栅格
+ * 用户端全局设计系统 · Apple Liquid Glass（iOS 26 / macOS Tahoe · 方案 A 晴空晶透）
+ * 支持浅色（Light）与暗色（Dark）双模体系，仅作用于视觉与响应式壳子，不涉及任何业务逻辑。
  */
 :root {
-  /* ---------- Apple 语义品牌色（融合外卖暖红/暖橙活力）---------- */
+  /* ---------- 品牌与语义色（Light Mode）---------- */
   --wm-primary: #ff3b30;
   --wm-primary-dark: #d92d20;
   --wm-primary-light: #ff6961;
-  --wm-primary-50: #fff2f0;
-  --wm-primary-100: #ffe1dc;
-  --wm-primary-200: #ffc6bc;
+  --wm-primary-50: rgba(255, 59, 48, 0.11);
+  --wm-primary-100: rgba(255, 59, 48, 0.18);
+  --wm-primary-200: rgba(255, 59, 48, 0.28);
 
-  /* 辅助暖琥珀（评分、口碑胶囊、吃货券） */
   --wm-amber: #ff8a00;
-  --wm-amber-bg: #fff5e6;
+  --wm-amber-bg: rgba(255, 149, 0, 0.12);
   --wm-amber-text: #b85d00;
-  --wm-mint-bg: #eef9f2;
+  --wm-mint-bg: rgba(52, 199, 89, 0.12);
   --wm-mint-text: #1b7f4c;
 
-  /* ---------- Apple iOS 系统色阶（Light Mode）---------- */
-  --wm-text-1: #1c1c1e;                  /* label */
-  --wm-text-2: #3c3c43;                  /* secondaryLabel 强化 */
-  --wm-text-3: rgba(60, 60, 67, 0.68);   /* secondaryLabel */
-  --wm-text-4: rgba(60, 60, 67, 0.42);   /* tertiaryLabel */
+  /* ---------- 画布、实底内容卡与文字层级（Light）---------- */
+  --wm-text-1: #1c1c1e;
+  --wm-text-2: #3c3c43;
+  --wm-text-3: rgba(60, 60, 67, 0.68);
+  --wm-text-4: rgba(60, 60, 67, 0.44);
 
-  --wm-bg-page: #f2f2f7;                 /* systemGroupedBackground */
-  --wm-bg-card: #ffffff;                 /* secondarySystemGroupedBackground */
-  --wm-bg-fill: rgba(118, 118, 128, 0.10); /* systemFill */
-  --wm-border: rgba(60, 60, 67, 0.10);   /* separator */
-  --wm-hairline: rgba(60, 60, 67, 0.08);
+  --wm-bg-page: #f2f2f7;
+  --wm-bg-card: #ffffff;
+  --wm-bg-card-elevated: #ffffff;
+  --wm-bg-fill: rgba(118, 118, 128, 0.10);
+  --wm-border: rgba(60, 60, 67, 0.07);
+  --wm-hairline: rgba(60, 60, 67, 0.07);
 
-  /* ---------- Apple 半透明毛玻璃材质（Material）---------- */
-  --wm-material-bg: rgba(255, 255, 255, 0.84);
-  --wm-material-blur: saturate(180%) blur(20px);
+  /* ---------- 液态玻璃材质 Token（Light · 晴空晶透）---------- */
+  --wm-glass-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.80), rgba(255, 255, 255, 0.50));
+  --wm-glass-bg-strong: linear-gradient(140deg, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.62));
+  --wm-glass-blur: blur(28px) saturate(200%);
+  --wm-glass-border: 1px solid rgba(255, 255, 255, 0.88);
+  --wm-glass-highlight: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.05);
+  --wm-glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
 
-  /* ---------- 语义色（Apple System Colors）---------- */
+  /* 兼容旧材质变量 */
+  --wm-material-bg: rgba(255, 255, 255, 0.78);
+  --wm-material-blur: blur(28px) saturate(200%);
+
+  /* ---------- 语义色 ---------- */
   --wm-success: #34c759;
   --wm-warning: #ff9500;
   --wm-danger: #ff3b30;
@@ -53,21 +56,21 @@
   --wm-space-6: 24px;
   --wm-space-8: 32px;
 
-  /* ---------- Apple 连续圆角体系 ---------- */
-  --wm-radius-xs: 6px;
-  --wm-radius-sm: 8px;
-  --wm-radius-md: 12px;
-  --wm-radius-lg: 16px;
-  --wm-radius-xl: 20px;
+  /* ---------- Apple Liquid Glass 大圆角体系 ---------- */
+  --wm-radius-xs: 8px;
+  --wm-radius-sm: 10px;
+  --wm-radius-md: 14px;
+  --wm-radius-lg: 22px;
+  --wm-radius-xl: 26px;
   --wm-radius-full: 999px;
 
-  /* ---------- 克制环境阴影 ---------- */
-  --wm-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.04);
-  --wm-shadow-2: 0 4px 16px rgba(0, 0, 0, 0.07);
-  --wm-shadow-3: 0 10px 28px rgba(0, 0, 0, 0.11);
-  --wm-shadow-primary: 0 6px 18px rgba(255, 59, 48, 0.26);
+  /* ---------- 环境阴影 ---------- */
+  --wm-shadow-1: 0 1px 2px rgba(15, 23, 42, 0.03), 0 6px 18px rgba(15, 23, 42, 0.04);
+  --wm-shadow-2: 0 8px 24px rgba(15, 23, 42, 0.07);
+  --wm-shadow-3: 0 14px 36px rgba(15, 23, 42, 0.12);
+  --wm-shadow-primary: 0 6px 20px rgba(255, 59, 48, 0.28);
 
-  /* ---------- SF / PingFang 字体层级 ---------- */
+  /* ---------- 字体与动效 ---------- */
   --wm-font-xs: 11px;
   --wm-font-sm: 12px;
   --wm-font-md: 14px;
@@ -76,12 +79,13 @@
   --wm-font-2xl: 22px;
   --wm-leading-tight: 1.25;
   --wm-leading-normal: 1.48;
-
-  /* ---------- SwiftUI 弹簧缓动与触控热区 ---------- */
   --wm-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --wm-tap-min: 44px;
 
-  /* ---------- Vant 4 深度映射到 Apple HIG 变量 ---------- */
+  /* ---------- 桌面宽屏左侧栏宽度 ---------- */
+  --wm-side-width: 176px;
+
+  /* ---------- Vant 4 映射到双模变量 ---------- */
   --van-primary-color: var(--wm-primary);
   --van-success-color: var(--wm-success);
   --van-danger-color: var(--wm-danger);
@@ -96,20 +100,86 @@
   --van-radius-lg: var(--wm-radius-lg);
   --van-cell-font-size: var(--wm-font-md);
   --van-cell-vertical-padding: 13px;
-  --van-nav-bar-background: var(--wm-material-bg);
+  --van-cell-background: var(--wm-bg-card);
+  --van-cell-text-color: var(--wm-text-1);
+  --van-cell-value-color: var(--wm-text-3);
+  --van-cell-active-color: var(--wm-bg-fill);
+  --van-cell-border-color: var(--wm-hairline);
+  --van-nav-bar-background: transparent;
   --van-nav-bar-title-font-size: 16px;
   --van-nav-bar-title-text-color: var(--wm-text-1);
   --van-nav-bar-icon-color: var(--wm-text-1);
-  --van-tabbar-background: var(--wm-material-bg);
+  --van-tabbar-background: transparent;
   --van-tabbar-item-active-color: var(--wm-primary);
-  --van-tabbar-item-text-color: rgba(60, 60, 67, 0.6);
+  --van-tabbar-item-text-color: var(--wm-text-3);
   --van-tabbar-item-font-size: 11px;
+  --van-popup-background: var(--wm-bg-card);
+  --van-dialog-background: var(--wm-bg-card);
+  --van-field-input-text-color: var(--wm-text-1);
+  --van-field-label-color: var(--wm-text-2);
+  --van-field-placeholder-text-color: var(--wm-text-4);
   --van-empty-description-color: var(--wm-text-4);
   --van-button-round-radius: 999px;
 
-  /* 兼容早期变量名 */
   --waimai-primary: var(--wm-primary);
   --waimai-bg: var(--wm-bg-page);
+}
+
+/* ---------- 暗色模式（html[data-theme="dark"]）---------- */
+html[data-theme="dark"] {
+  --wm-primary: #ff453a;
+  --wm-primary-dark: #ff6961;
+  --wm-primary-light: #ff6961;
+  --wm-primary-50: rgba(255, 69, 58, 0.20);
+  --wm-primary-100: rgba(255, 69, 58, 0.28);
+  --wm-primary-200: rgba(255, 69, 58, 0.40);
+
+  --wm-amber: #ff9f0a;
+  --wm-amber-bg: rgba(255, 159, 10, 0.20);
+  --wm-amber-text: #ffd080;
+  --wm-mint-bg: rgba(48, 209, 88, 0.20);
+  --wm-mint-text: #6ee7a0;
+
+  --wm-text-1: #f5f5f7;
+  --wm-text-2: #d4d4d8;
+  --wm-text-3: #a1a1aa;
+  --wm-text-4: rgba(161, 161, 170, 0.64);
+
+  --wm-bg-page: #0b0c10;
+  --wm-bg-card: #1c1c1e;
+  --wm-bg-card-elevated: #242428;
+  --wm-bg-fill: rgba(255, 255, 255, 0.08);
+  --wm-border: rgba(255, 255, 255, 0.09);
+  --wm-hairline: rgba(255, 255, 255, 0.09);
+
+  --wm-glass-bg: linear-gradient(140deg, rgba(46, 48, 56, 0.74), rgba(24, 25, 30, 0.54));
+  --wm-glass-bg-strong: linear-gradient(140deg, rgba(52, 54, 64, 0.84), rgba(28, 29, 36, 0.68));
+  --wm-glass-blur: blur(28px) saturate(200%);
+  --wm-glass-border: 1px solid rgba(255, 255, 255, 0.22);
+  --wm-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+  --wm-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.46), 0 2px 10px rgba(0, 0, 0, 0.30);
+
+  --wm-material-bg: rgba(28, 28, 34, 0.78);
+  --wm-shadow-1: 0 2px 10px rgba(0, 0, 0, 0.32);
+  --wm-shadow-2: 0 10px 28px rgba(0, 0, 0, 0.42);
+  --wm-shadow-3: 0 18px 42px rgba(0, 0, 0, 0.56);
+  --wm-shadow-primary: 0 6px 22px rgba(255, 69, 58, 0.36);
+
+  --van-background: #0b0c10;
+  --van-background-2: #1c1c1e;
+  --van-background-3: #242428;
+  --van-cell-background: #1c1c1e;
+  --van-cell-group-background: #1c1c1e;
+  --van-button-default-background: #242428;
+  --van-button-default-border-color: rgba(255, 255, 255, 0.14);
+  --van-button-default-color: #f5f5f7;
+  --van-tabs-nav-background: transparent;
+  --van-tab-text-color: #a1a1aa;
+  --van-tab-active-text-color: #f5f5f7;
+  --van-search-content-background: rgba(255, 255, 255, 0.08);
+  --van-stepper-background: rgba(255, 255, 255, 0.1);
+  --van-stepper-input-text-color: #f5f5f7;
+  --van-stepper-button-icon-color: #f5f5f7;
 }
 
 * {
@@ -127,81 +197,120 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-/* Apple 毛玻璃顶部导航栏全局增强 */
+/* ---------- 通用液态玻璃材质类 ---------- */
+.liquid-glass {
+  background: var(--wm-glass-bg);
+  backdrop-filter: var(--wm-glass-blur);
+  -webkit-backdrop-filter: var(--wm-glass-blur);
+  border: var(--wm-glass-border);
+  box-shadow: var(--wm-glass-highlight), var(--wm-glass-shadow);
+}
+
+.liquid-glass-strong {
+  background: var(--wm-glass-bg-strong);
+  backdrop-filter: var(--wm-glass-blur);
+  -webkit-backdrop-filter: var(--wm-glass-blur);
+  border: var(--wm-glass-border);
+  box-shadow: var(--wm-glass-highlight), var(--wm-glass-shadow);
+}
+
+.liquid-card {
+  background: var(--wm-bg-card);
+  border-radius: var(--wm-radius-lg);
+  border: 1px solid var(--wm-border);
+  box-shadow: var(--wm-shadow-1);
+}
+
+/* Apple 液态玻璃顶部导航栏全局增强 */
 .van-nav-bar {
-  backdrop-filter: var(--wm-material-blur);
-  -webkit-backdrop-filter: var(--wm-material-blur);
+  background: var(--wm-glass-bg) !important;
+  backdrop-filter: var(--wm-glass-blur);
+  -webkit-backdrop-filter: var(--wm-glass-blur);
+  border-bottom: 1px solid var(--wm-hairline);
 }
 
 .van-nav-bar::after {
-  border-bottom-color: var(--wm-hairline) !important;
+  display: none !important;
 }
 
 .van-nav-bar__title {
-  font-weight: 600 !important;
+  font-weight: 700 !important;
   letter-spacing: -0.015em;
+  color: var(--wm-text-1) !important;
 }
 
-/* Apple 分组列表 Inset Grouped 增强 */
+/* Apple 分组列表 Inset Grouped 增强（22px 大圆角实底卡） */
 .van-cell-group--inset {
   border-radius: var(--wm-radius-lg) !important;
   box-shadow: var(--wm-shadow-1);
-  border: 0.5px solid var(--wm-hairline);
+  border: 1px solid var(--wm-border);
   overflow: hidden;
+  background: var(--wm-bg-card) !important;
 }
 
-/* Apple 毛玻璃底部导航栏 */
-.van-tabbar {
-  backdrop-filter: var(--wm-material-blur);
-  -webkit-backdrop-filter: var(--wm-material-blur);
-  border-top: 0.5px solid var(--wm-border);
+/* 暗色模式下硬编码浅色背景的通用保底适配 */
+html[data-theme="dark"] .van-popup,
+html[data-theme="dark"] .van-action-sheet {
+  background: var(--wm-bg-card) !important;
+  color: var(--wm-text-1) !important;
 }
 
-.van-tabbar::after {
-  display: none;
+html[data-theme="dark"] .van-action-sheet__header,
+html[data-theme="dark"] .van-action-sheet__item,
+html[data-theme="dark"] .van-action-sheet__cancel {
+  background: var(--wm-bg-card) !important;
+  color: var(--wm-text-1) !important;
 }
 
-/* 通用页面底边距（避开 Tabbar 与安全区） */
-.page {
-  min-height: 100vh;
-  padding-bottom: calc(64px + env(safe-area-inset-bottom));
+html[data-theme="dark"] .van-action-sheet__gap {
+  background: var(--wm-bg-page) !important;
 }
 
-:focus-visible {
-  outline: 2px solid var(--wm-primary);
-  outline-offset: 2px;
+html[data-theme="dark"] .van-card,
+html[data-theme="dark"] .van-submit-bar {
+  background: var(--wm-bg-card) !important;
+  color: var(--wm-text-1) !important;
 }
 
-/* SwiftUI 触感按压通用类 */
-.pressable {
-  transition: transform 0.18s var(--wm-spring), box-shadow 0.2s ease, opacity 0.15s ease;
-}
-.pressable:active {
-  transform: scale(0.975);
-}
-
-.primary-text {
-  color: var(--wm-primary);
+/* 扫码二维码容器：暗色模式下强制纯白高对比底色，防止手机无法扫码 */
+.cashier-qr-wrap,
+.qr-img-wrap,
+.qr-safe-white {
+  background: #ffffff !important;
+  padding: 10px;
+  border-radius: 16px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
 }
 
-/* 等宽数字价格（tabular-nums） */
+.cashier-qr-wrap img,
+.qr-safe-white img {
+  display: block;
+  background: #ffffff !important;
+}
+
+/* 价格等宽字体 */
 .price {
   color: var(--wm-primary);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
-
 .price::before {
   content: '¥';
-  font-size: 0.72em;
+  font-size: 0.78em;
   font-weight: 600;
   margin-right: 1px;
 }
 
-/* 隐藏横向滚动条，保留流畅惯性滚动 */
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -210,21 +319,21 @@ body {
   display: none;
 }
 
-/* ========== 响应式桌面端布局（>= 768px） ========== */
-@media (min-width: 768px) {
-  #app {
-    max-width: 1120px;
-    margin-left: auto;
-    margin-right: auto;
-    width: 100%;
-  }
+.pressable {
+  transition: transform 0.18s var(--wm-spring), opacity 0.18s ease, background-color 0.2s ease;
+}
+.pressable:active {
+  transform: scale(0.972);
+}
 
-  .van-tabbar {
-    max-width: 1120px;
-    left: 50% !important;
-    transform: translateX(-50%);
-    border-radius: 20px 20px 0 0;
-    border-left: 0.5px solid var(--wm-border);
-    border-right: 0.5px solid var(--wm-border);
+.safe-bottom {
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
+/* ---------- 桌面/平板宽屏（>=768px）统一左侧悬浮栏布局补偿 ---------- */
+@media (min-width: 768px) {
+  .app-shell--with-nav .app-main {
+    padding-left: calc(var(--wm-side-width) + 28px);
+    padding-right: 24px;
   }
 }

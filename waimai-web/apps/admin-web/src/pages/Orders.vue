@@ -1,28 +1,40 @@
 <template>
   <div class="orders-page">
-    <!-- 顶部搜索、筛选与视图切换卡片 -->
-    <el-card class="filter-card">
-      <div class="filter-row">
+    <!-- 1. 页头 -->
+    <header class="page-head">
+      <div class="head-left">
+        <h2 class="head-title">全平台订单</h2>
+        <span class="head-count tabular-nums">{{ total }} 笔 · {{ groups.length }} 家商户</span>
+      </div>
+      <div class="head-actions">
         <el-radio-group v-model="viewMode" size="small" @change="onViewModeChange">
           <el-radio-button value="merchant">按商户分组</el-radio-button>
           <el-radio-button value="flat">全部流水</el-radio-button>
         </el-radio-group>
+        <el-button size="small" type="success" plain :loading="exporting" @click="onExportCsv">导出 CSV</el-button>
+      </div>
+    </header>
 
+    <!-- 2. 单行液态玻璃筛选条 -->
+    <section class="glass-filter-bar liquid-glass">
+      <div class="filter-row">
         <el-input
           v-model="keyword"
-          placeholder="搜索订单号 / 商户 / 点单人 / 地址"
+          size="small"
+          placeholder="搜订单号 / 商户 / 点单人 / 地址"
           clearable
-          style="width: 260px"
+          style="width: 230px"
           @keyup.enter="onSearch"
           @clear="onSearch"
         />
 
         <el-select
           v-model="merchantId"
+          size="small"
           placeholder="全部商户"
           clearable
           filterable
-          style="width: 190px"
+          style="width: 170px"
           @change="onSearch"
         >
           <el-option
@@ -35,9 +47,10 @@
 
         <el-select
           v-model="status"
+          size="small"
           placeholder="全部状态"
           clearable
-          style="width: 130px"
+          style="width: 120px"
           @change="onSearch"
         >
           <el-option v-for="(v, k) in statusMap" :key="k" :label="v" :value="k" />
@@ -45,27 +58,22 @@
 
         <el-date-picker
           v-model="dateRange"
+          size="small"
           type="daterange"
           value-format="YYYY-MM-DD"
           range-separator="至"
           start-placeholder="开始日期"
           end-placeholder="结束日期"
-          style="width: 230px"
+          style="width: 220px"
           @change="onSearch"
         />
 
-        <el-button type="primary" @click="onSearch">查询</el-button>
-        <el-button plain @click="resetFilters">重置</el-button>
-        <el-button type="success" plain :loading="exporting" @click="onExportCsv">导出 CSV</el-button>
+        <div class="filter-btns">
+          <el-button size="small" type="primary" @click="onSearch">查询</el-button>
+          <el-button size="small" plain @click="resetFilters">重置</el-button>
+        </div>
       </div>
-
-      <div class="summary-bar">
-        <span class="sum-text">
-          当前筛选共 <b class="tabular-nums">{{ total }}</b> 笔订单，覆盖 <b class="tabular-nums">{{ groups.length }}</b> 家商户
-          （点击任意订单行查看完整菜品、收货与分账详情）
-        </span>
-      </div>
-    </el-card>
+    </section>
 
     <!-- 视图一：按商户分组（默认） -->
     <div v-if="viewMode === 'merchant'" v-loading="loading" class="group-list">
@@ -205,19 +213,33 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="140" align="right">
+        <el-table-column label="操作" width="164" align="right" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" plain @click.stop="openDetail(row)">详情</el-button>
-            <el-button
-              v-if="canRefund(row.status)"
-              size="small"
-              type="danger"
-              :loading="refundingId === row.id"
-              :disabled="refundingId !== null"
-              @click.stop="refund(row)"
-            >
-              退款
-            </el-button>
+            <div class="row-actions" @click.stop>
+              <el-button size="small" plain @click="openDetail(row)">详情</el-button>
+              <el-dropdown
+                v-if="canRefund(row.status) || (row.merchantId && merchantId !== row.merchantId)"
+                trigger="click"
+                @command="(cmd: string) => onFlatRowCommand(cmd, row)"
+              >
+                <el-button size="small" plain>更多 ▾</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-if="row.merchantId && merchantId !== row.merchantId" command="focus">
+                      只看该商户
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="canRefund(row.status)"
+                      command="refund"
+                      :disabled="refundingId !== null"
+                      :divided="!!(row.merchantId && merchantId !== row.merchantId)"
+                    >
+                      <span style="color: var(--el-color-danger);">强制退款</span>
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -429,6 +451,11 @@ function canRefund(s?: string) {
   return !!s && !['PENDING_PAYMENT', 'DELIVERED', 'REFUNDED', 'CANCELLED'].includes(s);
 }
 
+function onFlatRowCommand(cmd: string, row: any) {
+  if (cmd === 'focus' && row?.merchantId) focusMerchant(row.merchantId);
+  else if (cmd === 'refund') refund(row);
+}
+
 function logoStyle(url?: string) {
   if (!url) return {};
   return { backgroundImage: `url(${url})`, backgroundSize: 'cover', backgroundPosition: 'center' };
@@ -597,29 +624,71 @@ onMounted(load);
 .orders-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 4px;
+  flex-wrap: wrap;
+}
+
+.head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.head-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+  letter-spacing: -0.02em;
+}
+
+.head-count {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.glass-filter-bar {
+  padding: 10px 14px;
+  border-radius: 20px;
 }
 
 .filter-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
-.summary-bar {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--app-separator);
+.filter-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
-.sum-text {
-  font-size: 12.5px;
-  color: var(--app-text-tertiary);
-}
-
-.sum-text b {
-  color: var(--app-text-primary);
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .group-list {
@@ -641,7 +710,7 @@ onMounted(load);
   align-items: center;
   justify-content: space-between;
   padding: 14px 18px;
-  background: #fafafa;
+  background: var(--app-bg-subtle);
   border-bottom: 1px solid var(--app-separator);
   cursor: pointer;
   user-select: none;
@@ -649,7 +718,7 @@ onMounted(load);
 }
 
 .group-head:hover {
-  background: #f3f5f8;
+  background: var(--app-accent-soft);
 }
 
 .gh-left {
@@ -840,9 +909,9 @@ onMounted(load);
 .pc-remark {
   margin-top: 6px;
   padding: 5px 8px;
-  border-radius: 7px;
-  background: rgba(255, 149, 0, 0.1);
-  color: #b56600;
+  border-radius: 8px;
+  background: rgba(255, 149, 0, 0.14);
+  color: var(--el-color-warning);
   font-size: 12px;
 }
 

@@ -1,43 +1,60 @@
 <template>
   <div class="home">
-    <!-- 顶部 Apple 毛玻璃导航头：定位胶囊 + iOS 搜索框 -->
-    <header class="apple-nav">
-      <div class="nav-top">
-        <div class="nav-left">
-          <span class="nav-brand-logo" v-html="brandLogoSvg" aria-hidden="true"></span>
-          <button class="loc-pill pressable" type="button" @click="goLocation">
-            <van-icon name="location" size="15" class="loc-pin" />
-            <span class="loc-text">{{ locationText }}</span>
-            <van-icon name="arrow-down" size="11" class="loc-caret" />
-          </button>
+    <!-- 顶部悬浮液态玻璃胶囊：定位 + 搜索 + 主题切换 + 宽屏购物车角标 -->
+    <div class="nav-float-wrap">
+      <header class="apple-nav liquid-glass">
+        <div class="nav-top">
+          <div class="nav-left">
+            <span class="nav-brand-logo" v-html="brandLogoSvg" aria-hidden="true"></span>
+            <button class="loc-pill pressable" type="button" @click="goLocation">
+              <van-icon name="location" size="15" class="loc-pin" />
+              <span class="loc-text">{{ locationText }}</span>
+              <van-icon name="arrow-down" size="11" class="loc-caret" />
+            </button>
+          </div>
+          <div class="nav-actions">
+            <button
+              class="icon-btn theme-btn pressable"
+              type="button"
+              :aria-label="resolvedTheme === 'dark' ? '切换浅色模式' : '切换暗色模式'"
+              :title="resolvedTheme === 'dark' ? '切换浅色模式' : '切换暗色模式'"
+              @click.stop="handleToggleTheme"
+            >
+              <span class="theme-emoji">{{ resolvedTheme === 'dark' ? '☀️' : '🌙' }}</span>
+            </button>
+            <button class="icon-btn pressable" type="button" aria-label="刷新定位" @click.stop="refreshLocation">
+              <van-icon name="replay" size="15" />
+            </button>
+            <button
+              class="icon-btn nav-cart-btn pressable"
+              type="button"
+              aria-label="打开点餐车"
+              @click.stop="openWideCartDrawer"
+            >
+              <van-icon name="shopping-cart-o" size="16" />
+              <span v-if="cartCount > 0" class="nav-cart-badge">{{ cartBadge }}</span>
+            </button>
+          </div>
         </div>
-        <div class="nav-actions">
-          <button class="icon-btn pressable" type="button" aria-label="刷新定位" @click.stop="refreshLocation">
-            <van-icon name="replay" size="15" />
-          </button>
-          <button class="icon-btn pressable" type="button" aria-label="手动设置位置" @click.stop="goLocation">
-            <van-icon name="edit" size="15" />
-          </button>
-        </div>
-      </div>
 
-      <div class="search-wrap">
-        <div class="ios-search">
-          <van-icon name="search" size="15" class="search-icon" />
-          <input
-            v-model="keyword"
-            class="search-input"
-            type="search"
-            placeholder="搜索附近商家、招牌菜品"
-            @keyup.enter="goSearch"
-          />
-          <button v-if="keyword" class="search-clear" type="button" @click="keyword = ''">
-            <van-icon name="clear" size="14" />
-          </button>
-          <button class="search-go pressable" type="button" @click="goSearch">搜索</button>
+        <div class="search-wrap">
+          <div class="ios-search">
+            <van-icon name="search" size="15" class="search-icon" />
+            <input
+              v-model="keyword"
+              class="search-input"
+              type="search"
+              placeholder="搜索附近商家、招牌菜品"
+              @keyup.enter="goSearch"
+            />
+            <button v-if="keyword" class="search-clear" type="button" @click="keyword = ''">
+              <van-icon name="clear" size="14" />
+            </button>
+            <button class="search-go pressable" type="button" @click="goSearch">搜索</button>
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
+    </div>
 
     <!-- 分类入口：Apple Squircle 柔色图标行 -->
     <nav class="cats no-scrollbar" v-if="categories.length" aria-label="商家分类">
@@ -79,25 +96,20 @@
           </div>
 
           <div class="head-meta">
-            <h2 class="head-title">免凑单挑好味，AI 严选一口价！</h2>
+            <h2 class="head-title">AI 严选好味 · 一口价直达</h2>
             <div class="head-subrow">
-              <span class="meta-text">月售热榜 · 1份可送 · <em class="meta-accent">智能匹配</em></span>
+              <span class="meta-text">智能口味匹配 · 1份起送</span>
               <span class="meta-eta">最快25分钟送达</span>
             </div>
             <div class="pill-row">
-              <span class="amber-pill"><van-icon name="good-job" size="11" /> 同品质好价</span>
-              <span class="amber-pill">{{ recDegraded ? '全城热销榜' : 'AI 口味严选' }}</span>
-            </div>
-            <div class="outline-row">
-              <span class="red-outline-tag">领券加倍省</span>
-              <span class="red-outline-tag">口碑高分</span>
-              <span class="red-outline-tag">极速配送</span>
+              <span class="soft-pill soft-pill--amber">{{ recDegraded ? '全城热销榜' : 'AI 口味严选' }}</span>
+              <span class="soft-pill soft-pill--primary">领券更省</span>
             </div>
           </div>
         </div>
 
-        <!-- 骨架屏 -->
-        <div class="shelf no-scrollbar" v-if="recLoading">
+        <!-- 骨架屏（仅首次无数据时展示，刷新时不卸载列表防闪烁） -->
+        <div class="shelf no-scrollbar" v-if="recLoading && !recommends.length">
           <div class="dish-tile skeleton-tile" v-for="i in 4" :key="i">
             <van-skeleton :row="3" :row-width="['100%','80%','55%']" />
           </div>
@@ -120,7 +132,11 @@
           >
             <div class="dish-thumb" :style="thumbStyle(r.image, r.dishId)">
               <span v-if="!r.image" class="thumb-initial">{{ (r.dishName || '菜')[0] }}</span>
-              <span class="thumb-badge" :class="`badge--${(r.source || 'hot').toLowerCase()}`">
+              <span
+                v-if="sourceLabel(r.source)"
+                class="thumb-badge"
+                :class="`badge--${(r.source || 'hot').toLowerCase()}`"
+              >
                 {{ sourceLabel(r.source) }}
               </span>
               <span class="thumb-caption">{{ r.reason || r.merchantName || '近期热门' }}</span>
@@ -144,26 +160,53 @@
         </div>
       </section>
 
-      <!-- 本周星选（竞价大厅展示位：精致 Apple 紧凑条） -->
+      <!-- 本周星选（按竞价名次排序，仅展示附近可配送门店；展示店铺照片及最多 3 道招牌菜，无 TOP 标签） -->
       <section class="star-strip" v-if="winners.length">
         <div class="strip-head">
           <span class="strip-title">
             <van-icon name="medal" size="14" class="strip-icon" />
             本周星选
           </span>
-          <span class="strip-sub">竞价优选门店</span>
+          <span class="strip-sub">附近优选好店</span>
         </div>
         <div class="star-row no-scrollbar">
           <article
-            class="star-pill pressable"
+            class="star-card pressable"
             v-for="w in winners"
             :key="w.merchantId"
             @click="goMerchant(w.merchantId, 'STAR_HALL')"
           >
-            <span class="star-rank" :class="`rank-${w.rank}`">TOP {{ w.rank }}</span>
-            <div class="star-info">
-              <div class="star-name">{{ w.shopName }}</div>
-              <div class="star-meta">{{ w.rating || 4.8 }}分 · 月售{{ w.monthlySales || 0 }}</div>
+            <div class="star-shop-head">
+              <div class="star-avatar" :style="thumbStyle(w.logo || w.cover, w.merchantId)">
+                <span v-if="!w.logo && !w.cover" class="star-avatar-letter">{{ (w.shopName || '店')[0] }}</span>
+              </div>
+              <div class="star-info">
+                <div class="star-name-row">
+                  <span class="star-name">{{ w.shopName }}</span>
+                  <span class="star-rating">
+                    <van-icon name="star" size="10" />
+                    {{ Number(w.rating || 4.8).toFixed(1) }}
+                  </span>
+                </div>
+                <div class="star-meta">
+                  月售{{ salesText(w.monthlySales) }}<template v-if="w.distanceKm != null"> · {{ w.distanceKm }}km</template>
+                </div>
+              </div>
+            </div>
+
+            <div class="star-dishes" v-if="w.showcaseDishes && w.showcaseDishes.length" @click.stop>
+              <div
+                v-for="d in w.showcaseDishes.slice(0, 3)"
+                :key="d.id"
+                class="star-dish-mini pressable"
+                @click="goStarDish(w.merchantId, d.id)"
+              >
+                <div class="star-dish-thumb" :style="thumbStyle(d.image, d.id)">
+                  <span v-if="!d.image" class="star-dish-letter">{{ (d.name || '菜')[0] }}</span>
+                </div>
+                <div class="star-dish-name">{{ d.name }}</div>
+                <div class="star-dish-price price">{{ formatPrice(d.price) }}</div>
+              </div>
             </div>
           </article>
         </div>
@@ -171,8 +214,11 @@
 
       <!-- 筛选与排序分段条（Apple Segmented 风格） -->
       <div class="sort-bar">
-        <h2 class="sort-heading">附近好店</h2>
-        <div class="segmented">
+        <h2 class="sort-heading">
+          附近好店
+          <van-loading v-if="loading && merchants.length" size="13" class="sort-inline-spin" />
+        </h2>
+        <div ref="sortSegRef" class="segmented">
           <button
             v-for="opt in sortItems"
             :key="opt.key"
@@ -184,13 +230,13 @@
         </div>
       </div>
 
-      <!-- 骨架屏 -->
-      <div v-if="loading" class="feed-card">
+      <!-- 骨架屏（仅首次加载无数据时显示；切换排序/分类保持列表挂载，杜绝高度塌缩与整屏闪烁） -->
+      <div v-if="loading && !merchants.length" class="feed-card">
         <van-skeleton title avatar :row="4" />
       </div>
 
-      <!-- 卡片 2：仿参考图「尊宝比萨」商家双层信息流卡片（含真实菜品横向加购） -->
-      <div class="merchant-grid" v-else>
+      <!-- 卡片 2：商家双层信息流卡片（含真实菜品横向加购） -->
+      <div class="merchant-grid" :class="{ 'is-updating': loading && merchants.length }" v-else>
         <article
           class="feed-card merchant-card"
           v-for="(m, idx) in merchants"
@@ -206,52 +252,35 @@
               </span>
             </div>
 
-            <div class="head-meta">
+            <div class="head-meta head-meta--clean">
+              <!-- 第 1 层：店名 + 评分角标 -->
               <div class="merchant-title-row">
-                <span class="promo-tag" :class="m.isAd ? 'promo-tag--ad' : ''">
-                  {{ m.isAd ? '精选推广' : '好味好价' }}
-                </span>
                 <h3 class="head-title merchant-name">{{ m.shopName }}</h3>
-                <span class="delivery-chip">平台专送</span>
+                <span class="rating-pill">
+                  <van-icon name="star" size="11" />
+                  {{ Number(m.rating || 4.6).toFixed(1) }}
+                </span>
               </div>
 
+              <!-- 第 2 层：月售 · 时效/距离 · 起送与配送费 -->
               <div class="head-subrow">
                 <span class="meta-text">
-                  月售{{ salesText(m.monthlySales) }} · 起送¥{{ trimMoney(m.minOrderAmount) }} · 配送约¥{{ trimMoney(m.deliveryFee) }}
+                  月售{{ salesText(m.monthlySales) }} · 起送¥{{ trimMoney(m.minOrderAmount) }} · 配送¥{{ trimMoney(m.deliveryFee) }}
                 </span>
                 <span class="meta-eta">
                   {{ m.etaMinutes || 28 }}分钟<template v-if="m.distanceKm"> · {{ m.distanceKm }}km</template>
                 </span>
               </div>
 
-              <div class="pill-row">
-                <span class="rating-score">{{ Number(m.rating || 4.6).toFixed(1) }}分</span>
-                <span class="amber-pill">
-                  <van-icon name="good-job" size="11" />
-                  {{ ratingBadge(m.rating) }}
-                </span>
-                <span class="amber-pill" v-if="m.deliveryRadiusKm">
-                  配送范围 {{ m.deliveryRadiusKm }}km
-                </span>
-              </div>
-
-              <div class="outline-row">
-                <span class="mint-tag">堂食严选</span>
-                <span class="gray-tag" v-if="m.categoryName">{{ m.categoryName }}</span>
+              <!-- 第 3 层：最多 1-2 个柔和胶囊标签（去多余红框描边） -->
+              <div class="soft-tag-row">
                 <span
-                  class="red-outline-tag"
-                  v-for="fr in parseFullReduction(m.fullReductionJson).slice(0, 2)"
-                  :key="fr"
+                  v-for="tag in merchantCompactTags(m)"
+                  :key="tag.text"
+                  class="soft-pill"
+                  :class="tag.tone"
                 >
-                  {{ fr }}
-                </span>
-                <span
-                  class="red-outline-tag coupon-tag"
-                  v-for="c in (m.coupons || []).slice(0, 2)"
-                  :key="c.id"
-                >
-                  <van-icon name="coupon-o" size="11" />
-                  {{ couponShortText(c) }}
+                  {{ tag.text }}
                 </span>
               </div>
             </div>
@@ -351,7 +380,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, nextTick, onMounted, onUnmounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import {
@@ -366,11 +395,55 @@ import {
   apiCartList,
   apiCartAdd,
 } from '@/api';
-import { getSavedLocation, setSavedLocation, locationLabel, buildBrandLogoSvg, convertWgs84ToGcj02 } from '@waimai/shared';
-import type { RecommendItem } from '@waimai/shared';
+import {
+  getSavedLocation,
+  setSavedLocation,
+  locationLabel,
+  buildBrandLogoSvg,
+  convertWgs84ToGcj02,
+  resolveTheme,
+  toggleTheme,
+  subscribeTheme,
+  createLiquidDropletController,
+  type LiquidDropletController,
+  type ResolvedTheme,
+  type RecommendItem,
+} from '@waimai/shared';
 import { trackImpressions, trackTrafficEvent, rememberShopSource, type TrafficSource } from '@/utils/traffic';
 
 const brandLogoSvg = buildBrandLogoSvg('user', 30);
+
+const resolvedTheme = ref<ResolvedTheme>(resolveTheme());
+let unsubTheme: (() => void) | null = null;
+function handleToggleTheme(e?: MouseEvent) {
+  resolvedTheme.value = toggleTheme(e);
+}
+function openWideCartDrawer() {
+  window.dispatchEvent(new CustomEvent('waimai:open-cart-drawer'));
+}
+
+/** 商家卡第 3 层：严控最多 2 个柔和胶囊标签 */
+function merchantCompactTags(m: any): { text: string; tone: string }[] {
+  const tags: { text: string; tone: string }[] = [];
+  const frs = parseFullReduction(m.fullReductionJson);
+  if (frs.length) {
+    tags.push({ text: frs[0], tone: 'soft-pill--primary' });
+  } else if (m.coupons && m.coupons.length) {
+    tags.push({ text: couponShortText(m.coupons[0]), tone: 'soft-pill--primary' });
+  }
+  if (tags.length < 2) {
+    if (m.isAd) {
+      tags.push({ text: '推广', tone: 'soft-pill--muted' });
+    } else if (isWinner(m.id)) {
+      tags.push({ text: '本周星选', tone: 'soft-pill--amber' });
+    } else if (m.categoryName) {
+      tags.push({ text: m.categoryName, tone: 'soft-pill--muted' });
+    } else {
+      tags.push({ text: ratingBadge(m.rating), tone: 'soft-pill--amber' });
+    }
+  }
+  return tags.slice(0, 2);
+}
 
 const router = useRouter();
 const keyword = ref('');
@@ -397,6 +470,8 @@ const merchants = ref<any[]>([]);
 const loading = ref(true);
 const sortType = ref('综合');
 const categoryId = ref<number | undefined>();
+const sortSegRef = ref<HTMLElement | null>(null);
+let sortDroplet: LiquidDropletController | null = null;
 
 const sortItems = [
   { key: '综合', label: '综合' },
@@ -492,7 +567,8 @@ function dishSubtitle(dish: any) {
 function sourceLabel(source?: string): string {
   const map: Record<string, string> = {
     USERCF: '猜你喜欢',
-    ITEMCF: '常一起点',
+    RECENT: '最近常点',
+    ITEMCF: '最近常点',
     TAG: '口味匹配',
     HOT: '热销',
     GEO: '附近热卖',
@@ -566,6 +642,7 @@ function goCart() {
 function selectSort(key: string) {
   if (sortType.value === key) return;
   sortType.value = key;
+  nextTick(() => sortDroplet?.sync(true));
   loadMerchants();
 }
 
@@ -591,6 +668,10 @@ function filterCategory(id?: number) {
 
 function goMerchant(id: number, source: TrafficSource = 'HOME_HALL') {
   router.push({ path: `/merchant/${id}`, query: { source } });
+}
+
+function goStarDish(merchantId: number, dishId: number) {
+  router.push({ path: `/merchant/${merchantId}/dish/${dishId}`, query: { source: 'STAR_HALL' } });
 }
 
 function openMerchantCard(m: any, idx: number) {
@@ -622,7 +703,10 @@ async function loadHome() {
   }
 }
 
+let merchantLoadSeq = 0;
+
 async function loadMerchants() {
+  const seq = ++merchantLoadSeq;
   loading.value = true;
   try {
     const data: any = await apiMerchantList({
@@ -631,6 +715,7 @@ async function loadMerchants() {
       categoryId: categoryId.value,
       sort: sortType.value,
     });
+    if (seq !== merchantLoadSeq) return;
     merchants.value = data.records || [];
     trackImpressions(
       merchants.value.map((m: any) => ({
@@ -639,9 +724,9 @@ async function loadMerchants() {
       }))
     );
   } catch (e: any) {
-    showToast(e.message);
+    if (seq === merchantLoadSeq) showToast(e.message);
   } finally {
-    loading.value = false;
+    if (seq === merchantLoadSeq) loading.value = false;
   }
 }
 
@@ -672,7 +757,7 @@ function clickRecommend(r: any) {
 
 async function loadWinners() {
   try {
-    const data: any = await apiHallWinners();
+    const data: any = await apiHallWinners(lng.value, lat.value);
     winners.value = data || [];
     trackImpressions(
       winners.value
@@ -726,6 +811,21 @@ function refreshLocation() {
 }
 
 onMounted(() => {
+  unsubTheme = subscribeTheme(({ resolved }) => {
+    resolvedTheme.value = resolved;
+  });
+  nextTick(() => {
+    if (sortSegRef.value) {
+      sortDroplet = createLiquidDropletController({
+        container: sortSegRef.value,
+        activeSelector: '.seg-btn.active',
+        axis: 'x',
+        accent: 'var(--wm-primary)',
+        radius: '999px',
+      });
+      sortDroplet.sync(false);
+    }
+  });
   loadCartCount();
   loadWinners();
   if (cachedLocation) {
@@ -741,6 +841,12 @@ onMounted(() => {
       }
     }, 1500);
   }
+});
+
+onUnmounted(() => {
+  unsubTheme?.();
+  sortDroplet?.destroy();
+  sortDroplet = null;
 });
 </script>
 
@@ -1411,12 +1517,16 @@ onMounted(() => {
   box-shadow: 0 2px 6px rgba(255, 59, 48, 0.3);
 }
 
-/* ==================== 本周星选紧凑条 ==================== */
+/* ==================== 本周星选（店铺照片 + 3 道招牌菜，无 TOP 角标） ==================== */
+.badge--recent {
+  background: linear-gradient(135deg, #5856d6, #4f46e5);
+}
+
 .star-strip {
   background: var(--wm-bg-card);
-  border-radius: 16px;
-  padding: 10px 12px;
-  border: 0.5px solid var(--wm-hairline);
+  border-radius: var(--wm-radius-lg);
+  padding: 13px 13px 14px;
+  border: 1px solid var(--wm-border);
   box-shadow: var(--wm-shadow-1);
 }
 
@@ -1424,16 +1534,17 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .strip-title {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 14px;
+  gap: 5px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--wm-text-1);
+  letter-spacing: -0.015em;
 }
 
 .strip-icon {
@@ -1441,49 +1552,149 @@ onMounted(() => {
 }
 
 .strip-sub {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--wm-text-3);
 }
 
 .star-row {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding-bottom: 2px;
 }
 
-.star-pill {
-  flex: 0 0 auto;
+.star-card {
+  flex: 0 0 278px;
+  scroll-snap-align: start;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 12px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px;
+  border-radius: 18px;
   background: var(--wm-bg-page);
+  border: 1px solid var(--wm-hairline);
   cursor: pointer;
 }
 
-.star-rank {
-  padding: 2px 6px;
-  border-radius: 6px;
-  font-size: 10px;
-  font-weight: 800;
-  color: #fff;
-  background: #8e8e93;
+.star-shop-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-.rank-1 { background: linear-gradient(135deg, #ff9500, #ff5e00); }
-.rank-2 { background: linear-gradient(135deg, #8e8e93, #636366); }
-.rank-3 { background: linear-gradient(135deg, #c68642, #9b5e21); }
+
+.star-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--wm-hairline);
+}
+
+.star-avatar-letter {
+  font-size: 17px;
+  font-weight: 700;
+  color: rgba(28, 28, 30, 0.55);
+}
+
+.star-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.star-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
 
 .star-name {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
   color: var(--wm-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.star-rating {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .star-meta {
-  font-size: 11px;
+  margin-top: 3px;
+  font-size: 11.5px;
   color: var(--wm-text-3);
   font-variant-numeric: tabular-nums;
+}
+
+.star-dishes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.star-dish-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.star-dish-thumb {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--wm-hairline);
+}
+
+.star-dish-letter {
+  font-size: 16px;
+  font-weight: 700;
+  color: rgba(28, 28, 30, 0.45);
+}
+
+.star-dish-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--wm-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.star-dish-price {
+  font-size: 12.5px;
+  line-height: 1.1;
+}
+
+@media (min-width: 768px) {
+  .star-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    overflow-x: visible;
+  }
+
+  .star-card {
+    flex: auto;
+  }
 }
 
 /* ==================== Apple Segmented 排序栏 ==================== */
@@ -1497,42 +1708,56 @@ onMounted(() => {
 
 .sort-heading {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--wm-text-1);
 }
 
-.segmented {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 10px;
-  background: var(--wm-bg-fill);
-}
-
-.seg-btn {
-  border: none;
-  background: transparent;
-  padding: 5px 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--wm-text-3);
-  cursor: pointer;
-  transition: all 0.2s var(--wm-spring);
-}
-
-.seg-btn.active {
-  background: var(--wm-bg-card);
-  color: var(--wm-text-1);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+.sort-inline-spin {
+  opacity: 0.72;
 }
 
 .merchant-grid {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  transition: opacity 0.2s ease;
+}
+
+.merchant-grid.is-updating {
+  opacity: 0.62;
+}
+
+.segmented {
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--wm-bg-fill);
+}
+
+.seg-btn {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--wm-text-3);
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.seg-btn.active {
+  background: transparent;
+  color: var(--wm-primary);
+  font-weight: 700;
 }
 
 /* ==================== 悬浮毛玻璃购物车胶囊 ==================== */
@@ -1617,24 +1842,178 @@ onMounted(() => {
 }
 
 /* ==================== 桌面端响应式（>= 768px） ==================== */
+.nav-float-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 10px 12px 6px;
+}
+
+.apple-nav.liquid-glass {
+  position: static;
+  border-radius: 24px;
+  padding: 10px 12px 11px;
+}
+
+.theme-btn .theme-emoji {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.nav-cart-btn {
+  display: none;
+  position: relative;
+}
+
+.nav-cart-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--wm-primary);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.feed-card {
+  border-radius: var(--wm-radius-lg);
+  border: 1px solid var(--wm-border);
+}
+
+.head-meta--clean {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rating-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.soft-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.soft-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.soft-pill--primary {
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+}
+
+.soft-pill--amber {
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+}
+
+.soft-pill--muted {
+  background: var(--wm-bg-fill);
+  color: var(--wm-text-3);
+}
+
+.cart-pill {
+  bottom: calc(82px + env(safe-area-inset-bottom));
+  background: var(--wm-glass-bg-strong);
+  border: var(--wm-glass-border);
+  box-shadow: var(--wm-glass-highlight), var(--wm-glass-shadow);
+  color: var(--wm-text-1);
+}
+
 @media (min-width: 768px) {
-  .apple-nav {
-    border-radius: 0 0 20px 20px;
-    padding: 14px 20px;
+  .home {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding-bottom: 48px;
+  }
+
+  .nav-float-wrap {
+    padding: 14px 4px 8px;
+  }
+
+  .apple-nav.liquid-glass {
+    border-radius: 999px;
+    padding: 8px 12px 8px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .apple-nav .nav-top {
+    flex: 0 1 auto;
+    display: contents;
+  }
+
+  .apple-nav .nav-left {
+    order: 1;
+    flex: 0 0 auto;
+    max-width: 240px;
+  }
+
+  .apple-nav .search-wrap {
+    order: 2;
+    flex: 1;
+    margin-top: 0;
+  }
+
+  .apple-nav .nav-actions {
+    order: 3;
+    flex: 0 0 auto;
+  }
+
+  .nav-cart-btn {
+    display: grid;
+  }
+
+  .cats {
+    padding: 10px 4px 4px;
   }
 
   .feed {
-    padding: 14px 20px 0;
+    padding: 12px 4px 0;
   }
 
   .merchant-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    gap: 16px;
   }
 
+  /* 宽屏下使用 App.vue 统一的右下角液态玻璃购物车胶囊与 320px 抽屉 */
   .cart-pill {
-    right: max(20px, calc(50% - 540px));
+    display: none;
+  }
+}
+
+@media (min-width: 1180px) {
+  .merchant-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 .nav-left {

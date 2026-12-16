@@ -1,33 +1,43 @@
 /* =====================================================================
- * Waimai Merchant Web — Apple macOS / SwiftUI HIG Design System
- * Accent: Warm Apple Orange (#ff6a00)
+ * Waimai Merchant Web — Apple Liquid Glass (macOS Tahoe) 双模设计系统
+ * 方案 A · 晴空晶透（Light + Dark），保留商户端暖橙品牌主色 (#ff6a00)
  * ===================================================================== */
 
 :root {
+  color-scheme: light;
+
   --app-accent: #ff6a00;
   --app-accent-hover: #e55e00;
-  --app-accent-soft: rgba(255, 106, 0, 0.1);
-  --app-accent-soft-hover: rgba(255, 106, 0, 0.16);
+  --app-accent-soft: rgba(255, 106, 0, 0.11);
+  --app-accent-soft-hover: rgba(255, 106, 0, 0.18);
 
-  --app-bg-page: #f5f5f7;
+  --app-bg-page: #f2f2f7;
   --app-bg-surface: #ffffff;
-  --app-bg-subtle: #f2f2f7;
+  --app-bg-subtle: rgba(118, 118, 128, 0.09);
   --app-material-bg: rgba(255, 255, 255, 0.78);
 
   --app-text-primary: #1d1d1f;
   --app-text-secondary: #6e6e73;
   --app-text-tertiary: #8e8e93;
 
-  --app-separator: rgba(60, 60, 67, 0.09);
-  --app-separator-strong: rgba(60, 60, 67, 0.16);
+  --app-separator: rgba(60, 60, 67, 0.07);
+  --app-separator-strong: rgba(60, 60, 67, 0.14);
 
-  --app-radius-sm: 8px;
-  --app-radius-md: 12px;
-  --app-radius-lg: 16px;
-  --app-radius-xl: 20px;
+  /* Apple Liquid Glass Token */
+  --glass-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.80), rgba(255, 255, 255, 0.50));
+  --glass-bg-strong: linear-gradient(140deg, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.62));
+  --glass-blur: blur(28px) saturate(200%);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.88);
+  --glass-inset: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.05);
+  --glass-shadow: 0 10px 30px rgba(15, 23, 42, 0.07), 0 2px 6px rgba(15, 23, 42, 0.035);
 
-  --app-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 16px rgba(0, 0, 0, 0.025);
-  --app-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.09), 0 2px 8px rgba(0, 0, 0, 0.04);
+  --app-radius-sm: 10px;
+  --app-radius-md: 14px;
+  --app-radius-lg: 22px;
+  --app-radius-xl: 26px;
+
+  --app-shadow-card: 0 2px 10px rgba(15, 23, 42, 0.03), 0 1px 2px rgba(15, 23, 42, 0.025);
+  --app-shadow-float: 0 14px 38px rgba(15, 23, 42, 0.10), 0 2px 8px rgba(15, 23, 42, 0.04);
 
   --app-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -46,16 +56,105 @@
   --el-color-danger: #ff3b30;
   --el-color-info: #8e8e93;
 
-  --el-bg-color-page: #f5f5f7;
+  --el-bg-color-page: #f2f2f7;
+  --el-bg-color: #ffffff;
+  --el-bg-color-overlay: #ffffff;
   --el-text-color-primary: #1d1d1f;
   --el-text-color-regular: #3a3a3c;
   --el-text-color-secondary: #6e6e73;
-  --el-border-color: rgba(60, 60, 67, 0.14);
-  --el-border-color-light: rgba(60, 60, 67, 0.1);
-  --el-border-color-lighter: rgba(60, 60, 67, 0.08);
+  --el-border-color: rgba(60, 60, 67, 0.12);
+  --el-border-color-light: rgba(60, 60, 67, 0.08);
+  --el-border-color-lighter: rgba(60, 60, 67, 0.06);
   --el-border-radius-base: 10px;
   --el-border-radius-small: 8px;
   --el-font-family: var(--app-font);
+}
+
+/* ==================== 暗色模式（html[data-theme="dark"] / html.dark） ==================== */
+html[data-theme="dark"],
+html.dark {
+  color-scheme: dark;
+
+  --app-accent: #ff7f24;
+  --app-accent-hover: #ff9447;
+  --app-accent-soft: rgba(255, 127, 36, 0.20);
+  --app-accent-soft-hover: rgba(255, 127, 36, 0.28);
+
+  --app-bg-page: #0b0c10;
+  --app-bg-surface: #1c1c1e;
+  --app-bg-subtle: rgba(255, 255, 255, 0.07);
+  --app-material-bg: rgba(24, 25, 30, 0.76);
+
+  --app-text-primary: #f5f5f7;
+  --app-text-secondary: #a1a1aa;
+  --app-text-tertiary: rgba(161, 161, 170, 0.72);
+
+  --app-separator: rgba(255, 255, 255, 0.09);
+  --app-separator-strong: rgba(255, 255, 255, 0.16);
+
+  --glass-bg: linear-gradient(140deg, rgba(46, 48, 56, 0.74), rgba(24, 25, 30, 0.54));
+  --glass-bg-strong: linear-gradient(140deg, rgba(48, 50, 60, 0.84), rgba(24, 25, 30, 0.68));
+  --glass-border: 1px solid rgba(255, 255, 255, 0.22);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  --glass-shadow: 0 16px 40px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.34);
+
+  --app-shadow-card: 0 4px 18px rgba(0, 0, 0, 0.36);
+  --app-shadow-float: 0 18px 44px rgba(0, 0, 0, 0.56);
+
+  --el-color-primary: #ff7f24;
+  --el-color-primary-light-3: #ff9c54;
+  --el-color-primary-light-5: #b85c1b;
+  --el-color-primary-light-7: #663412;
+  --el-color-primary-light-8: #4a260e;
+  --el-color-primary-light-9: #2e1809;
+  --el-color-primary-dark-2: #ff9447;
+
+  --el-bg-color-page: #0b0c10;
+  --el-bg-color: #1c1c1e;
+  --el-bg-color-overlay: #242529;
+  --el-fill-color-blank: #1c1c1e;
+  --el-fill-color-light: rgba(255, 255, 255, 0.06);
+  --el-fill-color-lighter: rgba(255, 255, 255, 0.04);
+  --el-text-color-primary: #f5f5f7;
+  --el-text-color-regular: #d4d4d8;
+  --el-text-color-secondary: #a1a1aa;
+  --el-border-color: rgba(255, 255, 255, 0.12);
+  --el-border-color-light: rgba(255, 255, 255, 0.09);
+  --el-border-color-lighter: rgba(255, 255, 255, 0.06);
+}
+
+/* ==================== 液态玻璃工具类 ==================== */
+.liquid-glass {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow: var(--glass-inset), var(--glass-shadow);
+}
+
+.liquid-glass-strong {
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow: var(--glass-inset), var(--glass-shadow);
+}
+
+.liquid-card {
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--app-shadow-card);
+}
+
+/* 暗色模式下收款/充值二维码容器保持纯白高对比，防止手机扫不出来 */
+.cashier-qr-wrap,
+.qr-img-wrap,
+.qr-safe-white,
+.qr-box,
+.qr-wrap {
+  background: #ffffff !important;
+  color: #1d1d1f !important;
 }
 
 *,
@@ -73,6 +172,7 @@ body {
   font-family: var(--app-font);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.25s ease, color 0.2s ease;
 }
 
 .tabular-nums,
@@ -82,7 +182,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Cards ---------- */
+/* ---------- Cards（22px 大圆角实底卡） ---------- */
 .el-card {
   border-radius: var(--app-radius-lg) !important;
   border: 1px solid var(--app-separator) !important;
@@ -106,10 +206,12 @@ body {
 
 /* ---------- Tables ---------- */
 .el-table {
+  --el-table-bg-color: var(--app-bg-surface);
+  --el-table-tr-bg-color: var(--app-bg-surface);
   --el-table-border-color: var(--app-separator);
-  --el-table-header-bg-color: #f7f7fa;
+  --el-table-header-bg-color: var(--app-bg-subtle);
   --el-table-header-text-color: var(--app-text-secondary);
-  --el-table-row-hover-bg-color: rgba(255, 106, 0, 0.035);
+  --el-table-row-hover-bg-color: var(--app-accent-soft);
   border-radius: var(--app-radius-md);
   overflow: hidden;
   font-size: 13.5px;
@@ -132,7 +234,7 @@ body {
 
 /* ---------- Buttons ---------- */
 .el-button {
-  border-radius: 9px !important;
+  border-radius: 10px !important;
   font-weight: 500 !important;
   letter-spacing: -0.005em;
   transition: transform 0.12s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
@@ -158,7 +260,7 @@ body {
 .el-input__wrapper:hover,
 .el-select__wrapper:hover,
 .el-textarea__inner:hover {
-  box-shadow: 0 0 0 1px rgba(60, 60, 67, 0.28) inset !important;
+  box-shadow: 0 0 0 1px var(--app-text-tertiary) inset !important;
 }
 
 .el-input__wrapper.is-focus,
@@ -169,7 +271,7 @@ body {
 
 /* ---------- Tags ---------- */
 .el-tag {
-  border-radius: 7px !important;
+  border-radius: 8px !important;
   border-color: transparent !important;
   font-weight: 500;
 }
@@ -199,23 +301,23 @@ body {
 .el-radio-group {
   background: var(--app-bg-subtle);
   padding: 3px;
-  border-radius: 10px;
+  border-radius: 11px;
 }
 
 .el-radio-button__inner {
   border: none !important;
   background: transparent !important;
-  border-radius: 7px !important;
+  border-radius: 8px !important;
   color: var(--app-text-secondary) !important;
   font-weight: 500 !important;
   box-shadow: none !important;
 }
 
 .el-radio-button__original-radio:checked + .el-radio-button__inner {
-  background: #ffffff !important;
+  background: var(--app-bg-surface) !important;
   color: var(--app-text-primary) !important;
   font-weight: 600 !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10) !important;
 }
 
 /* ---------- Alerts & Dialogs ---------- */
@@ -225,9 +327,10 @@ body {
 }
 
 .el-dialog {
-  border-radius: 18px !important;
+  border-radius: 22px !important;
   box-shadow: var(--app-shadow-float) !important;
   border: 1px solid var(--app-separator);
+  background: var(--app-bg-surface) !important;
   overflow: hidden;
 }
 
@@ -254,14 +357,14 @@ body {
 
 /* ---------- Dropdown & Pagination ---------- */
 .el-dropdown-menu {
-  border-radius: 12px !important;
+  border-radius: 14px !important;
   padding: 6px !important;
   border: 1px solid var(--app-separator) !important;
   box-shadow: var(--app-shadow-float) !important;
 }
 
 .el-dropdown-menu__item {
-  border-radius: 8px !important;
+  border-radius: 9px !important;
   padding: 7px 14px !important;
 }
 
@@ -281,12 +384,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(60, 60, 67, 0.2);
+  background: rgba(120, 120, 128, 0.25);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(60, 60, 67, 0.34);
+  background: rgba(120, 120, 128, 0.42);
 }
 
 ::-webkit-scrollbar-track {

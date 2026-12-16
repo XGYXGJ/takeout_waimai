@@ -1287,6 +1287,8 @@ public class AdminService {
         Map<String, Long> countBySource = new LinkedHashMap<>();
         for (RecommendLog log : logs) {
             String src = log.getSource() == null ? "UNKNOWN" : log.getSource();
+            // 历史 ITEMCF 通道已升级为近 7 天「最近常点」(RECENT)，统计层面平滑归并
+            if ("ITEMCF".equalsIgnoreCase(src)) src = "RECENT";
             countBySource.merge(src, 1L, Long::sum);
         }
         List<Map<String, Object>> result = new ArrayList<>();

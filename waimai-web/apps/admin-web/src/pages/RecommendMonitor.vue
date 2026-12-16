@@ -94,6 +94,7 @@ const refreshedAt = ref('')
 
 const SOURCE_COLOR: Record<string, string> = {
   USERCF: '#007aff',
+  RECENT: '#5856d6',
   ITEMCF: '#5856d6',
   TAG: '#ff9500',
   HOT: '#ff3b30',
@@ -101,7 +102,8 @@ const SOURCE_COLOR: Record<string, string> = {
 }
 const SOURCE_LABEL: Record<string, string> = {
   USERCF: '猜你喜欢 (UserCF)',
-  ITEMCF: '常一起点 (ItemCF)',
+  RECENT: '最近常点 (近7天)',
+  ITEMCF: '最近常点 (近7天)',
   TAG: '口味匹配 (Tag)',
   HOT: '近期热门 (Hot)',
   GEO: '附近热销 (Geo)',

@@ -145,6 +145,12 @@ public class WebDTO {
     }
 
     @Data
+    public static class HallShowcaseReq {
+        /** 商户自选展示招牌菜 ID 列表（最多 3 道；空数组则恢复默认销量最高前 3） */
+        private java.util.List<Long> dishIds;
+    }
+
+    @Data
     public static class ChatSendReq {
         private String content;
         private Double lng;

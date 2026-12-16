@@ -31,12 +31,12 @@
 
     <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
       <van-list
-        :key="listKey"
         v-model:loading="loading"
         :finished="finished"
         finished-text=""
         @load="load"
         class="order-list"
+        :class="{ 'is-switching': switching }"
       >
         <article class="order-card" v-for="o in orders" :key="o.id" @click="goDetail(o.id)">
           <!-- 卡片头部：品牌店铺名 + 进店箭头 | 订单状态 -->
@@ -205,10 +205,10 @@ const finished = ref(false);
 const loadFailed = ref(false);
 const failMsg = ref('加载失败');
 const page = ref(1);
+const switching = ref(false);
 const reorderingId = ref<number | null>(null);
 const imOpeningId = ref<number | null>(null);
-
-const listKey = computed(() => `${activeTab.value}::${appliedKeyword.value}`);
+let orderReqSeq = 0;
 
 const GRADIENTS = [
   'linear-gradient(135deg, #FFE8D6 0%, #FFD0B0 100%)',
@@ -274,11 +274,11 @@ function statusText(s?: string): string {
 }
 
 function resetAndReload() {
-  orders.value = [];
   page.value = 1;
   finished.value = false;
-  loading.value = false;
   loadFailed.value = false;
+  switching.value = orders.value.length > 0;
+  load();
 }
 
 watch(activeTab, () => {
@@ -308,34 +308,40 @@ async function load() {
     loading.value = false;
     return;
   }
+  const seq = ++orderReqSeq;
+  const reqPage = page.value;
   loading.value = true;
   try {
     const res: any = await apiMyOrders(
       activeTab.value || undefined,
-      page.value,
+      reqPage,
       PAGE_SIZE,
       appliedKeyword.value || undefined,
     );
+    if (seq !== orderReqSeq) return;
     const list: any[] = res?.records || [];
-    if (page.value === 1) orders.value = list;
+    if (reqPage === 1) orders.value = list;
     else orders.value.push(...list);
-    page.value += 1;
+    page.value = reqPage + 1;
     if (list.length < PAGE_SIZE || (res?.total != null && orders.value.length >= Number(res.total))) {
       finished.value = true;
     }
   } catch (e: any) {
+    if (seq !== orderReqSeq) return;
     loadFailed.value = true;
     failMsg.value = e?.message || '订单加载失败';
     finished.value = true;
   } finally {
-    loading.value = false;
-    refreshing.value = false;
+    if (seq === orderReqSeq) {
+      loading.value = false;
+      refreshing.value = false;
+      switching.value = false;
+    }
   }
 }
 
 function onRefresh() {
   refreshing.value = true;
-  orders.value = [];
   page.value = 1;
   finished.value = false;
   loadFailed.value = false;
@@ -429,9 +435,17 @@ async function reorder(o: any) {
   align-items: center;
   gap: 10px;
   padding: 10px 14px 8px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: saturate(180%) blur(18px);
-  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  background: var(--wm-material-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+
+.order-list {
+  transition: opacity 0.2s ease;
+}
+
+.order-list.is-switching {
+  opacity: 0.62;
 }
 
 .search-wrap {
@@ -443,7 +457,7 @@ async function reorder(o: any) {
   gap: 6px;
   padding: 0 12px;
   border-radius: 999px;
-  background: #f3f4f6;
+  background: var(--wm-bg-fill);
 }
 
 .search-ico,

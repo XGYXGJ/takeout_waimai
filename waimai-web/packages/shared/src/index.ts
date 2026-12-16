@@ -7,3 +7,5 @@ export * from './location';
 export * from './amap';
 export * from './asset';
 export * from './brand';
+export * from './theme';
+export * from './droplet';

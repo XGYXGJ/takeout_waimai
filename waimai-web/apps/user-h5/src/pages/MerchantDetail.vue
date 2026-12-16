@@ -1,19 +1,21 @@
 <template>
   <div class="merchant-detail">
-    <van-nav-bar :title="merchant.shopName || '商家详情'" left-arrow @click-left="$router.back()">
-      <template #right>
-        <button
-          type="button"
-          class="nav-fav-btn pressable"
-          :class="{ active: merchantFavorited }"
-          :aria-label="merchantFavorited ? '取消收藏店铺' : '收藏店铺'"
-          @click="toggleShopFav"
-        >
-          <van-icon :name="merchantFavorited ? 'star' : 'star-o'" size="16" />
-          <span>{{ merchantFavorited ? '已收藏' : '收藏' }}</span>
-        </button>
-      </template>
-    </van-nav-bar>
+    <!-- 顶部悬浮圆形液态玻璃返回 & 收藏按钮 -->
+    <div class="detail-float-nav">
+      <button type="button" class="glass-circle-btn liquid-glass pressable" aria-label="返回" @click="$router.back()">
+        <van-icon name="arrow-left" size="18" />
+      </button>
+      <div class="detail-float-title liquid-glass ellipsis">{{ merchant.shopName || '商家详情' }}</div>
+      <button
+        type="button"
+        class="glass-circle-btn liquid-glass pressable"
+        :class="{ 'glass-circle-btn--active': merchantFavorited }"
+        :aria-label="merchantFavorited ? '取消收藏店铺' : '收藏店铺'"
+        @click="toggleShopFav"
+      >
+        <van-icon :name="merchantFavorited ? 'star' : 'star-o'" size="18" />
+      </button>
+    </div>
 
     <header class="shop" v-if="merchant.id">
       <div class="shop-main">
@@ -167,15 +169,19 @@
       </span>
     </section>
 
-    <!-- 购物车栏（点击左侧可展开店内已选明细，随时增减多规格商品） -->
-    <div class="cart-bar" v-if="totalQty > 0">
+    <!-- 悬浮液态玻璃购物车胶囊（点击左侧展开店内已选明细，宽屏右下角紧凑悬浮） -->
+    <div class="cart-bar liquid-glass-strong" v-if="totalQty > 0">
       <div class="cart-info" style="cursor:pointer;" @click="cartSheetVisible = true">
-        <span class="cart-total">¥{{ totalAmount.toFixed(2) }}</span>
-        <span class="cart-count">{{ totalQty }} 件 ▴</span>
-        <span class="cart-gap" v-if="gapToMin > 0">还差 ¥{{ gapToMin.toFixed(2) }} 起送</span>
+        <span class="cart-badge-circle">{{ totalQty }}</span>
+        <div class="cart-info-text">
+          <span class="cart-total">¥{{ totalAmount.toFixed(2) }}</span>
+          <span class="cart-count">{{ totalQty }} 件 ▴</span>
+          <span class="cart-gap" v-if="gapToMin > 0">还差 ¥{{ gapToMin.toFixed(2) }} 起送</span>
+        </div>
       </div>
       <van-button
         type="primary"
+        color="var(--wm-primary)"
         round
         :disabled="gapToMin > 0 || merchant.openStatus !== 1"
         @click="goCart"
@@ -1284,5 +1290,124 @@ onMounted(load);
   color: var(--wm-primary);
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* ==================== Apple Liquid Glass 升级覆写 ==================== */
+.detail-float-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.glass-circle-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--wm-text-1);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.glass-circle-btn--active {
+  color: var(--wm-amber);
+}
+
+.detail-float-title {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--wm-text-1);
+}
+
+.shop,
+.shop-subnav,
+.cat-block,
+.reviews-entry {
+  border-radius: var(--wm-radius-lg) !important;
+  border: 1px solid var(--wm-border) !important;
+  background: var(--wm-bg-card) !important;
+}
+
+.cat-tabs {
+  background: var(--wm-glass-bg) !important;
+  backdrop-filter: var(--wm-glass-blur);
+  -webkit-backdrop-filter: var(--wm-glass-blur);
+  border-bottom: 1px solid var(--wm-hairline);
+}
+
+.cart-bar.liquid-glass-strong {
+  left: 14px !important;
+  right: 14px !important;
+  bottom: calc(14px + env(safe-area-inset-bottom)) !important;
+  border-radius: 999px !important;
+  padding: 8px 10px 8px 12px !important;
+  background: var(--wm-glass-bg-strong) !important;
+  color: var(--wm-text-1) !important;
+}
+
+.cart-bar .cart-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cart-badge-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--wm-primary);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--wm-shadow-primary);
+  flex-shrink: 0;
+}
+
+.cart-info-text {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cart-bar .cart-total {
+  color: var(--wm-text-1) !important;
+  font-weight: 800;
+}
+
+.cart-bar .cart-count {
+  color: var(--wm-text-3) !important;
+}
+
+@media (min-width: 768px) {
+  .merchant-detail {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 0 18px 96px;
+  }
+
+  .cart-bar.liquid-glass-strong {
+    left: auto !important;
+    right: 26px !important;
+    bottom: 24px !important;
+    min-width: 320px;
+    max-width: 420px;
+  }
 }
 </style>

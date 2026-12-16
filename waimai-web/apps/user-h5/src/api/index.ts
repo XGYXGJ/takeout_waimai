@@ -37,8 +37,8 @@ export const apiRecommendPreference = (tags: string[]) => post('/recommend/prefe
 export const apiRecommendFeedback = (logId: number, action: 'click' | 'order' = 'click') =>
   post('/recommend/feedback', { logId, action });
 
-// 竞价大厅（首页「本周星选」展示位，价高者得）
-export const apiHallWinners = () => get('/merchant/hall/winners');
+// 竞价大厅（首页「本周星选」展示位，按定位配送半径过滤并按名次排序）
+export const apiHallWinners = (lng?: number, lat?: number) => get('/merchant/hall/winners', { lng, lat });
 // 竞价广告点击回传（CPC 扣费）
 export const apiAdClick = (campaignId: number, position?: number) =>
   post('/common/ad-click', null, { params: { campaignId, position } });

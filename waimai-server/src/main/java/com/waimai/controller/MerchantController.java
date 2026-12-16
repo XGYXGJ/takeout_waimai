@@ -216,11 +216,12 @@ public class MerchantController {
 
     /* ---------- 用户端：竞价大厅展示位（公开） ---------- */
 
-    /** 首页「本周星选」：当前周出价 Top3，价高者得 */
+    /** 首页「本周星选」：当前周出价按名次排序，按用户定位配送半径过滤并附带店铺照片与招牌菜 */
     @PublicApi
     @GetMapping("/hall/winners")
-    public R<?> hallWinners() {
-        return R.ok(bidHallService.winnersView());
+    public R<?> hallWinners(@RequestParam(required = false) Double lng,
+                            @RequestParam(required = false) Double lat) {
+        return R.ok(bidHallService.winnersView(lng, lat));
     }
 
     /* ---------- 商户端：竞价大厅 ---------- */
@@ -235,6 +236,14 @@ public class MerchantController {
     @PostMapping("/hall/offer")
     public R<Void> bidHallOffer(@RequestBody WebDTO.HallOfferReq req) {
         bidHallService.offer(UserContext.userId(), req.getAmount());
+        return R.ok();
+    }
+
+    /** 竞价上榜商户自选「本周星选」展示招牌菜（最多 3 道，传空数组恢复默认月销量最高） */
+    @RequireRole("MERCHANT")
+    @PostMapping("/hall/showcase")
+    public R<Void> bidHallShowcase(@RequestBody(required = false) WebDTO.HallShowcaseReq req) {
+        bidHallService.updateShowcaseDishes(UserContext.userId(), req == null ? null : req.getDishIds());
         return R.ok();
     }
 

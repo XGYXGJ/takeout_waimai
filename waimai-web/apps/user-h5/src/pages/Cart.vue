@@ -258,8 +258,8 @@
         />
       </section>
 
-      <!-- 提交 -->
-      <div class="submit-bar">
+      <!-- 悬浮液态玻璃结算条 -->
+      <div class="submit-bar liquid-glass-strong">
         <div class="total">
           <div>合计：<span class="price total-price">{{ money(totalAmount) }}</span></div>
           <div v-if="totalDiscount > 0" style="font-size:11px;color:#ff6034;margin-top:2px;">已优惠 ¥{{ money(totalDiscount) }}</div>
@@ -1588,5 +1588,39 @@ onMounted(load);
 
 .addr-edit {
   margin-left: var(--wm-space-3);
+}
+
+/* ==================== Apple Liquid Glass 升级覆写 ==================== */
+.card,
+.group-card {
+  border-radius: var(--wm-radius-lg) !important;
+  border: 1px solid var(--wm-border) !important;
+  background: var(--wm-bg-card) !important;
+}
+
+.submit-bar.liquid-glass-strong {
+  left: 14px !important;
+  right: 14px !important;
+  bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+  border-radius: 999px !important;
+  padding: 10px 12px 10px 18px !important;
+  background: var(--wm-glass-bg-strong) !important;
+  border: var(--wm-glass-border) !important;
+  box-shadow: var(--wm-glass-highlight), var(--wm-glass-shadow) !important;
+}
+
+@media (min-width: 768px) {
+  .cart-page {
+    max-width: 880px;
+    margin: 0 auto;
+    padding-bottom: 108px;
+  }
+
+  .submit-bar.liquid-glass-strong {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%);
+    width: min(840px, calc(100vw - 48px));
+  }
 }
 </style>

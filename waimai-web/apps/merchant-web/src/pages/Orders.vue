@@ -1,90 +1,129 @@
 <template>
-  <div>
-    <el-card>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
-        <el-tabs v-model="activeStatus" @tab-change="onTabChange" style="flex:1;min-width:420px;">
-          <el-tab-pane label="全部" name="" />
-          <el-tab-pane label="待接单" name="PAID" />
-          <el-tab-pane label="备餐中" name="ACCEPTED" />
-          <el-tab-pane label="待取餐" name="WAITING_PICKUP" />
-          <el-tab-pane label="配送中" name="DELIVERING" />
-          <el-tab-pane label="已完成" name="DELIVERED" />
-          <el-tab-pane label="已取消/退款" name="CANCELLED,REFUNDED" />
-        </el-tabs>
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-          <el-input
-            v-model="keyword"
-            size="small"
-            placeholder="搜订单号 / 备注 / 地址"
-            clearable
-            style="width:190px;"
-            @keyup.enter="onTabChange"
-            @clear="onTabChange"
-          />
-          <el-button size="small" type="primary" plain @click="onTabChange">查询</el-button>
-          <el-button size="small" plain :loading="loading" @click="load">刷新</el-button>
-          <el-button size="small" type="success" plain :loading="exporting" @click="onExportCsv">导出 CSV</el-button>
-        </div>
+  <div class="orders-page">
+    <!-- 1. 页头 -->
+    <header class="page-head">
+      <div class="head-left">
+        <h2 class="head-title">订单中心</h2>
+        <span class="head-count tabular-nums">共 {{ total }} 笔</span>
       </div>
+      <div class="head-actions">
+        <el-button size="small" plain :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" type="success" plain :loading="exporting" @click="onExportCsv">导出 CSV</el-button>
+      </div>
+    </header>
+
+    <!-- 2. 单行液态玻璃筛选条 -->
+    <section class="glass-filter-bar liquid-glass">
+      <div class="status-pills no-scrollbar">
+        <button
+          v-for="tab in statusTabs"
+          :key="tab.name"
+          type="button"
+          class="status-pill"
+          :class="{ active: activeStatus === tab.name }"
+          @click="selectStatus(tab.name)"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+      <div class="filter-right">
+        <el-input
+          v-model="keyword"
+          size="small"
+          placeholder="搜订单号 / 备注 / 地址"
+          clearable
+          style="width: 200px;"
+          @keyup.enter="onTabChange"
+          @clear="onTabChange"
+        />
+        <el-button size="small" type="primary" @click="onTabChange">查询</el-button>
+      </div>
+    </section>
+
+    <!-- 3. 22px 实底表格卡 -->
+    <el-card class="table-card">
       <el-table :data="orders" v-loading="loading">
         <el-table-column label="订单号 / 时间" width="180">
           <template #default="{ row }">
-            <div class="tabular-nums" style="font-weight:600;font-size:13px;">{{ row.orderNo }}</div>
-            <div class="tabular-nums" style="font-size:11.5px;color:#888;margin-top:2px;">{{ formatDateTime(row.createdAt) }}</div>
+            <div class="tabular-nums cell-strong">{{ row.orderNo }}</div>
+            <div class="tabular-nums cell-muted">{{ formatDateTime(row.createdAt) }}</div>
           </template>
         </el-table-column>
         <el-table-column label="所点菜品与规格" min-width="210">
           <template #default="{ row }">
-            <div v-if="(row.items || []).length" style="display:flex;flex-direction:column;gap:3px;">
-              <div v-for="(it, idx) in row.items" :key="idx" style="font-size:12.5px;line-height:1.4;">
+            <div v-if="(row.items || []).length" class="dish-stack">
+              <div v-for="(it, idx) in row.items" :key="idx" class="dish-line">
                 <span>{{ it.dishName || it.name }}</span>
                 <el-tag v-if="it.specText" size="small" type="warning" effect="plain" style="margin:0 4px;">{{ it.specText }}</el-tag>
-                <span style="color:#888;">×{{ it.quantity }}</span>
+                <span class="cell-muted-inline">×{{ it.quantity }}</span>
               </div>
             </div>
-            <span v-else style="color:#999;">—</span>
+            <span v-else class="cell-muted-inline">—</span>
           </template>
         </el-table-column>
         <el-table-column label="顾客与地址" min-width="190">
           <template #default="{ row }">
-            <div v-if="row.address?.contact || row.address?.phone" style="font-size:12.5px;font-weight:500;">
-              {{ row.address?.contact || '顾客' }} <span class="tabular-nums" style="color:#666;">{{ row.address?.phone || '' }}</span>
+            <div v-if="row.address?.contact || row.address?.phone" class="cell-buyer">
+              {{ row.address?.contact || '顾客' }} <span class="tabular-nums cell-muted-inline">{{ row.address?.phone || '' }}</span>
             </div>
-            <div style="font-size:12px;color:#666;" :title="row.addressText">{{ row.addressText || '—' }}</div>
-            <div v-if="row.remark" style="font-size:11.5px;color:#e67e22;margin-top:2px;">备注：{{ row.remark }}</div>
+            <div class="cell-addr" :title="row.addressText">{{ row.addressText || '—' }}</div>
+            <div v-if="row.remark" class="cell-remark">备注：{{ row.remark }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="金额 / 实得" width="120">
+        <el-table-column label="金额 / 实得" width="126">
           <template #default="{ row }">
-            <div class="tabular-nums" style="font-weight: 600">¥{{ Number(row.payAmount || 0).toFixed(2) }}</div>
-            <div class="tabular-nums" style="font-size:11.5px;color:#28a745;">预计 ¥{{ Number(row.merchantIncome || 0).toFixed(2) }}</div>
+            <div class="tabular-nums cell-strong">¥{{ Number(row.payAmount || 0).toFixed(2) }}</div>
+            <div class="tabular-nums cell-income">预计 ¥{{ Number(row.merchantIncome || 0).toFixed(2) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="状态" width="115">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
-            <div v-if="row.cancelReason" style="font-size:11px;color:#d93025;margin-top:3px;" :title="row.cancelReason">
+            <div v-if="row.cancelReason" class="cell-cancel" :title="row.cancelReason">
               {{ String(row.cancelReason).slice(0, 14) }}
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="176" fixed="right" align="right">
           <template #default="{ row }">
-            <el-button size="small" link type="primary" @click="openDetail(row.id)">详情</el-button>
-            <el-button v-if="row.status === 'PAID'" size="small" type="primary" :loading="actingId === row.id" :disabled="actingId !== null" @click="accept(row.id)">接单</el-button>
-            <el-button v-if="row.status === 'PAID'" size="small" type="danger" :loading="actingId === row.id" :disabled="actingId !== null" @click="reject(row.id)">拒单</el-button>
-            <el-button v-if="row.status === 'ACCEPTED'" size="small" type="success" :loading="actingId === row.id" :disabled="actingId !== null" @click="ready(row.id)">出餐</el-button>
+            <div class="row-actions">
+              <!-- 待接单有 3 个操作（接单 / 拒单 / 详情）：保留主操作 + 「更多 ▾」收拢 -->
+              <template v-if="row.status === 'PAID'">
+                <el-button size="small" type="primary" :loading="actingId === row.id" :disabled="actingId !== null" @click="accept(row.id)">接单</el-button>
+                <el-dropdown trigger="click" @command="(cmd: string) => onRowCommand(cmd, row)">
+                  <el-button size="small" plain>更多 ▾</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="detail">查看详情</el-dropdown-item>
+                      <el-dropdown-item command="reject" :disabled="actingId !== null" divided>
+                        <span style="color: var(--el-color-danger);">拒单并退款</span>
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </template>
+              <!-- 备餐中：出餐 + 详情（2 个按钮直接平铺） -->
+              <template v-else-if="row.status === 'ACCEPTED'">
+                <el-button size="small" type="success" :loading="actingId === row.id" :disabled="actingId !== null" @click="ready(row.id)">出餐</el-button>
+                <el-button size="small" plain @click="openDetail(row.id)">详情</el-button>
+              </template>
+              <!-- 其余状态仅详情 -->
+              <template v-else>
+                <el-button size="small" plain @click="openDetail(row.id)">详情</el-button>
+              </template>
+            </div>
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination
-        style="margin-top: 16px"
-        layout="total, prev, pager, next"
-        :total="total"
-        :page-size="10"
-        :current-page="page"
-        @current-change="onPage"
-      />
+      <div class="pager-wrap">
+        <el-pagination
+          layout="total, prev, pager, next"
+          :total="total"
+          :page-size="10"
+          :current-page="page"
+          @current-change="onPage"
+        />
+      </div>
     </el-card>
 
     <!-- 商户订单详情抽屉（完整菜品规格、顾客与骑手联系、费用分账与状态时间轴） -->
@@ -151,6 +190,24 @@ import { exportCsv, formatDateTime } from '@waimai/shared';
 import { apiMerchantOrders, apiOrderDetail, apiAcceptOrder, apiRejectOrder, apiReadyOrder } from '@/api';
 
 const activeStatus = ref('');
+const statusTabs = [
+  { label: '全部', name: '' },
+  { label: '待接单', name: 'PAID' },
+  { label: '备餐中', name: 'ACCEPTED' },
+  { label: '待取餐', name: 'WAITING_PICKUP' },
+  { label: '配送中', name: 'DELIVERING' },
+  { label: '已完成', name: 'DELIVERED' },
+  { label: '已取消/退款', name: 'CANCELLED,REFUNDED' },
+];
+function selectStatus(name: string) {
+  if (activeStatus.value === name) return;
+  activeStatus.value = name;
+  onTabChange();
+}
+function onRowCommand(cmd: string, row: any) {
+  if (cmd === 'detail') openDetail(row.id);
+  else if (cmd === 'reject') reject(row.id);
+}
 const keyword = ref('');
 const orders = ref<any[]>([]);
 const loading = ref(false);
@@ -328,3 +385,170 @@ onUnmounted(() => {
   window.removeEventListener('waimai:merchant-ws', onMerchantWs);
 });
 </script>
+
+<style scoped>
+.orders-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 4px;
+}
+
+.head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.head-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+  letter-spacing: -0.02em;
+}
+
+.head-count {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.glass-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 20px;
+  flex-wrap: wrap;
+}
+
+.status-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.status-pill {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.16s ease;
+}
+
+.status-pill:hover {
+  background: var(--app-bg-subtle);
+  color: var(--app-text-primary);
+}
+
+.status-pill.active {
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+  font-weight: 700;
+}
+
+.filter-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.table-card :deep(.el-card__body) {
+  padding: 16px 18px 18px !important;
+}
+
+.cell-strong {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--app-text-primary);
+}
+
+.cell-muted {
+  font-size: 11.5px;
+  color: var(--app-text-tertiary);
+  margin-top: 2px;
+}
+
+.cell-muted-inline {
+  color: var(--app-text-tertiary);
+}
+
+.dish-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dish-line {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--app-text-primary);
+}
+
+.cell-buyer {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--app-text-primary);
+}
+
+.cell-addr {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.cell-remark {
+  font-size: 11.5px;
+  color: var(--el-color-warning);
+  margin-top: 2px;
+}
+
+.cell-income {
+  font-size: 11.5px;
+  color: var(--el-color-success);
+}
+
+.cell-cancel {
+  font-size: 11px;
+  color: var(--el-color-danger);
+  margin-top: 3px;
+}
+
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pager-wrap {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+}
+</style>

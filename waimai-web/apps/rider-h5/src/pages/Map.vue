@@ -6,30 +6,57 @@
       </template>
     </van-nav-bar>
 
-    <div class="map-wrap">
-      <div id="map" class="map"></div>
-      <!-- 悬浮阶段与路径规划摘要条 -->
-      <div class="route-hud" v-if="routeSummary">
-        <span class="hud-phase" :class="isDelivering ? 'hud-phase--deliver' : 'hud-phase--pickup'">
-          {{ isDelivering ? '配送中' : '待取餐' }}
-        </span>
-        <span class="hud-text">{{ routeSummary }}</span>
+    <div class="map-dispatch-shell">
+      <div class="map-stage">
+        <div class="map-wrap">
+          <div id="map" class="map"></div>
+          <!-- 悬浮液态玻璃阶段与路径规划摘要条 -->
+          <div class="route-hud liquid-glass-strong" v-if="routeSummary">
+            <span class="hud-phase" :class="isDelivering ? 'hud-phase--deliver' : 'hud-phase--pickup'">
+              {{ isDelivering ? '配送中' : '待取餐' }}
+            </span>
+            <span class="hud-text">{{ routeSummary }}</span>
+          </div>
+
+          <!-- 三方图例悬浮液态玻璃胶囊 -->
+          <div class="legend liquid-glass">
+            <span class="lg"><i class="dot self"></i>我的位置</span>
+            <span class="lg" v-if="merchantInfo.shopName">
+              <i class="dot shop"></i>商家 {{ merchantInfo.shopName }}
+            </span>
+            <span class="lg">
+              <i class="dot user"></i>顾客 {{ customerInfo.contact || '收货人' }}
+            </span>
+            <span v-if="remainKm != null" class="lg dist">距目标 {{ remainKm }}km</span>
+          </div>
+        </div>
+
+        <!-- 液态玻璃底部快捷操作胶囊栏 -->
+        <div class="map-ops liquid-glass-strong">
+          <van-button size="small" round plain icon="chat-o" @click="go(`/chat/${orderId}`)">沟通</van-button>
+          <van-button
+            v-if="order?.status === 'WAITING_PICKUP'"
+            size="small"
+            round
+            type="primary"
+            color="var(--rider-primary)"
+            :loading="acting"
+            @click="doPickup"
+          >确认取餐</van-button>
+          <van-button
+            v-else-if="order?.status === 'DELIVERING'"
+            size="small"
+            round
+            type="success"
+            color="var(--rider-primary)"
+            :loading="acting"
+            @click="doDeliver"
+          >确认送达</van-button>
+          <van-button size="small" round plain icon="logistics" @click="go('/delivering')">进行中订单</van-button>
+        </div>
       </div>
-    </div>
 
-    <!-- 三方图例：骑手本人 / 商家 / 顾客 -->
-    <div class="legend">
-      <span class="lg"><i class="dot self"></i>我的位置</span>
-      <span class="lg" v-if="merchantInfo.shopName">
-        <i class="dot shop"></i>商家 {{ merchantInfo.shopName }}
-      </span>
-      <span class="lg">
-        <i class="dot user"></i>顾客 {{ customerInfo.contact || '收货人' }}
-      </span>
-      <span v-if="remainKm != null" class="lg dist">距目标 {{ remainKm }}km</span>
-    </div>
-
-    <div class="map-controls">
+      <div class="map-controls">
       <!-- 路径规划信息卡 -->
       <section class="panel-card route-plan-card">
         <div class="panel-head">
@@ -163,35 +190,12 @@
           <div class="goods-title">餐品明细（共 {{ totalItemQty }} 件）</div>
           <div class="goods-row" v-for="(it, idx) in orderItems" :key="idx">
             <span class="goods-name">
-              {{ it.dishName }}<span v-if="it.specText" style="color:#ff6034;font-size:11px;">（{{ it.specText }}）</span>
+              {{ it.dishName }}<span v-if="it.specText" style="color: var(--rider-amber); font-size: 11px;">（{{ it.specText }}）</span>
             </span>
             <span class="goods-qty">× {{ it.quantity }}</span>
           </div>
         </div>
       </section>
-
-      <!-- 快捷操作栏 -->
-      <div class="map-ops">
-        <van-button size="small" round plain icon="chat-o" @click="go(`/chat/${orderId}`)">沟通</van-button>
-        <van-button
-          v-if="order?.status === 'WAITING_PICKUP'"
-          size="small"
-          round
-          type="primary"
-          color="var(--rider-primary)"
-          :loading="acting"
-          @click="doPickup"
-        >确认取餐</van-button>
-        <van-button
-          v-else-if="order?.status === 'DELIVERING'"
-          size="small"
-          round
-          type="success"
-          color="var(--rider-primary)"
-          :loading="acting"
-          @click="doDeliver"
-        >确认送达</van-button>
-        <van-button size="small" round plain icon="logistics" @click="go('/delivering')">进行中订单</van-button>
       </div>
     </div>
   </div>
@@ -209,6 +213,9 @@ import {
   getSavedLocation,
   locationLabel,
   convertWgs84ToGcj02,
+  resolveTheme,
+  subscribeTheme,
+  type ResolvedTheme,
 } from '@waimai/shared';
 import {
   apiReportLocation,
@@ -255,6 +262,11 @@ let secondaryPolyline: any = null;
 let timer: number | null = null;
 let geoWatch: number | null = null;
 let unmounted = false;
+let unsubTheme: (() => void) | null = null;
+
+function mapStyleFor(theme: ResolvedTheme) {
+  return theme === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal';
+}
 
 /** 骑手当前位置 */
 let selfLng: number | null = null;
@@ -355,7 +367,10 @@ function buildPinHtml(kind: 'self' | 'shop' | 'user', label: string) {
 function initMap() {
   if (!(window as any).AMap) return;
   const A = (window as any).AMap;
-  map = new A.Map('map', { zoom: 13 });
+  map = new A.Map('map', {
+    zoom: 13,
+    mapStyle: mapStyleFor(resolveTheme()),
+  });
 
   // 1) 商家取餐点 Marker
   if (hasShop()) {
@@ -752,6 +767,9 @@ function initSelfPosition() {
 
 onMounted(async () => {
   unmounted = false;
+  unsubTheme = subscribeTheme(({ resolved }) => {
+    map?.setMapStyle?.(mapStyleFor(resolved));
+  });
   ws.connect();
   await Promise.all([
     loadOrder(),
@@ -797,6 +815,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   unmounted = true;
+  unsubTheme?.();
   stopSimulate();
   if (geoWatch != null) navigator.geolocation.clearWatch(geoWatch);
   ws.close();
@@ -809,7 +828,7 @@ onUnmounted(() => {
 .map-page {
   min-height: 100vh;
   background: var(--rider-bg-page);
-  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
 }
 
 .nav-fit {
@@ -819,32 +838,36 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+.map-dispatch-shell {
+  display: flex;
+  flex-direction: column;
+}
+
+.map-stage {
+  position: relative;
+}
+
 .map-wrap {
   position: relative;
 }
 
 .map {
   width: 100%;
-  height: 44vh;
-  min-height: 260px;
+  height: 46vh;
+  min-height: 280px;
 }
 
 .route-hud {
   position: absolute;
-  top: 10px;
+  top: 12px;
   left: 12px;
   right: 12px;
   z-index: 10;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
-  border: 0.5px solid rgba(0, 0, 0, 0.06);
+  padding: 9px 13px;
+  border-radius: 18px;
 }
 
 .hud-phase {
@@ -873,17 +896,21 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-/* 三方图例 */
+/* 三方图例悬浮玻璃条 */
 .legend {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  padding: 10px 14px;
-  font-size: 12px;
-  color: var(--rider-text-2);
-  background: var(--rider-bg-card);
-  border-bottom: 0.5px solid var(--rider-hairline);
+  gap: 8px 12px;
+  padding: 8px 13px;
+  border-radius: 16px;
+  font-size: 11.5px;
+  color: var(--rider-text-1);
 }
 
 .lg {
@@ -919,17 +946,17 @@ onUnmounted(() => {
 
 /* 卡片区 */
 .map-controls {
-  padding: 10px 12px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .panel-card {
-  padding: 13px 14px;
+  padding: 15px 15px;
   background: var(--rider-bg-card);
-  border-radius: 16px;
-  border: 0.5px solid var(--rider-hairline);
+  border-radius: var(--rider-radius-lg);
+  border: 1px solid var(--rider-border);
   box-shadow: var(--rider-shadow-1);
 }
 
@@ -990,14 +1017,14 @@ onUnmounted(() => {
   align-items: center;
   gap: 9px;
   padding: 9px 10px;
-  border-radius: 12px;
-  background: var(--rider-bg-page);
+  border-radius: 14px;
+  background: var(--rider-bg-fill);
   border: 1px solid transparent;
 }
 
 .leg-item.active {
-  background: #f0f9ff;
-  border-color: rgba(0, 122, 255, 0.25);
+  background: var(--rider-blue-50);
+  border-color: rgba(10, 132, 255, 0.30);
 }
 
 .leg-tag {
@@ -1168,12 +1195,12 @@ onUnmounted(() => {
 }
 
 .phone-chip--shop {
-  background: rgba(255, 122, 0, 0.12);
-  color: #c25700;
+  background: var(--rider-amber-50);
+  color: var(--rider-amber-text);
 }
 
 .phone-chip--user {
-  background: rgba(36, 180, 90, 0.12);
+  background: var(--rider-primary-soft);
   color: var(--rider-primary-dark);
 }
 
@@ -1181,9 +1208,9 @@ onUnmounted(() => {
 .remark-box {
   margin-top: 8px;
   padding: 9px 11px;
-  border-radius: 12px;
-  background: #fffaf0;
-  border: 0.5px solid rgba(255, 149, 0, 0.3);
+  border-radius: 14px;
+  background: var(--rider-amber-50);
+  border: 1px solid rgba(255, 149, 0, 0.28);
   cursor: pointer;
 }
 
@@ -1199,7 +1226,7 @@ onUnmounted(() => {
   gap: 4px;
   font-size: 11.5px;
   font-weight: 700;
-  color: #b45309;
+  color: var(--rider-amber-text);
 }
 
 .remark-toggle {
@@ -1207,7 +1234,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 2px;
   font-size: 11px;
-  color: #d97706;
+  color: var(--rider-amber-text);
   font-weight: 600;
 }
 
@@ -1215,7 +1242,7 @@ onUnmounted(() => {
   margin: 5px 0 0;
   font-size: 12.5px;
   line-height: 1.5;
-  color: #5c3702;
+  color: var(--rider-text-1);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -1254,9 +1281,77 @@ onUnmounted(() => {
 }
 
 .map-ops {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 40;
   display: flex;
   gap: 10px;
   justify-content: center;
-  padding: 4px 0 8px;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 999px;
+}
+
+.map-ops :deep(.van-button) {
+  height: 36px;
+  padding: 0 14px;
+  font-weight: 600;
+}
+
+@media (min-width: 768px) {
+  .map-page {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding-bottom: 20px;
+  }
+
+  .map-dispatch-shell {
+    display: grid;
+    grid-template-columns: minmax(340px, 410px) minmax(0, 1fr);
+    gap: 16px;
+    padding: 12px 4px 0;
+    align-items: start;
+  }
+
+  .map-controls {
+    order: 1;
+    padding: 0;
+  }
+
+  .map-stage {
+    order: 2;
+    position: sticky;
+    top: 60px;
+    height: calc(100vh - 80px);
+    min-height: 500px;
+    border-radius: 26px;
+    overflow: hidden;
+    border: 1px solid var(--rider-border);
+    box-shadow: var(--rider-shadow-2);
+    background: var(--rider-bg-card);
+  }
+
+  .map-wrap {
+    height: 100%;
+  }
+
+  .map {
+    height: 100%;
+    min-height: 500px;
+  }
+
+  .legend {
+    bottom: 76px;
+  }
+
+  .map-ops {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 14px;
+    z-index: 15;
+  }
 }
 </style>

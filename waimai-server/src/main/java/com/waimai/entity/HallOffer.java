@@ -28,4 +28,7 @@ public class HallOffer {
 
     /** 最近改价时间 */
     private LocalDateTime updatedAt;
+
+    /** 商户自选展示招牌菜 ID 列表（最多 3 道，英文逗号分隔；空则默认按月销量最高取前 3） */
+    private String showcaseDishIds;
 }

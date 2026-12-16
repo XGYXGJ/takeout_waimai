@@ -27,4 +27,7 @@ public class HallWinner {
     private Integer rankNo;
 
     private LocalDateTime settledAt;
+
+    /** 中标商户自选展示招牌菜 ID 列表（最多 3 道，英文逗号分隔） */
+    private String showcaseDishIds;
 }

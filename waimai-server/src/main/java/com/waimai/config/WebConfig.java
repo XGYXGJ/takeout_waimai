@@ -3,6 +3,7 @@ package com.waimai.config;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.client.RestTemplate;
@@ -34,6 +35,22 @@ public class WebConfig implements WebMvcConfigurer {
         return new RestTemplate(factory);
     }
 
+    /**
+     * 通用业务异步线程池（替代 Spring Boot 因自定义 Executor Bean 退避掉的默认 applicationTaskExecutor）。
+     * 标记 @Primary 确保 BehaviorStatsService / RecommendService / RiderService 在未开启 -parameters 编译时也能唯一注入。
+     */
+    @Primary
+    @Bean(name = {"applicationTaskExecutor", "taskExecutor"})
+    public ThreadPoolTaskExecutor applicationTaskExecutor() {
+        ThreadPoolTaskExecutor exec = new ThreadPoolTaskExecutor();
+        exec.setCorePoolSize(8);
+        exec.setMaxPoolSize(32);
+        exec.setQueueCapacity(200);
+        exec.setThreadNamePrefix("task-");
+        exec.setWaitForTasksToCompleteOnShutdown(false);
+        return exec;
+    }
+
     /** AI SSE 流式输出独立异步线程池，避免流式生成长时间占用 Tomcat 工作线程 */
     @Bean("aiStreamExecutor")
     public ThreadPoolTaskExecutor aiStreamExecutor() {
@@ -43,7 +60,6 @@ public class WebConfig implements WebMvcConfigurer {
         exec.setQueueCapacity(100);
         exec.setThreadNamePrefix("ai-sse-");
         exec.setWaitForTasksToCompleteOnShutdown(false);
-        exec.initialize();
         return exec;
     }
 

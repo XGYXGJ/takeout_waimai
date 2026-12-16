@@ -55,9 +55,31 @@
         </template>
       </van-cell>
       <van-cell title="售后工单（只读）" is-link @click="openTickets" />
+      <van-cell title="历史配送记录" is-link @click="router.push('/history')" />
       <van-cell title="订单沟通" is-link @click="router.push('/messages')" />
       <van-cell title="修改密码" is-link @click="openPwdSheet" />
     </van-cell-group>
+
+    <!-- 外观主题切换（浅色 / 暗色 / 跟随系统） -->
+    <div class="theme-card liquid-card">
+      <div class="theme-head">
+        <span class="theme-title">外观模式</span>
+        <span class="theme-sub">晴空晶透 · 浅暗双模</span>
+      </div>
+      <div class="theme-seg">
+        <button
+          v-for="opt in themeOptions"
+          :key="opt.value"
+          type="button"
+          class="theme-opt pressable"
+          :class="{ active: themePref === opt.value }"
+          @click="(e) => chooseTheme(opt.value, e)"
+        >
+          <span>{{ opt.icon }}</span>
+          <span>{{ opt.label }}</span>
+        </button>
+      </div>
+    </div>
 
     <div class="logout-wrap">
       <van-button round block plain type="danger" @click="doLogout">退出登录</van-button>
@@ -100,11 +122,32 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
-import { clearAuth, logoutServer, apiChangePassword, getToken, parseJwt } from '@waimai/shared';
+import {
+  clearAuth,
+  logoutServer,
+  apiChangePassword,
+  getToken,
+  parseJwt,
+  getThemePreference,
+  setThemePreference,
+  subscribeTheme,
+  type ThemePreference,
+} from '@waimai/shared';
 import { apiRiderInfo, apiImTickets, apiSetOnline, apiAnnouncements, apiRiderWallet } from '@/api';
 
 const router = useRouter();
 const info = ref<any>(null);
+const themePref = ref<ThemePreference>(getThemePreference());
+const themeOptions: { value: ThemePreference; icon: string; label: string }[] = [
+  { value: 'light', icon: '☀️', label: '浅色' },
+  { value: 'dark', icon: '🌙', label: '暗色' },
+  { value: 'system', icon: '🖥️', label: '跟随系统' },
+];
+function chooseTheme(pref: ThemePreference, e?: MouseEvent) {
+  setThemePreference(pref, e);
+  themePref.value = pref;
+}
+let unsubTheme: (() => void) | null = null;
 const annUnread = ref(0);
 const walletBalance = ref(0);
 const walletBalanceText = computed(() => Number(walletBalance.value || 0).toFixed(2));
@@ -238,18 +281,84 @@ onMounted(() => {
   load();
   loadAnnUnread();
   window.addEventListener('waimai:rider-ann-unread', onAnnUnreadEvent);
+  unsubTheme = subscribeTheme(({ pref }) => {
+    themePref.value = pref;
+  });
 });
 
 onUnmounted(() => {
   window.removeEventListener('waimai:rider-ann-unread', onAnnUnreadEvent);
+  unsubTheme?.();
 });
 </script>
 
 <style scoped>
 .me-page {
   min-height: 100vh;
-  padding-bottom: calc(74px + env(safe-area-inset-bottom));
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
   background: var(--rider-bg-page);
+}
+
+@media (min-width: 768px) {
+  .me-page {
+    max-width: 680px;
+    margin: 0 auto;
+    padding-bottom: 32px;
+  }
+}
+
+.theme-card {
+  margin: 0 12px 12px;
+  padding: 14px 16px;
+}
+
+.theme-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.theme-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--rider-text-1);
+}
+
+.theme-sub {
+  font-size: 11.5px;
+  color: var(--rider-text-3);
+}
+
+.theme-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--rider-bg-fill);
+}
+
+.theme-opt {
+  height: 36px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--rider-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.theme-opt.active {
+  background: var(--rider-bg-card);
+  color: var(--rider-primary);
+  box-shadow: var(--rider-shadow-1);
 }
 
 .id-card {

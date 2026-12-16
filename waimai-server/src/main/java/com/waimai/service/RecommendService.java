@@ -154,8 +154,8 @@ public class RecommendService {
         // 1. HOT：附近商家按月销量热门菜品
         recallHot(pool, nearIds);
 
-        // 2. ITEMCF：近 90 天下单菜品 → Redis 相似菜
-        if (userId != null) recallItemCf(pool, userId);
+        // 2. RECENT：近 7 天最近常点（按频次 + 时间衰减召回附近在售菜品）
+        if (userId != null) recallRecentFrequent(pool, userId, nearIds);
 
         // 3. USERCF（新）：Python 批量写入的 UserCF 推荐
         if (userId != null) recallUserCf(pool, userId);
@@ -194,24 +194,37 @@ public class RecommendService {
         hot.forEach(d -> putPool(pool, d, "HOT", 1.0));
     }
 
-    private void recallItemCf(Map<Long, ScoredDish> pool, Long userId) {
-        List<UserBehavior> orders = userBehaviorMapper.selectList(new QueryWrapper<UserBehavior>()
-                .eq("user_id", userId).eq("action", "ORDER")
-                .ge("created_at", LocalDateTime.now().minusDays(90)));
-        Set<Long> seeds = orders.stream().map(UserBehavior::getDishId)
-                .filter(Objects::nonNull).collect(Collectors.toSet());
-        for (Long seed : seeds) {
-            List<String> sim = redis.opsForList().range("dish:sim:" + seed, 0, 19);
-            if (sim == null) continue;
-            for (String s : sim) {
-                try {
-                    Long did = Long.valueOf(s.split(":")[0]);
-                    double score = Double.parseDouble(s.split(":")[1]);
-                    Dish d = dishMapper.selectById(did);
-                    if (d != null && d.getStatus() == 1) putPool(pool, d, "ITEMCF", score);
-                } catch (Exception ignore) { }
-            }
+    /** 近 7 天「最近常点」：统计用户近 7 天下单/加购频次与新鲜度，仅召回附近可配送且在售的菜品 */
+    private void recallRecentFrequent(Map<Long, ScoredDish> pool, Long userId, Set<Long> nearIds) {
+        LocalDateTime now = LocalDateTime.now();
+        List<UserBehavior> behaviors = userBehaviorMapper.selectList(new QueryWrapper<UserBehavior>()
+                .eq("user_id", userId)
+                .in("action", List.of("ORDER", "CART"))
+                .ge("created_at", now.minusDays(7))
+                .orderByDesc("created_at")
+                .last("limit 200"));
+        if (behaviors == null || behaviors.isEmpty()) return;
+
+        Map<Long, Double> scoreByDish = new LinkedHashMap<>();
+        for (UserBehavior b : behaviors) {
+            if (b.getDishId() == null) continue;
+            double baseWeight = "ORDER".equalsIgnoreCase(b.getAction()) ? 3.0 : 1.0;
+            long hoursAgo = b.getCreatedAt() == null ? 24L
+                    : Math.max(0L, java.time.Duration.between(b.getCreatedAt(), now).toHours());
+            double decay = Math.exp(-hoursAgo / 72.0); // 3 天半衰，越近权重越高
+            scoreByDish.merge(b.getDishId(), baseWeight * (0.5 + 0.5 * decay), Double::sum);
         }
+
+        scoreByDish.entrySet().stream()
+                .sorted((a, b) -> Double.compare(b.getValue(), a.getValue()))
+                .limit(20)
+                .forEach(e -> {
+                    Dish d = dishMapper.selectById(e.getKey());
+                    if (d != null && Integer.valueOf(1).equals(d.getStatus())
+                            && (nearIds.isEmpty() || nearIds.contains(d.getMerchantId()))) {
+                        putPool(pool, d, "RECENT", e.getValue());
+                    }
+                });
     }
 
     private void recallUserCf(Map<Long, ScoredDish> pool, Long userId) {
@@ -400,6 +413,7 @@ public class RecommendService {
     private static double sourceWeight(String source) {
         return switch (source) {
             case "USERCF"  -> 0.45;
+            case "RECENT"  -> 0.42;
             case "ITEMCF"  -> 0.40;
             case "TAG"     -> 0.25;
             case "HOT"     -> 0.15;
@@ -411,7 +425,7 @@ public class RecommendService {
     private static String defaultReasonOf(String source) {
         return switch (source) {
             case "USERCF" -> "与你口味相似的食客都在点";
-            case "ITEMCF" -> "和你常点的菜品很搭配";
+            case "RECENT", "ITEMCF" -> "近 7 天常点，再来一份";
             case "TAG"    -> "精准匹配你的口味偏好";
             case "GEO"    -> "附近配送范围内的口碑热菜";
             default       -> "近期热门，很多人都在点";
