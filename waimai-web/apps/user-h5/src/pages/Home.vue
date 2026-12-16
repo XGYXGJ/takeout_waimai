@@ -160,14 +160,17 @@
         </div>
       </section>
 
-      <!-- 本周星选（按竞价名次排序，仅展示附近可配送门店；展示店铺照片及最多 3 道招牌菜，无 TOP 标签） -->
+      <!-- 本周星选（按当前城市展示当选前 3 名；展示店铺照片及最多 3 道招牌菜，无 TOP 标签） -->
       <section class="star-strip" v-if="winners.length">
         <div class="strip-head">
           <span class="strip-title">
             <van-icon name="medal" size="14" class="strip-icon" />
             本周星选
+            <span v-if="starCity" class="strip-city-tag">{{ starCity }}</span>
           </span>
-          <span class="strip-sub">附近优选好店</span>
+          <button type="button" class="strip-more-btn pressable" @click="router.push('/star-hall')">
+            星选专场 ›
+          </button>
         </div>
         <div class="star-row no-scrollbar">
           <article
@@ -466,6 +469,7 @@ const locationText = ref(cachedLocation ? locationLabel(cachedLocation) : '定�
 const categories = ref<any[]>([]);
 const recommends = ref<RecommendItem[]>([]);
 const winners = ref<any[]>([]);
+const starCity = ref('');
 const merchants = ref<any[]>([]);
 const loading = ref(true);
 const sortType = ref('综合');
@@ -667,10 +671,13 @@ function filterCategory(id?: number) {
 }
 
 function goMerchant(id: number, source: TrafficSource = 'HOME_HALL') {
+  rememberShopSource(id, source);
   router.push({ path: `/merchant/${id}`, query: { source } });
 }
 
 function goStarDish(merchantId: number, dishId: number) {
+  rememberShopSource(merchantId, 'STAR_HALL');
+  trackTrafficEvent({ merchantId, eventType: 'ENTER', source: 'STAR_HALL', dishId });
   router.push({ path: `/merchant/${merchantId}/dish/${dishId}`, query: { source: 'STAR_HALL' } });
 }
 
@@ -755,10 +762,27 @@ function clickRecommend(r: any) {
   goMerchant(r.merchantId, 'RECOMMEND');
 }
 
+function extractCityFromText(text?: string): string | undefined {
+  if (!text) return undefined;
+  const m = text.match(/(?:省|自治区)?([\u4e00-\u9fa5]{2,6}?市)/);
+  if (m?.[1]) {
+    const hit = m[1];
+    const idx = hit.lastIndexOf('省');
+    return idx >= 0 ? hit.slice(idx + 1) : hit;
+  }
+  return undefined;
+}
+
 async function loadWinners() {
   try {
-    const data: any = await apiHallWinners(lng.value, lat.value);
-    winners.value = data || [];
+    const loc = getSavedLocation();
+    const res: any = await apiHallWinners(lng.value, lat.value, extractCityFromText(loc?.text || locationText.value));
+    if (Array.isArray(res)) {
+      winners.value = res;
+    } else {
+      starCity.value = res?.city || '';
+      winners.value = Array.isArray(res?.winners) ? res.winners : [];
+    }
     trackImpressions(
       winners.value
         .filter((w: any) => w.merchantId)
@@ -1554,6 +1578,26 @@ onUnmounted(() => {
 .strip-sub {
   font-size: 11.5px;
   color: var(--wm-text-3);
+}
+
+.strip-city-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.strip-more-btn {
+  border: none;
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .star-row {

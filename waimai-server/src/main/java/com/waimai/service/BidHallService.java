@@ -3,36 +3,38 @@ package com.waimai.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.waimai.common.exception.BizException;
 import com.waimai.common.util.GeoUtil;
-import com.waimai.entity.Dish;
-import com.waimai.entity.HallOffer;
-import com.waimai.entity.HallWinner;
-import com.waimai.entity.Merchant;
-import com.waimai.mapper.DishMapper;
-import com.waimai.mapper.HallOfferMapper;
-import com.waimai.mapper.HallWinnerMapper;
-import com.waimai.mapper.MerchantMapper;
+import com.waimai.entity.*;
+import com.waimai.mapper.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.WeekFields;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * 竞价大厅：首页「本周星选」每周固定展示位，商户按自然周出价。
- * 排序规则：出价高者上榜（价高者得），同价按首次出价时间先后（先到先得）。
- * 榜单实时生效：商户改价立刻影响排名；上榜商户可自选最多 3 道招牌菜展示（默认按月销量最高 3 道）；
- * 用户端按定位配送半径过滤附近门店；每周一凌晨把上一周最终榜单结算存档到 hall_winner。
+ * 本周当选（原竞价大厅）：以城市为单位，每周每城固定前 3 个首页/星选专场展示位。
+ *
+ * 规则：
+ * 1. 按城市独立分榜，用户端只展示当前城市的本周当选前三名；
+ * 2. 商户出价只能竞选【下周】展示位（密封竞价：商户端不展示其他商户的出价金额，只展示实时排名与是否入围前 3）；
+ * 3. 本周当选商户可在展示位自由选择最多 3 道在售招牌菜（默认按月销量最高 3 道）；
+ * 4. 每周一凌晨自动将新一周（上周参与下周竞选的出价）按城市 Top 3 固化为当周当选名单（hall_winner）；
+ * 5. 同步提供星选渠道（STAR_HALL）点击进入人数、加购、下单转化率与分门店漏斗分析。
  */
 @Service
 @RequiredArgsConstructor
 public class BidHallService {
 
-    /** 每周展示位数（首页星选位数量） */
+    /** 每周每城展示位数 */
     public static final int SLOTS = 3;
 
     /** 招牌菜展示数量上限 */
@@ -41,10 +43,17 @@ public class BidHallService {
     /** 单次出价上限（元/周） */
     private static final double MAX_AMOUNT = 99999;
 
+    private static final String DEFAULT_CITY = "默认城市";
+    private static final Pattern CITY_PATTERN = Pattern.compile("(?:省|自治区)?([\\u4e00-\\u9fa5]{2,6}?市)");
+    private static final Set<String> EXCLUDED_ORDER_STATUS = Set.of("PENDING_PAYMENT", "CANCELLED", "REFUNDED");
+    private static final DateTimeFormatter MD_FMT = DateTimeFormatter.ofPattern("MM-dd");
+
     private final HallOfferMapper offerMapper;
     private final HallWinnerMapper winnerMapper;
     private final MerchantMapper merchantMapper;
     private final DishMapper dishMapper;
+    private final ShopTrafficEventMapper trafficMapper;
+    private final OrdersMapper ordersMapper;
     private final SysConfigService sysConfigService;
 
     private int currentSlots() {
@@ -62,9 +71,14 @@ public class BidHallService {
 
     /* ---------- 周标识 ---------- */
 
-    /** 当前自然周标识，ISO 周（周一为一周开始），如 2026-W41 */
+    /** 当前自然周标识，ISO 周（周一为一周开始），如 2026-W51 */
     public String currentWeekKey() {
         return weekKeyOf(LocalDate.now());
+    }
+
+    /** 下一自然周标识（商户出价目标周） */
+    public String nextWeekKey() {
+        return weekKeyOf(LocalDate.now().plusWeeks(1));
     }
 
     public String lastWeekKey() {
@@ -77,34 +91,203 @@ public class BidHallService {
         return String.format("%d-W%02d", year, week);
     }
 
+    /* ---------- 城市解析 ---------- */
+
+    public String normalizeCity(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String s = raw.trim();
+        if (DEFAULT_CITY.equals(s)) return DEFAULT_CITY;
+        Matcher m = CITY_PATTERN.matcher(s);
+        if (m.find()) {
+            String hit = m.group(1);
+            // 去除可能误粘连的省名，如 "广东省广州市" -> "广州市"
+            int idx = hit.lastIndexOf('省');
+            if (idx >= 0 && idx + 1 < hit.length()) hit = hit.substring(idx + 1);
+            return hit;
+        }
+        // 直辖市/简称补齐“市”
+        if (!s.endsWith("市") && s.length() >= 2 && s.length() <= 4) {
+            return s + "市";
+        }
+        return s;
+    }
+
+    /** 根据商户地址/坐标提取所属城市 */
+    public String cityOf(Merchant m) {
+        if (m == null) return DEFAULT_CITY;
+        String byAddr = normalizeCity(m.getAddress());
+        if (byAddr != null && !byAddr.isBlank()) return byAddr;
+        if (m.getLng() != null && m.getLat() != null) {
+            String byCoord = guessCityByCoord(m.getLng().doubleValue(), m.getLat().doubleValue());
+            if (byCoord != null) return byCoord;
+        }
+        return DEFAULT_CITY;
+    }
+
+    private String guessCityByCoord(double lng, double lat) {
+        if (lat >= 39.4 && lat <= 41.1 && lng >= 115.4 && lng <= 117.6) return "北京市";
+        if (lat >= 30.6 && lat <= 31.9 && lng >= 120.8 && lng <= 122.2) return "上海市";
+        if (lat >= 22.8 && lat <= 23.9 && lng >= 112.9 && lng <= 114.1) return "广州市";
+        if (lat >= 22.4 && lat <= 22.85 && lng >= 113.7 && lng <= 114.65) return "深圳市";
+        if (lat >= 29.9 && lat <= 30.6 && lng >= 119.7 && lng <= 120.7) return "杭州市";
+        if (lat >= 30.2 && lat <= 31.1 && lng >= 103.5 && lng <= 104.6) return "成都市";
+        if (lat >= 30.2 && lat <= 31.1 && lng >= 113.7 && lng <= 114.8) return "武汉市";
+        return null;
+    }
+
+    /** 推断用户当前所在城市：优先显式传参 -> 最近营业商户所属城市 -> 坐标推算 -> 当前有星选的默认城市 */
+    private String resolveUserCity(String cityParam, Double lng, Double lat) {
+        String explicit = normalizeCity(cityParam);
+        if (explicit != null && !explicit.isBlank()) return explicit;
+
+        if (lng != null && lat != null) {
+            List<Merchant> open = merchantMapper.selectList(
+                    new QueryWrapper<Merchant>().eq("audit_status", 1).eq("open_status", 1));
+            Merchant nearest = null;
+            double bestDist = Double.MAX_VALUE;
+            for (Merchant m : open) {
+                if (m.getLng() == null || m.getLat() == null) continue;
+                double d = GeoUtil.distanceKm(lng, lat, m.getLng().doubleValue(), m.getLat().doubleValue());
+                if (d < bestDist) {
+                    bestDist = d;
+                    nearest = m;
+                }
+            }
+            if (nearest != null && bestDist <= 60.0) {
+                return cityOf(nearest);
+            }
+            String guessed = guessCityByCoord(lng, lat);
+            if (guessed != null) return guessed;
+        }
+
+        // 无定位时取当前周当选记录最多的城市
+        List<HallWinner> cur = winnerMapper.selectList(new QueryWrapper<HallWinner>()
+                .eq("week_key", currentWeekKey()).orderByAsc("rank_no"));
+        if (!cur.isEmpty() && cur.get(0).getCity() != null && !cur.get(0).getCity().isBlank()) {
+            return cur.get(0).getCity();
+        }
+        return DEFAULT_CITY;
+    }
+
+    /**
+     * 平滑迁移：
+     * 1) 给历史没有填充城市的 hall_offer / hall_winner 补全所属城市；
+     * 2) 若当前周 hall_winner 尚未结算但 hall_offer 已有当前周出价（升级前的实时出价数据），
+     *    自动按城市 Top 3 固化到 hall_winner，确保首页「本周当选」无缝衔接。
+     */
+    private void ensureCityAndCurrentWeekReady() {
+        List<HallOffer> unTaggedOffers = offerMapper.selectList(new QueryWrapper<HallOffer>()
+                .and(w -> w.isNull("city").or().eq("city", "").or().eq("city", DEFAULT_CITY)));
+        for (HallOffer o : unTaggedOffers) {
+            Merchant m = merchantMapper.selectById(o.getMerchantId());
+            String c = cityOf(m);
+            if (!c.equals(o.getCity())) {
+                o.setCity(c);
+                offerMapper.updateById(o);
+            }
+        }
+        List<HallWinner> unTaggedWinners = winnerMapper.selectList(new QueryWrapper<HallWinner>()
+                .and(w -> w.isNull("city").or().eq("city", "").or().eq("city", DEFAULT_CITY)));
+        for (HallWinner w : unTaggedWinners) {
+            Merchant m = merchantMapper.selectById(w.getMerchantId());
+            String c = cityOf(m);
+            if (!c.equals(w.getCity())) {
+                w.setCity(c);
+                winnerMapper.updateById(w);
+            }
+        }
+
+        String curWeek = currentWeekKey();
+        Long curWinnerCnt = winnerMapper.selectCount(new QueryWrapper<HallWinner>().eq("week_key", curWeek));
+        if (curWinnerCnt == null || curWinnerCnt == 0) {
+            Long curOfferCnt = offerMapper.selectCount(new QueryWrapper<HallOffer>().eq("week_key", curWeek));
+            if (curOfferCnt != null && curOfferCnt > 0) {
+                settleWeek(curWeek);
+            }
+        }
+    }
+
     /* ---------- 商户端 ---------- */
 
-    /** 商户视角：本周标识 + 实时榜单 + 我的出价、排名与招牌菜展示配置 */
+    /**
+     * 商户视角「本周当选 + 下周密封竞选」：
+     * - 严格限定在当前商户所属城市；
+     * - 本周当选：展示本城当前生效的前 3 家餐厅（若本店在列可配置 3 道招牌菜）；
+     * - 下周竞选：密封竞价，只展示排名与是否入围前 3，**隐藏其他商户出价金额**。
+     */
     public Map<String, Object> merchantView(Long merchantUserId) {
+        ensureCityAndCurrentWeekReady();
         Merchant m = merchantOf(merchantUserId);
-        String week = currentWeekKey();
+        String city = cityOf(m);
+        String curWeek = currentWeekKey();
+        String nextWeek = nextWeekKey();
         int slots = currentSlots();
-        Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("weekKey", week);
-        resp.put("slots", slots);
-        resp.put("minAmount", minOfferAmount());
-        resp.put("maxAmount", maxOfferAmount());
-        resp.put("board", board(week, null));
-        HallOffer mine = offerMapper.selectOne(new QueryWrapper<HallOffer>()
-                .eq("merchant_id", m.getId()).eq("week_key", week));
-        Integer myRank = mine == null ? null : rankOf(week, m.getId());
-        boolean onSlot = myRank != null && myRank <= slots;
-        resp.put("myAmount", mine == null ? null : mine.getAmount());
-        resp.put("myRank", myRank);
-        resp.put("onSlot", onSlot);
 
-        List<Long> customIds = parseDishIds(mine == null ? null : mine.getShowcaseDishIds());
+        // 1) 本周本城当选名单
+        List<HallWinner> curWinners = winnerMapper.selectList(new QueryWrapper<HallWinner>()
+                .eq("week_key", curWeek)
+                .eq("city", city)
+                .orderByAsc("rank_no"));
+        HallWinner myWin = curWinners.stream()
+                .filter(w -> w.getMerchantId().equals(m.getId()))
+                .findFirst().orElse(null);
+
+        List<Map<String, Object>> curWinnerVos = new ArrayList<>();
+        for (HallWinner w : curWinners) {
+            Merchant wm = merchantMapper.selectById(w.getMerchantId());
+            boolean isSelf = w.getMerchantId().equals(m.getId());
+            Map<String, Object> vo = new LinkedHashMap<>();
+            vo.put("rankNo", w.getRankNo());
+            vo.put("merchantId", w.getMerchantId());
+            vo.put("shopName", wm == null ? "商家" : wm.getShopName());
+            vo.put("logo", wm == null ? null : wm.getLogo());
+            vo.put("rating", wm == null || wm.getRating() == null ? 4.6 : wm.getRating().doubleValue());
+            vo.put("monthlySales", wm == null || wm.getMonthlySales() == null ? 0 : wm.getMonthlySales());
+            vo.put("isSelf", isSelf);
+            vo.put("settledAt", w.getSettledAt());
+            if (isSelf) vo.put("amount", w.getAmount());
+            curWinnerVos.add(vo);
+        }
+
+        // 2) 下周本城密封竞选榜（不暴露其他商户出价金额）
+        List<Map<String, Object>> nextBoard = buildOfferBoard(nextWeek, city, false, m.getId());
+        HallOffer myNextOffer = offerMapper.selectOne(new QueryWrapper<HallOffer>()
+                .eq("merchant_id", m.getId()).eq("week_key", nextWeek));
+        Integer myNextRank = myNextOffer == null ? null : rankOf(nextWeek, city, m.getId());
+        boolean myNextOnSlot = myNextRank != null && myNextRank <= slots;
+
+        // 3) 招牌菜展示配置（仅本周当选商户生效，若同时参与下周也回显当前配置）
+        List<Long> customIds = parseDishIds(myWin != null ? myWin.getShowcaseDishIds()
+                : (myNextOffer != null ? myNextOffer.getShowcaseDishIds() : null));
         List<Dish> onSaleDishes = dishMapper.selectList(new QueryWrapper<Dish>()
                 .eq("merchant_id", m.getId())
                 .eq("status", 1)
                 .orderByDesc("monthly_sales")
                 .orderByDesc("is_recommend")
                 .orderByAsc("id"));
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("city", city);
+        resp.put("currentWeekKey", curWeek);
+        resp.put("nextWeekKey", nextWeek);
+        resp.put("weekKey", nextWeek); // 兼容旧字段
+        resp.put("slots", slots);
+        resp.put("minAmount", minOfferAmount());
+        resp.put("maxAmount", maxOfferAmount());
+
+        resp.put("currentWinners", curWinnerVos);
+        resp.put("isCurrentWinner", myWin != null);
+        resp.put("myCurrentRank", myWin == null ? null : myWin.getRankNo());
+
+        resp.put("nextBoard", nextBoard);
+        resp.put("board", nextBoard); // 兼容旧字段
+        resp.put("myNextAmount", myNextOffer == null ? null : myNextOffer.getAmount());
+        resp.put("myNextRank", myNextRank);
+        resp.put("myNextOnSlot", myNextOnSlot);
+        resp.put("myAmount", myNextOffer == null ? null : myNextOffer.getAmount());
+        resp.put("myRank", myNextRank);
+        resp.put("onSlot", myWin != null || myNextOnSlot);
+
         resp.put("myShowcaseDishIds", customIds);
         resp.put("myEffectiveDishes", resolveShowcaseDishes(onSaleDishes, customIds));
         resp.put("myAvailableDishes", onSaleDishes.stream().map(this::toDishVo).toList());
@@ -112,32 +295,36 @@ public class BidHallService {
     }
 
     /**
-     * 出价 / 改价：同一自然周内只保留一条出价；改价只更新金额，
-     * 首次出价时间保留不变（作为同价「先到先得」的排序依据）。
+     * 下周竞选出价 / 改价（按城市独立分榜，密封竞价）：
+     * 同一自然周内每家商户只保留一条出价；改价不改变首次出价时间。
      */
     public void offer(Long merchantUserId, Double amount) {
+        ensureCityAndCurrentWeekReady();
         Merchant m = merchantOf(merchantUserId);
         if (m.getAuditStatus() == null || m.getAuditStatus() != 1) {
-            throw new BizException("商家未通过平台审核，暂不能参与竞价");
+            throw new BizException("商家未通过平台审核，暂不能参与下周竞选");
         }
         double minAmt = minOfferAmount();
         double maxAmt = maxOfferAmount();
         if (amount == null || amount < minAmt) throw new BizException(String.format("出价不能低于平台门槛 ¥%.2f", minAmt));
         if (amount > maxAmt) throw new BizException(String.format("出价不能超过平台上限 ¥%.2f", maxAmt));
 
-        String week = currentWeekKey();
+        String city = cityOf(m);
+        String targetWeek = nextWeekKey();
         HallOffer exist = offerMapper.selectOne(new QueryWrapper<HallOffer>()
-                .eq("merchant_id", m.getId()).eq("week_key", week));
+                .eq("merchant_id", m.getId()).eq("week_key", targetWeek));
         LocalDateTime now = LocalDateTime.now();
         if (exist == null) {
             HallOffer o = new HallOffer();
             o.setMerchantId(m.getId());
-            o.setWeekKey(week);
+            o.setWeekKey(targetWeek);
+            o.setCity(city);
             o.setAmount(BigDecimal.valueOf(amount));
             o.setOfferTime(now);
             o.setUpdatedAt(now);
             offerMapper.insert(o);
         } else {
+            exist.setCity(city);
             exist.setAmount(BigDecimal.valueOf(amount));
             exist.setUpdatedAt(now);
             offerMapper.updateById(exist);
@@ -145,16 +332,25 @@ public class BidHallService {
     }
 
     /**
-     * 竞价上榜商户配置「本周星选」展示招牌菜（最多 3 道；传空数组则恢复默认按月销量最高 3 道）。
+     * 配置星选展示招牌菜（最多 3 道；传空数组恢复默认按月销量最高 3 道）。
+     * 本周已当选商户直接生效到本周星选展示位，下周预计入围商户则预配置到下周竞选单。
      */
     public void updateShowcaseDishes(Long merchantUserId, List<Long> dishIds) {
+        ensureCityAndCurrentWeekReady();
         Merchant m = merchantOf(merchantUserId);
-        String week = currentWeekKey();
-        HallOffer mine = offerMapper.selectOne(new QueryWrapper<HallOffer>()
-                .eq("merchant_id", m.getId()).eq("week_key", week));
-        Integer myRank = mine == null ? null : rankOf(week, m.getId());
-        if (mine == null || myRank == null || myRank > currentSlots()) {
-            throw new BizException("仅当前竞价上榜「本周星选」的商户可配置展示招牌菜");
+        String city = cityOf(m);
+        String curWeek = currentWeekKey();
+        String nextWeek = nextWeekKey();
+
+        HallWinner curWin = winnerMapper.selectOne(new QueryWrapper<HallWinner>()
+                .eq("week_key", curWeek).eq("merchant_id", m.getId()));
+        HallOffer nextOffer = offerMapper.selectOne(new QueryWrapper<HallOffer>()
+                .eq("week_key", nextWeek).eq("merchant_id", m.getId()));
+        Integer nextRank = nextOffer == null ? null : rankOf(nextWeek, city, m.getId());
+        boolean nextInSlot = nextRank != null && nextRank <= currentSlots();
+
+        if (curWin == null && !nextInSlot) {
+            throw new BizException("仅本周当选或下周预计入围前 " + currentSlots() + " 名的商户可配置展示招牌菜");
         }
 
         List<Long> clean = dishIds == null ? List.of()
@@ -163,6 +359,7 @@ public class BidHallService {
             throw new BizException("最多只能选择 " + MAX_SHOWCASE_DISHES + " 道招牌菜展示");
         }
 
+        String serialized = null;
         if (!clean.isEmpty()) {
             List<Dish> valid = dishMapper.selectList(new QueryWrapper<Dish>()
                     .eq("merchant_id", m.getId())
@@ -174,55 +371,56 @@ public class BidHallService {
                     throw new BizException("所选菜品不存在、已下架或不属于本店");
                 }
             }
-            mine.setShowcaseDishIds(clean.stream().map(String::valueOf).collect(Collectors.joining(",")));
-        } else {
-            mine.setShowcaseDishIds(null);
+            serialized = clean.stream().map(String::valueOf).collect(Collectors.joining(","));
         }
-        mine.setUpdatedAt(LocalDateTime.now());
-        offerMapper.updateById(mine);
+
+        if (curWin != null) {
+            curWin.setShowcaseDishIds(serialized);
+            winnerMapper.updateById(curWin);
+        }
+        if (nextOffer != null) {
+            nextOffer.setShowcaseDishIds(serialized);
+            nextOffer.setUpdatedAt(LocalDateTime.now());
+            offerMapper.updateById(nextOffer);
+        }
     }
 
     /* ---------- 用户端 ---------- */
 
-    public List<Map<String, Object>> winnersView() {
-        return winnersView(null, null);
+    public Map<String, Object> winnersView() {
+        return winnersView(null, null, null);
     }
 
     /**
-     * 首页「本周星选」：当前周实时出价按名次排序（价高者得）。
-     * - 仅展示营业中且已过审门店；
-     * - 若用户端传了定位坐标 (lng, lat)，严格按门店配送半径过滤，避免出现超距外地门店；
-     * - 每家附带店铺照片与最多 3 道招牌菜（商户自选优先，未选或不足默认按月销量最高补足）。
+     * 用户端「本周星选」：
+     * - 严格以当前所在城市为单位，只返回当前城市的本周当选优胜（最多前 3 名），按名次排序；
+     * - 每家附带店铺照片、距离/评分/月售及最多 3 道招牌菜（商户自选优先，默认按月销量最高）。
      */
-    public List<Map<String, Object>> winnersView(Double lng, Double lat) {
+    public Map<String, Object> winnersView(Double lng, Double lat, String cityParam) {
+        ensureCityAndCurrentWeekReady();
         int slots = currentSlots();
-        double defaultRadius = sysConfigService.getDouble("delivery.radius_km", 5.0);
-        List<HallOffer> offers = offerMapper.selectList(new QueryWrapper<HallOffer>()
-                .eq("week_key", currentWeekKey())
-                .orderByDesc("amount")
-                .orderByAsc("offer_time"));
+        String curWeek = currentWeekKey();
+        String targetCity = resolveUserCity(cityParam, lng, lat);
+
+        List<HallWinner> cityWinners = winnerMapper.selectList(new QueryWrapper<HallWinner>()
+                .eq("week_key", curWeek)
+                .eq("city", targetCity)
+                .orderByAsc("rank_no"));
 
         List<Map<String, Object>> result = new ArrayList<>();
         int displayRank = 0;
-        for (HallOffer o : offers) {
-            Merchant m = merchantMapper.selectById(o.getMerchantId());
+        for (HallWinner w : cityWinners) {
+            Merchant m = merchantMapper.selectById(w.getMerchantId());
             if (m == null || m.getAuditStatus() == null || m.getAuditStatus() != 1
                     || m.getOpenStatus() == null || m.getOpenStatus() != 1) {
                 continue;
             }
+            displayRank++;
             Double distKm = null;
             if (lng != null && lat != null && m.getLng() != null && m.getLat() != null) {
                 double dist = GeoUtil.distanceKm(lng, lat, m.getLng().doubleValue(), m.getLat().doubleValue());
-                double radius = (m.getDeliveryRadiusKm() != null && m.getDeliveryRadiusKm().doubleValue() > 0)
-                        ? m.getDeliveryRadiusKm().doubleValue()
-                        : defaultRadius;
-                if (dist > radius) {
-                    continue;
-                }
                 distKm = Math.round(dist * 10.0) / 10.0;
             }
-
-            displayRank++;
             List<Dish> onSaleDishes = dishMapper.selectList(new QueryWrapper<Dish>()
                     .eq("merchant_id", m.getId())
                     .eq("status", 1)
@@ -230,49 +428,112 @@ public class BidHallService {
                     .orderByDesc("is_recommend")
                     .orderByAsc("id"));
             List<Map<String, Object>> showcaseDishes = resolveShowcaseDishes(
-                    onSaleDishes, parseDishIds(o.getShowcaseDishIds()));
+                    onSaleDishes, parseDishIds(w.getShowcaseDishIds()));
 
             Map<String, Object> vo = new LinkedHashMap<>();
             vo.put("rank", displayRank);
+            vo.put("city", targetCity);
             vo.put("merchantId", m.getId());
             vo.put("shopName", m.getShopName());
             vo.put("logo", m.getLogo());
             vo.put("cover", m.getCover());
+            vo.put("address", m.getAddress());
+            vo.put("notice", m.getNotice());
             vo.put("rating", m.getRating() == null ? 4.6 : m.getRating().doubleValue());
             vo.put("monthlySales", m.getMonthlySales() == null ? 0 : m.getMonthlySales());
             vo.put("minOrderAmount", m.getMinOrderAmount() == null ? 0 : m.getMinOrderAmount());
             vo.put("deliveryFee", m.getDeliveryFee() == null ? 0 : m.getDeliveryFee());
             vo.put("distanceKm", distKm);
             vo.put("etaMinutes", distKm == null ? 28 : Math.max(18, (int) Math.round(15 + distKm * 6)));
-            vo.put("amount", o.getAmount());
             vo.put("showcaseDishes", showcaseDishes);
             result.add(vo);
             if (result.size() >= slots) break;
         }
-        return result;
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("weekKey", curWeek);
+        payload.put("city", targetCity);
+        payload.put("slots", slots);
+        payload.put("winners", result);
+        return payload;
     }
 
     /* ---------- 管理端 ---------- */
 
-    /** 本周实时出价榜（全量商户） */
-    public Map<String, Object> adminBoard() {
-        String week = currentWeekKey();
+    /** 管理端「本周当选 + 下周竞选」总览（支持按城市筛选，展示完整出价金额） */
+    public Map<String, Object> adminBoard(String cityFilter) {
+        ensureCityAndCurrentWeekReady();
+        String curWeek = currentWeekKey();
+        String nextWeek = nextWeekKey();
+        String normalizedFilter = normalizeCity(cityFilter);
+
+        // 收集所有城市列表
+        Set<String> citySet = new TreeSet<>();
+        merchantMapper.selectList(new QueryWrapper<Merchant>().eq("audit_status", 1))
+                .forEach(m -> citySet.add(cityOf(m)));
+        offerMapper.selectList(new QueryWrapper<HallOffer>().in("week_key", List.of(curWeek, nextWeek)))
+                .forEach(o -> { if (o.getCity() != null && !o.getCity().isBlank()) citySet.add(o.getCity()); });
+        winnerMapper.selectList(new QueryWrapper<HallWinner>().eq("week_key", curWeek))
+                .forEach(w -> { if (w.getCity() != null && !w.getCity().isBlank()) citySet.add(w.getCity()); });
+
+        // 本周当选名单
+        QueryWrapper<HallWinner> wqw = new QueryWrapper<HallWinner>()
+                .eq("week_key", curWeek)
+                .orderByAsc("city").orderByAsc("rank_no");
+        if (normalizedFilter != null) wqw.eq("city", normalizedFilter);
+        List<HallWinner> curWins = winnerMapper.selectList(wqw);
+        List<Map<String, Object>> curWinVos = new ArrayList<>();
+        for (HallWinner w : curWins) {
+            Merchant m = merchantMapper.selectById(w.getMerchantId());
+            Map<String, Object> vo = new LinkedHashMap<>();
+            vo.put("city", w.getCity());
+            vo.put("rankNo", w.getRankNo());
+            vo.put("merchantId", w.getMerchantId());
+            vo.put("shopName", m == null ? "商家" : m.getShopName());
+            vo.put("amount", w.getAmount());
+            vo.put("settledAt", w.getSettledAt());
+            vo.put("open", m != null && Integer.valueOf(1).equals(m.getAuditStatus()) && Integer.valueOf(1).equals(m.getOpenStatus()));
+            vo.put("customShowcaseCount", parseDishIds(w.getShowcaseDishIds()).size());
+            curWinVos.add(vo);
+        }
+
+        // 下周实时竞选榜（管理端可见全部出价，按城市内排名）
+        List<Map<String, Object>> nextBoard = new ArrayList<>();
+        if (normalizedFilter != null) {
+            nextBoard.addAll(buildOfferBoard(nextWeek, normalizedFilter, true, null));
+        } else {
+            for (String c : citySet) {
+                nextBoard.addAll(buildOfferBoard(nextWeek, c, true, null));
+            }
+        }
+
         Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("weekKey", week);
+        resp.put("currentWeekKey", curWeek);
+        resp.put("nextWeekKey", nextWeek);
+        resp.put("weekKey", curWeek);
         resp.put("slots", currentSlots());
-        resp.put("board", board(week, null));
+        resp.put("cities", new ArrayList<>(citySet));
+        resp.put("selectedCity", normalizedFilter == null ? "" : normalizedFilter);
+        resp.put("currentWinners", curWinVos);
+        resp.put("nextBoard", nextBoard);
+        resp.put("board", nextBoard);
         return resp;
     }
 
-    /** 历史周中标存档（最近的在前，最多 12 周 × 3 席） */
-    public List<Map<String, Object>> history() {
-        List<HallWinner> list = winnerMapper.selectList(new QueryWrapper<HallWinner>()
-                .orderByDesc("week_key").orderByAsc("rank_no")
-                .last("limit " + (SLOTS * 12)));
+    /** 历史周当选存档（支持按城市筛选） */
+    public List<Map<String, Object>> history(String cityFilter) {
+        ensureCityAndCurrentWeekReady();
+        String normalizedFilter = normalizeCity(cityFilter);
+        QueryWrapper<HallWinner> qw = new QueryWrapper<HallWinner>()
+                .orderByDesc("week_key").orderByAsc("city").orderByAsc("rank_no")
+                .last("limit " + (SLOTS * 24));
+        if (normalizedFilter != null) qw.eq("city", normalizedFilter);
+        List<HallWinner> list = winnerMapper.selectList(qw);
         List<Map<String, Object>> result = new ArrayList<>();
         for (HallWinner w : list) {
             Map<String, Object> vo = new LinkedHashMap<>();
             vo.put("weekKey", w.getWeekKey());
+            vo.put("city", w.getCity());
             vo.put("rankNo", w.getRankNo());
             vo.put("merchantId", w.getMerchantId());
             vo.put("shopName", shopName(w.getMerchantId()));
@@ -283,33 +544,235 @@ public class BidHallService {
         return result;
     }
 
+    /* ---------- 星选渠道点击人数与转化率统计 ---------- */
+
+    public Map<String, Object> merchantStarAnalytics(Long merchantUserId, int days) {
+        Merchant m = merchantOf(merchantUserId);
+        return starAnalytics(days, null, m.getId());
+    }
+
+    /**
+     * 统计通过星选渠道（source = STAR_HALL）曝光、点击进入人数、加购、下单转化率与成交额。
+     * 支持按时间范围（days）、城市（cityFilter）及指定商户（merchantId）维度聚合。
+     */
+    public Map<String, Object> starAnalytics(int days, String cityFilter, Long merchantId) {
+        int safeDays = Math.max(1, Math.min(90, days));
+        String normalizedCity = normalizeCity(cityFilter);
+        LocalDate today = LocalDate.now();
+        LocalDate startDate = today.minusDays(safeDays - 1L);
+        LocalDateTime since = startDate.atStartOfDay();
+
+        List<Merchant> allMerchants = merchantMapper.selectList(new QueryWrapper<Merchant>().eq("audit_status", 1));
+        Map<Long, Merchant> merchantMap = new HashMap<>();
+        Set<Long> allowedMerchantIds = new HashSet<>();
+        for (Merchant m : allMerchants) {
+            merchantMap.put(m.getId(), m);
+            if (merchantId != null && !m.getId().equals(merchantId)) continue;
+            if (normalizedCity != null && !normalizedCity.equals(cityOf(m))) continue;
+            allowedMerchantIds.add(m.getId());
+        }
+
+        QueryWrapper<ShopTrafficEvent> qw = new QueryWrapper<ShopTrafficEvent>()
+                .eq("source", "STAR_HALL")
+                .ge("created_at", since);
+        if (merchantId != null) qw.eq("merchant_id", merchantId);
+        List<ShopTrafficEvent> events = trafficMapper.selectList(qw);
+
+        // 过滤有效订单状态（排除未支付、取消、退款）
+        Set<Long> orderIds = events.stream()
+                .filter(e -> "ORDER".equals(e.getEventType()) && e.getOrderId() != null)
+                .map(ShopTrafficEvent::getOrderId)
+                .collect(Collectors.toSet());
+        Map<Long, Orders> validOrderMap = new HashMap<>();
+        if (!orderIds.isEmpty()) {
+            ordersMapper.selectBatchIds(orderIds).forEach(o -> {
+                if (o.getStatus() != null && !EXCLUDED_ORDER_STATUS.contains(o.getStatus())) {
+                    validOrderMap.put(o.getId(), o);
+                }
+            });
+        }
+
+        StarAcc totalAcc = new StarAcc();
+        Map<Long, StarAcc> byMerchantAcc = new LinkedHashMap<>();
+        Map<LocalDate, StarAcc> byDayAcc = new LinkedHashMap<>();
+        for (int i = 0; i < safeDays; i++) {
+            byDayAcc.put(startDate.plusDays(i), new StarAcc());
+        }
+
+        for (ShopTrafficEvent e : events) {
+            if (e.getMerchantId() == null) continue;
+            if (!allowedMerchantIds.isEmpty() && !allowedMerchantIds.contains(e.getMerchantId())) continue;
+            if (allowedMerchantIds.isEmpty() && (merchantId != null || normalizedCity != null)) continue;
+
+            String vk = e.getVisitorKey() != null ? e.getVisitorKey() : ("ev:" + e.getId());
+            LocalDate day = e.getCreatedAt() != null ? e.getCreatedAt().toLocalDate() : today;
+            StarAcc mAcc = byMerchantAcc.computeIfAbsent(e.getMerchantId(), k -> new StarAcc());
+            StarAcc dAcc = byDayAcc.get(day);
+
+            switch (String.valueOf(e.getEventType())) {
+                case "IMPRESSION" -> {
+                    totalAcc.addImpression(vk);
+                    mAcc.addImpression(vk);
+                    if (dAcc != null) dAcc.addImpression(vk);
+                }
+                case "ENTER" -> {
+                    totalAcc.addEnter(vk);
+                    mAcc.addEnter(vk);
+                    if (dAcc != null) dAcc.addEnter(vk);
+                }
+                case "CART_ADD" -> {
+                    totalAcc.addCart(vk);
+                    mAcc.addCart(vk);
+                    if (dAcc != null) dAcc.addCart(vk);
+                }
+                case "ORDER" -> {
+                    Orders ord = e.getOrderId() != null ? validOrderMap.get(e.getOrderId()) : null;
+                    if (ord == null) continue;
+                    BigDecimal amt = ord.getPayAmount() != null ? ord.getPayAmount() : BigDecimal.ZERO;
+                    totalAcc.addOrder(vk, amt);
+                    mAcc.addOrder(vk, amt);
+                    if (dAcc != null) dAcc.addOrder(vk, amt);
+                }
+                default -> { }
+            }
+        }
+
+        List<Map<String, Object>> merchantRows = new ArrayList<>();
+        byMerchantAcc.forEach((mid, acc) -> {
+            Merchant m = merchantMap.get(mid);
+            Map<String, Object> row = acc.toSummaryMap();
+            row.put("merchantId", mid);
+            row.put("shopName", m == null ? ("商家#" + mid) : m.getShopName());
+            row.put("city", cityOf(m));
+            merchantRows.add(row);
+        });
+        merchantRows.sort((a, b) -> {
+            int cmp = Long.compare(((Number) b.get("enterUv")).longValue(), ((Number) a.get("enterUv")).longValue());
+            return cmp != 0 ? cmp : Long.compare(((Number) b.get("orderCount")).longValue(), ((Number) a.get("orderCount")).longValue());
+        });
+
+        List<Map<String, Object>> trend = new ArrayList<>();
+        byDayAcc.forEach((d, acc) -> {
+            Map<String, Object> pt = new LinkedHashMap<>();
+            pt.put("date", d.format(MD_FMT));
+            pt.put("impressionUv", acc.impressionUvs.size());
+            pt.put("enterUv", acc.enterUvs.size());
+            pt.put("orderCount", acc.orderCount);
+            pt.put("gmv", acc.gmv.setScale(2, RoundingMode.HALF_UP));
+            trend.add(pt);
+        });
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("days", safeDays);
+        out.put("city", normalizedCity == null ? "" : normalizedCity);
+        out.put("summary", totalAcc.toSummaryMap());
+        out.put("byMerchant", merchantRows);
+        out.put("dailyTrend", trend);
+        return out;
+    }
+
     /* ---------- 每周结算存档（周一 00:05 由定时任务触发） ---------- */
 
-    /** 把上一周的最终榜单固化到 hall_winner（幂等：已结算过则跳过） */
+    /** 兼容定时任务入口：按城市结算本周（刚结束竞选的新一周）及上一周（若未结算） */
     @Transactional
     public void settleLastWeek() {
-        String week = lastWeekKey();
-        Long exists = winnerMapper.selectCount(new QueryWrapper<HallWinner>().eq("week_key", week));
-        if (exists != null && exists > 0) return;
-        List<HallOffer> topOffers = offerMapper.selectList(new QueryWrapper<HallOffer>()
+        settleWeek(currentWeekKey());
+        settleWeek(lastWeekKey());
+    }
+
+    /** 按城市独立把指定周的 Top N 出价固化到 hall_winner（每城独立幂等） */
+    @Transactional
+    public void settleWeek(String week) {
+        List<HallOffer> offers = offerMapper.selectList(new QueryWrapper<HallOffer>()
                 .eq("week_key", week)
                 .orderByDesc("amount")
-                .orderByAsc("offer_time")
-                .last("limit " + currentSlots()));
-        for (int i = 0; i < topOffers.size(); i++) {
-            HallOffer o = topOffers.get(i);
-            HallWinner w = new HallWinner();
-            w.setWeekKey(week);
-            w.setMerchantId(o.getMerchantId());
-            w.setAmount(o.getAmount());
-            w.setRankNo(i + 1);
-            w.setSettledAt(LocalDateTime.now());
-            w.setShowcaseDishIds(o.getShowcaseDishIds());
-            winnerMapper.insert(w);
+                .orderByAsc("offer_time"));
+        if (offers.isEmpty()) return;
+
+        Map<String, List<HallOffer>> byCity = new LinkedHashMap<>();
+        for (HallOffer o : offers) {
+            Merchant m = merchantMapper.selectById(o.getMerchantId());
+            if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus())) continue;
+            String c = (o.getCity() != null && !o.getCity().isBlank() && !DEFAULT_CITY.equals(o.getCity()))
+                    ? o.getCity() : cityOf(m);
+            byCity.computeIfAbsent(c, k -> new ArrayList<>()).add(o);
+        }
+
+        int slots = currentSlots();
+        LocalDateTime now = LocalDateTime.now();
+        for (Map.Entry<String, List<HallOffer>> entry : byCity.entrySet()) {
+            String city = entry.getKey();
+            Long exists = winnerMapper.selectCount(new QueryWrapper<HallWinner>()
+                    .eq("week_key", week).eq("city", city));
+            if (exists != null && exists > 0) continue;
+
+            List<HallOffer> cityOffers = entry.getValue();
+            int limit = Math.min(slots, cityOffers.size());
+            for (int i = 0; i < limit; i++) {
+                HallOffer o = cityOffers.get(i);
+                HallWinner w = new HallWinner();
+                w.setWeekKey(week);
+                w.setCity(city);
+                w.setMerchantId(o.getMerchantId());
+                w.setAmount(o.getAmount());
+                w.setRankNo(i + 1);
+                w.setSettledAt(now);
+                w.setShowcaseDishIds(o.getShowcaseDishIds());
+                winnerMapper.insert(w);
+            }
         }
     }
 
-    /* ---------- 内部 ---------- */
+    /* ---------- 内部工具 ---------- */
+
+    private List<Map<String, Object>> buildOfferBoard(String week, String city, boolean revealAllAmounts, Long selfMerchantId) {
+        QueryWrapper<HallOffer> qw = new QueryWrapper<HallOffer>()
+                .eq("week_key", week)
+                .eq("city", city)
+                .orderByDesc("amount")
+                .orderByAsc("offer_time");
+        List<HallOffer> offers = offerMapper.selectList(qw);
+        int slots = currentSlots();
+        List<Map<String, Object>> result = new ArrayList<>();
+        int rank = 0;
+        for (HallOffer o : offers) {
+            rank++;
+            Merchant m = merchantMapper.selectById(o.getMerchantId());
+            boolean isSelf = selfMerchantId != null && selfMerchantId.equals(o.getMerchantId());
+            Map<String, Object> vo = new LinkedHashMap<>();
+            vo.put("city", city);
+            vo.put("rank", rank);
+            vo.put("merchantId", o.getMerchantId());
+            vo.put("shopName", m == null ? "商家" : m.getShopName());
+            // 密封竞价：仅管理端或本人可见出价金额，其余商户只展示排名
+            if (revealAllAmounts || isSelf) {
+                vo.put("amount", o.getAmount());
+            }
+            vo.put("offerTime", o.getOfferTime());
+            vo.put("onSlot", rank <= slots);
+            vo.put("isSelf", isSelf);
+            vo.put("open", m != null && Integer.valueOf(1).equals(m.getAuditStatus())
+                    && Integer.valueOf(1).equals(m.getOpenStatus()));
+            vo.put("rating", m == null || m.getRating() == null ? 4.5 : m.getRating().doubleValue());
+            vo.put("monthlySales", m == null || m.getMonthlySales() == null ? 0 : m.getMonthlySales());
+            result.add(vo);
+        }
+        return result;
+    }
+
+    private Integer rankOf(String week, String city, Long merchantId) {
+        List<HallOffer> offers = offerMapper.selectList(new QueryWrapper<HallOffer>()
+                .eq("week_key", week)
+                .eq("city", city)
+                .orderByDesc("amount")
+                .orderByAsc("offer_time"));
+        int rank = 1;
+        for (HallOffer o : offers) {
+            if (o.getMerchantId().equals(merchantId)) return rank;
+            rank++;
+        }
+        return null;
+    }
 
     private List<Long> parseDishIds(String raw) {
         if (raw == null || raw.isBlank()) return List.of();
@@ -339,7 +802,6 @@ public class BidHallService {
                 }
             }
         }
-        // 未选或不足 3 道时，默认按月销量最高补足
         if (picked.size() < MAX_SHOWCASE_DISHES) {
             for (Dish d : onSaleDishes) {
                 if (used.add(d.getId())) {
@@ -364,53 +826,6 @@ public class BidHallService {
         return vo;
     }
 
-    /**
-     * 某一周的出价榜：出价降序，同价按首次出价时间升序（先到先得）。
-     * limit 非空时截取前 N 条；每条带商家营业状态（open = 已过审且营业中）。
-     */
-    private List<Map<String, Object>> board(String week, Integer limit) {
-        QueryWrapper<HallOffer> qw = new QueryWrapper<HallOffer>()
-                .eq("week_key", week)
-                .orderByDesc("amount")
-                .orderByAsc("offer_time");
-        if (limit != null) qw.last("limit " + limit);
-        List<HallOffer> offers = offerMapper.selectList(qw);
-
-        List<Map<String, Object>> result = new ArrayList<>();
-        int rank = 0;
-        for (HallOffer o : offers) {
-            rank++;
-            Merchant m = merchantMapper.selectById(o.getMerchantId());
-            Map<String, Object> vo = new LinkedHashMap<>();
-            vo.put("rank", rank);
-            vo.put("merchantId", o.getMerchantId());
-            vo.put("shopName", m == null ? "商家" : m.getShopName());
-            vo.put("amount", o.getAmount());
-            vo.put("offerTime", o.getOfferTime());
-            vo.put("onSlot", rank <= currentSlots());
-            vo.put("open", m != null && m.getAuditStatus() != null && m.getAuditStatus() == 1
-                    && m.getOpenStatus() != null && m.getOpenStatus() == 1);
-            vo.put("rating", m == null || m.getRating() == null ? 4.5 : m.getRating().doubleValue());
-            vo.put("monthlySales", m == null || m.getMonthlySales() == null ? 0 : m.getMonthlySales());
-            result.add(vo);
-        }
-        return result;
-    }
-
-    /** 商户在本周出价榜中的排名（1 起）；未出价返回 null */
-    private Integer rankOf(String week, Long merchantId) {
-        List<HallOffer> offers = offerMapper.selectList(new QueryWrapper<HallOffer>()
-                .eq("week_key", week)
-                .orderByDesc("amount")
-                .orderByAsc("offer_time"));
-        int rank = 1;
-        for (HallOffer o : offers) {
-            if (o.getMerchantId().equals(merchantId)) return rank;
-            rank++;
-        }
-        return null;
-    }
-
     private String shopName(Long merchantId) {
         Merchant m = merchantMapper.selectById(merchantId);
         return m == null ? "商家" : m.getShopName();
@@ -420,5 +835,53 @@ public class BidHallService {
         Merchant m = merchantMapper.selectOne(new QueryWrapper<Merchant>().eq("user_id", merchantUserId));
         if (m == null) throw new BizException("非商户账号");
         return m;
+    }
+
+    private static double pct(long num, long den) {
+        if (den <= 0) return 0.0;
+        return Math.round((num * 10000.0) / den) / 100.0;
+    }
+
+    private static class StarAcc {
+        long impressionPv = 0;
+        long enterPv = 0;
+        long cartAddPv = 0;
+        long orderCount = 0;
+        BigDecimal gmv = BigDecimal.ZERO;
+        final Set<String> impressionUvs = new HashSet<>();
+        final Set<String> enterUvs = new HashSet<>();
+        final Set<String> cartAddUvs = new HashSet<>();
+        final Set<String> orderUvs = new HashSet<>();
+
+        void addImpression(String vk) { impressionPv++; impressionUvs.add(vk); }
+        void addEnter(String vk) { enterPv++; enterUvs.add(vk); }
+        void addCart(String vk) { cartAddPv++; cartAddUvs.add(vk); }
+        void addOrder(String vk, BigDecimal amt) {
+            orderCount++;
+            orderUvs.add(vk);
+            if (amt != null) gmv = gmv.add(amt);
+        }
+
+        Map<String, Object> toSummaryMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            long impUv = impressionUvs.size();
+            long entUv = enterUvs.size();
+            long cartUv = cartAddUvs.size();
+            long ordUv = orderUvs.size();
+            m.put("impressionPv", impressionPv);
+            m.put("impressionUv", impUv);
+            m.put("enterPv", enterPv);
+            m.put("enterUv", entUv);
+            m.put("cartAddPv", cartAddPv);
+            m.put("cartAddUv", cartUv);
+            m.put("orderCount", orderCount);
+            m.put("orderUv", ordUv);
+            m.put("gmv", gmv.setScale(2, RoundingMode.HALF_UP));
+            m.put("ctr", pct(entUv, impUv));
+            m.put("enterToCartRate", pct(cartUv, entUv));
+            m.put("enterToOrderRate", pct(ordUv, entUv));
+            m.put("impressionToOrderRate", pct(ordUv, impUv));
+            return m;
+        }
     }
 }

@@ -1,30 +1,158 @@
 <template>
   <div class="hall-page">
-    <el-card>
+    <!-- 1. 本周当选（同城生效中） -->
+    <el-card style="margin-bottom: 16px">
       <div class="hall-header">
-        <span class="hall-title">
-          竞价大厅
-          <el-tag size="small" style="margin-left: 8px">{{ weekKey }}</el-tag>
-        </span>
+        <div class="hall-title-row">
+          <span class="hall-title">本周当选</span>
+          <el-tag type="warning" effect="plain" size="small">{{ city || '当前城市' }}</el-tag>
+          <el-tag size="small">{{ currentWeekKey || '本周' }}</el-tag>
+          <el-tag v-if="isCurrentWinner" type="success" size="small">本店本周已当选 · 第 {{ myCurrentRank }} 名</el-tag>
+        </div>
         <span class="hall-sub">
-          每周 {{ slots }} 个首页「本周星选」展示位 · 价高者得 · 同价先到先得 · 出价即时生效
+          按城市独立评选前 {{ slots }} 名 · 同城用户进入即展示本周星选餐厅
         </span>
       </div>
 
-      <!-- 我的出价 -->
+      <div v-if="currentWinners.length" class="winner-grid">
+        <div
+          v-for="w in currentWinners"
+          :key="w.merchantId"
+          class="winner-tile"
+          :class="{ 'winner-tile--self': w.isSelf }"
+        >
+          <div class="winner-avatar" :style="dishThumbStyle(w.logo)">
+            <span v-if="!w.logo" class="winner-letter">{{ (w.shopName || '店')[0] }}</span>
+          </div>
+          <div class="winner-meta">
+            <div class="winner-name">
+              <span>{{ w.shopName }}</span>
+              <el-tag v-if="w.isSelf" size="small" type="success" style="margin-left: 6px">本店</el-tag>
+            </div>
+            <div class="winner-sub tabular-nums">
+              评分 {{ Number(w.rating || 4.6).toFixed(1) }} · 月售 {{ w.monthlySales || 0 }}
+              <template v-if="w.isSelf && w.amount != null"> · 当选价 ¥{{ Number(w.amount).toFixed(2) }}</template>
+            </div>
+          </div>
+          <span class="winner-rank-txt">第 {{ w.rankNo }} 名</span>
+        </div>
+      </div>
+      <el-empty v-else :description="`${city || '当前城市'}本周暂无当选星选餐厅`" :image-size="60" />
+
+      <!-- 本店星选渠道转化数据 -->
+      <div class="star-stats-box">
+        <div class="star-stats-head">
+          <span class="star-stats-title">本店星选渠道转化数据</span>
+          <el-radio-group v-model="statsDays" size="small" @change="loadAnalytics">
+            <el-radio-button :value="7">近 7 天</el-radio-button>
+            <el-radio-button :value="14">近 14 天</el-radio-button>
+            <el-radio-button :value="30">近 30 天</el-radio-button>
+          </el-radio-group>
+        </div>
+        <div class="kpi-grid" v-loading="loadingAnalytics">
+          <div class="kpi-tile">
+            <span class="kpi-label">星选曝光人数</span>
+            <strong class="kpi-val tabular-nums">{{ starSummary.impressionUv ?? 0 }}</strong>
+          </div>
+          <div class="kpi-tile">
+            <span class="kpi-label">星选点击进入人数</span>
+            <strong class="kpi-val kpi-val--accent tabular-nums">{{ starSummary.enterUv ?? 0 }}</strong>
+            <span class="kpi-sub tabular-nums">点击率 {{ starSummary.ctr ?? 0 }}%</span>
+          </div>
+          <div class="kpi-tile">
+            <span class="kpi-label">星选加购人数</span>
+            <strong class="kpi-val tabular-nums">{{ starSummary.cartAddUv ?? 0 }}</strong>
+          </div>
+          <div class="kpi-tile">
+            <span class="kpi-label">星选成交单数</span>
+            <strong class="kpi-val tabular-nums">{{ starSummary.orderCount ?? 0 }}</strong>
+            <span class="kpi-sub tabular-nums">成交人数 {{ starSummary.orderUv ?? 0 }}</span>
+          </div>
+          <div class="kpi-tile">
+            <span class="kpi-label">进店下单转化率</span>
+            <strong class="kpi-val kpi-val--green tabular-nums">{{ starSummary.enterToOrderRate ?? 0 }}%</strong>
+            <span class="kpi-sub tabular-nums">成交额 ¥{{ Number(starSummary.gmv || 0).toFixed(2) }}</span>
+          </div>
+        </div>
+      </div>
+    </el-card>
+
+    <!-- 2. 本周当选 / 下周入围招牌菜展示配置 -->
+    <el-card v-if="onSlot" style="margin-bottom: 16px">
+      <div class="showcase-head">
+        <div>
+          <div class="showcase-title">
+            星选招牌菜展示配置
+            <el-tag size="small" :type="customShowcaseIds.length ? 'primary' : 'info'" style="margin-left: 6px">
+              {{ customShowcaseIds.length ? `已自选 ${customShowcaseIds.length}/3 道` : '默认按月销量最高前 3' }}
+            </el-tag>
+          </div>
+          <div class="showcase-sub">
+            用户端「本周星选」首页与星选专场将展示本店照片及以下最多 3 道招牌菜；未选满时默认按月销量最高补足。
+          </div>
+        </div>
+        <div class="showcase-actions">
+          <el-button size="small" plain :disabled="!selectedIds.length || savingShowcase" @click="resetDefaultShowcase">
+            恢复默认（销量最高）
+          </el-button>
+          <el-button size="small" type="primary" :loading="savingShowcase" @click="saveShowcase">
+            保存招牌菜
+          </el-button>
+        </div>
+      </div>
+
+      <div v-if="!availableDishes.length" class="showcase-empty">
+        当前暂无在售菜品，请先到「菜品管理」上架菜品
+      </div>
+      <div v-else class="dish-picker-grid">
+        <div
+          v-for="d in availableDishes"
+          :key="d.id"
+          class="dish-pick-card"
+          :class="{ selected: isSelected(d.id), disabled: !isSelected(d.id) && selectedIds.length >= 3 }"
+          @click="toggleDish(d.id)"
+        >
+          <div class="dish-pick-thumb" :style="dishThumbStyle(d.image)">
+            <span v-if="!d.image" class="dish-pick-letter">{{ (d.name || '菜')[0] }}</span>
+            <span v-if="isSelected(d.id)" class="dish-pick-order">{{ selectedIds.indexOf(d.id) + 1 }}</span>
+          </div>
+          <div class="dish-pick-meta">
+            <div class="dish-pick-name" :title="d.name">{{ d.name }}</div>
+            <div class="dish-pick-sub tabular-nums">
+              <span class="dish-pick-price">¥{{ Number(d.price || 0).toFixed(2) }}</span>
+              <span>月售 {{ d.monthlySales || 0 }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </el-card>
+
+    <!-- 3. 下周密封竞选（仅可竞选下周；不公开其他商户报价，只展示排名） -->
+    <el-card>
+      <div class="hall-header">
+        <div class="hall-title-row">
+          <span class="hall-title">下周竞选（密封出价）</span>
+          <el-tag type="primary" size="small">{{ nextWeekKey || '下周' }}</el-tag>
+          <el-tag type="warning" effect="plain" size="small">{{ city || '本城' }}赛道</el-tag>
+        </div>
+        <span class="hall-sub">
+          出价仅竞选下周展示位 · 密封竞价不展示他人出价金额，仅公示实时排名 · 下周一凌晨自动结算公布
+        </span>
+      </div>
+
       <el-card shadow="never" style="margin-bottom: 16px">
         <el-row :gutter="16" align="middle">
           <el-col :span="8">
-            <div class="meta-label">我的本周出价</div>
+            <div class="meta-label">我的下周出价（仅本人可见）</div>
             <div class="bid-figure tabular-nums">
-              {{ myAmount != null ? '¥' + myAmount : '未出价' }}
+              {{ myNextAmount != null ? '¥' + myNextAmount : '未出价' }}
             </div>
           </el-col>
           <el-col :span="6">
-            <div class="meta-label">当前排名</div>
+            <div class="meta-label">下周本城实时排名</div>
             <div style="margin-top: 6px">
-              <el-tag v-if="myRank" :type="onSlot ? 'success' : 'info'" size="large">
-                第 {{ myRank }} 名 {{ onSlot ? '· 已上榜' : '· 未上榜' }}
+              <el-tag v-if="myNextRank" :type="myNextOnSlot ? 'success' : 'info'" size="large">
+                第 {{ myNextRank }} 名 {{ myNextOnSlot ? '· 暂入围前 ' + slots : '· 暂未入围' }}
               </el-tag>
               <el-tag v-else type="info" size="large">尚未参与</el-tag>
             </div>
@@ -33,88 +161,49 @@
             <div style="display: flex; gap: 8px; align-items: center">
               <el-input-number v-model="offerAmount" :min="minAmount" :max="maxAmount" :precision="2" :step="10" style="flex: 1" />
               <el-button type="primary" :loading="submitting" @click="submitOffer">
-                {{ myAmount != null ? '改价' : '出价' }}
+                {{ myNextAmount != null ? '修改下周出价' : '出价竞选下周' }}
               </el-button>
             </div>
             <div class="meta-hint">
-              允许出价 ¥{{ minAmount.toFixed(2) }} ~ ¥{{ maxAmount.toFixed(2) }}/周；改价不改变「先到先得」顺序
-              <span v-if="slotThreshold != null" style="color: var(--app-accent); margin-left: 6px">
-                · 当前第 {{ slots }} 名门槛 ¥{{ slotThreshold }}
-              </span>
+              允许出价 ¥{{ minAmount.toFixed(2) }} ~ ¥{{ maxAmount.toFixed(2) }}/周；改价不改变「同价先到先得」顺序
             </div>
           </el-col>
         </el-row>
       </el-card>
 
-      <!-- 竞价上榜招牌菜展示配置（最多自选 3 道，未选默认按月销量最高前 3 展示） -->
-      <el-card v-if="onSlot" shadow="never" class="showcase-card" style="margin-bottom: 16px">
-        <div class="showcase-head">
-          <div>
-            <div class="showcase-title">
-              本周星选 · 招牌菜展示位
-              <el-tag size="small" :type="customShowcaseIds.length ? 'primary' : 'info'" style="margin-left: 6px">
-                {{ customShowcaseIds.length ? `已自选 ${customShowcaseIds.length}/3 道` : '默认按月销量最高前 3' }}
-              </el-tag>
-            </div>
-            <div class="showcase-sub">
-              用户端首页「本周星选」将展示您的店铺照片及以下最多 3 道招牌菜；未选满时自动以月销最高菜品补足。
-            </div>
-          </div>
-          <div class="showcase-actions">
-            <el-button size="small" plain :disabled="!selectedIds.length || savingShowcase" @click="resetDefaultShowcase">
-              恢复默认（销量最高）
-            </el-button>
-            <el-button size="small" type="primary" :loading="savingShowcase" @click="saveShowcase">
-              保存展示招牌菜
-            </el-button>
-          </div>
-        </div>
-
-        <div v-if="!availableDishes.length" class="showcase-empty">
-          当前暂无在售菜品，请先到「菜品管理」上架菜品
-        </div>
-        <div v-else class="dish-picker-grid">
-          <div
-            v-for="d in availableDishes"
-            :key="d.id"
-            class="dish-pick-card"
-            :class="{ selected: isSelected(d.id), disabled: !isSelected(d.id) && selectedIds.length >= 3 }"
-            @click="toggleDish(d.id)"
-          >
-            <div class="dish-pick-thumb" :style="dishThumbStyle(d.image)">
-              <span v-if="!d.image" class="dish-pick-letter">{{ (d.name || '菜')[0] }}</span>
-              <span v-if="isSelected(d.id)" class="dish-pick-order">{{ selectedIds.indexOf(d.id) + 1 }}</span>
-            </div>
-            <div class="dish-pick-meta">
-              <div class="dish-pick-name" :title="d.name">{{ d.name }}</div>
-              <div class="dish-pick-sub tabular-nums">
-                <span class="dish-pick-price">¥{{ Number(d.price || 0).toFixed(2) }}</span>
-                <span>月售 {{ d.monthlySales || 0 }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </el-card>
-
-      <!-- 实时榜单 -->
-      <el-table :data="board" v-loading="loading" :row-class-name="rowClass" empty-text="本周暂无商户出价，抢占展示位正当时">
-        <el-table-column prop="rank" label="排名" width="80" />
-        <el-table-column label="商家" min-width="180">
+      <!-- 下周同城实时排名榜（严禁显示他人出价） -->
+      <el-table
+        :data="nextBoard"
+        v-loading="loading"
+        :row-class-name="rowClass"
+        empty-text="本城下周暂无商户参与竞选，抢占先机正当时"
+      >
+        <el-table-column prop="rank" label="实时排名" width="100">
+          <template #default="{ row }">
+            <span class="tabular-nums" style="font-weight: 700">第 {{ row.rank }} 名</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="参选商家" min-width="200">
           <template #default="{ row }">
             {{ row.shopName }}
             <el-tag v-if="row.isSelf" size="small" type="warning" style="margin-left: 6px">我的</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="周出价（元）" width="140">
-          <template #default="{ row }">¥{{ row.amount }}</template>
+        <el-table-column label="出价（密封）" width="150">
+          <template #default="{ row }">
+            <span v-if="row.isSelf && row.amount != null" class="tabular-nums" style="font-weight: 700; color: var(--app-accent)">
+              ¥{{ Number(row.amount).toFixed(2) }}
+            </span>
+            <span v-else class="sealed-mask">密封保密</span>
+          </template>
         </el-table-column>
         <el-table-column label="首次出价时间" width="170">
           <template #default="{ row }">{{ fmtTime(row.offerTime) }}</template>
         </el-table-column>
-        <el-table-column label="展示位" width="110">
+        <el-table-column label="预计席位" width="120">
           <template #default="{ row }">
-            <el-tag v-if="row.onSlot" type="success">本周星选</el-tag>
-            <el-tag v-else type="info">未上榜</el-tag>
+            <el-tag v-if="row.onSlot" type="success" size="small">预计入围</el-tag>
+            <el-tag v-else type="info" size="small">暂未入围</el-tag>
           </template>
         </el-table-column>
       </el-table>
@@ -123,18 +212,26 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { apiBidHall, apiBidHallOffer, apiBidHallShowcase } from '@/api';
+import { apiBidHall, apiBidHallOffer, apiBidHallShowcase, apiBidHallAnalytics } from '@/api';
 
-const weekKey = ref('');
+const city = ref('');
+const currentWeekKey = ref('');
+const nextWeekKey = ref('');
 const slots = ref(3);
 const minAmount = ref(50);
 const maxAmount = ref(9999);
-const board = ref<any[]>([]);
+
+const currentWinners = ref<any[]>([]);
+const isCurrentWinner = ref(false);
+const myCurrentRank = ref<number | null>(null);
+
+const nextBoard = ref<any[]>([]);
 const loading = ref(false);
-const myAmount = ref<number | null>(null);
-const myRank = ref<number | null>(null);
+const myNextAmount = ref<number | null>(null);
+const myNextRank = ref<number | null>(null);
+const myNextOnSlot = ref(false);
 const onSlot = ref(false);
 const offerAmount = ref<number | null>(null);
 const submitting = ref(false);
@@ -144,11 +241,9 @@ const selectedIds = ref<number[]>([]);
 const availableDishes = ref<any[]>([]);
 const savingShowcase = ref(false);
 
-const slotThreshold = computed(() => {
-  if (board.value.length < slots.value) return null;
-  const edge = board.value[slots.value - 1];
-  return edge?.amount != null ? Number(edge.amount).toFixed(2) : null;
-});
+const statsDays = ref(7);
+const loadingAnalytics = ref(false);
+const starSummary = ref<any>({});
 
 function fmtTime(v: string) {
   return (v || '').replace('T', ' ').slice(0, 16);
@@ -200,26 +295,47 @@ async function resetDefaultShowcase() {
   await saveShowcase();
 }
 
+async function loadAnalytics() {
+  loadingAnalytics.value = true;
+  try {
+    const res: any = await apiBidHallAnalytics(statsDays.value);
+    starSummary.value = res?.summary || {};
+  } catch {
+    starSummary.value = {};
+  } finally {
+    loadingAnalytics.value = false;
+  }
+}
+
 async function load() {
   loading.value = true;
   try {
     const data: any = await apiBidHall();
-    weekKey.value = data.weekKey || '';
+    city.value = data.city || '';
+    currentWeekKey.value = data.currentWeekKey || '';
+    nextWeekKey.value = data.nextWeekKey || '';
     if (data.slots != null) slots.value = Number(data.slots) || 3;
     if (data.minAmount != null) minAmount.value = Number(data.minAmount) || 50;
     if (data.maxAmount != null) maxAmount.value = Number(data.maxAmount) || 9999;
-    board.value = data.board || [];
-    myAmount.value = data.myAmount != null ? Number(data.myAmount) : null;
-    myRank.value = data.myRank ?? null;
+
+    currentWinners.value = Array.isArray(data.currentWinners) ? data.currentWinners : [];
+    isCurrentWinner.value = !!data.isCurrentWinner;
+    myCurrentRank.value = data.myCurrentRank ?? null;
+
+    nextBoard.value = Array.isArray(data.nextBoard) ? data.nextBoard : [];
+    myNextAmount.value = data.myNextAmount != null ? Number(data.myNextAmount) : null;
+    myNextRank.value = data.myNextRank ?? null;
+    myNextOnSlot.value = !!data.myNextOnSlot;
     onSlot.value = !!data.onSlot;
+
     customShowcaseIds.value = Array.isArray(data.myShowcaseDishIds) ? data.myShowcaseDishIds.map(Number) : [];
     selectedIds.value = [...customShowcaseIds.value];
     availableDishes.value = Array.isArray(data.myAvailableDishes) ? data.myAvailableDishes : [];
     if (offerAmount.value == null) {
-      offerAmount.value = myAmount.value != null ? myAmount.value : minAmount.value;
+      offerAmount.value = myNextAmount.value != null ? myNextAmount.value : minAmount.value;
     }
   } catch (e: any) {
-    ElMessage.error(e?.message || '加载竞价大厅失败');
+    ElMessage.error(e?.message || '加载本周当选信息失败');
   } finally {
     loading.value = false;
   }
@@ -230,10 +346,10 @@ async function submitOffer() {
     ElMessage.warning('请输入大于 0 的出价金额');
     return;
   }
-  const actionLabel = myAmount.value != null ? '修改本周出价' : '提交本周出价';
+  const actionLabel = myNextAmount.value != null ? '修改下周出价' : '提交下周出价';
   try {
     await ElMessageBox.confirm(
-      `确认以 ¥${Number(offerAmount.value).toFixed(2)}/周 ${actionLabel}吗？出价提交后将即时生效并按自然周结算。`,
+      `确认以 ¥${Number(offerAmount.value).toFixed(2)}/周 ${actionLabel}，参与【${city.value}】${nextWeekKey.value} 的星选席位竞选吗？出价严格密封，下周一凌晨结算公示。`,
       actionLabel,
       { type: 'warning', confirmButtonText: '确认提交', cancelButtonText: '取消' },
     );
@@ -243,7 +359,7 @@ async function submitOffer() {
   submitting.value = true;
   try {
     await apiBidHallOffer(offerAmount.value);
-    ElMessage.success(myAmount.value != null ? '改价成功' : '出价成功');
+    ElMessage.success(myNextAmount.value != null ? '下周出价已更新' : '已参与下周竞选');
     await load();
   } catch (e: any) {
     ElMessage.error(e?.message || '提交失败');
@@ -252,7 +368,10 @@ async function submitOffer() {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  load();
+  loadAnalytics();
+});
 </script>
 
 <style scoped>
@@ -263,6 +382,13 @@ onMounted(load);
   margin-bottom: 16px;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.hall-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .hall-title {
@@ -288,6 +414,140 @@ onMounted(load);
   font-weight: 700;
   color: var(--app-accent);
   margin-top: 4px;
+}
+
+.winner-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.winner-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--app-separator);
+  background: var(--app-bg-subtle);
+}
+
+.winner-tile--self {
+  border-color: var(--app-accent);
+  background: var(--app-accent-soft);
+}
+
+.winner-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--app-separator);
+}
+
+.winner-letter {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--app-text-secondary);
+}
+
+.winner-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.winner-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+  display: flex;
+  align-items: center;
+}
+
+.winner-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.winner-rank-txt {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--app-accent);
+  flex-shrink: 0;
+}
+
+.star-stats-box {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--app-separator);
+}
+
+.star-stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.star-stats-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.kpi-tile {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--app-bg-subtle);
+  border: 1px solid var(--app-separator);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kpi-label {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.kpi-val {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--app-text-primary);
+}
+
+.kpi-val--accent {
+  color: var(--app-accent);
+}
+
+.kpi-val--green {
+  color: var(--el-color-success);
+}
+
+.kpi-sub {
+  font-size: 11.5px;
+  color: var(--app-text-tertiary);
+}
+
+.sealed-mask {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--app-bg-subtle);
+  color: var(--app-text-tertiary);
+  font-size: 12px;
 }
 
 .showcase-head {
@@ -341,7 +601,7 @@ onMounted(load);
   border: 1.5px solid var(--app-separator);
   background: var(--app-bg-surface);
   cursor: pointer;
-  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.14s ease;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
 }
 
 .dish-pick-card:hover {

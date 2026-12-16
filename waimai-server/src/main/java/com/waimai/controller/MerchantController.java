@@ -216,15 +216,16 @@ public class MerchantController {
 
     /* ---------- 用户端：竞价大厅展示位（公开） ---------- */
 
-    /** 首页「本周星选」：当前周出价按名次排序，按用户定位配送半径过滤并附带店铺照片与招牌菜 */
+    /** 首页/专场「本周星选」：严格按当前城市返回本周当选前三名，附带店铺照片与招牌菜 */
     @PublicApi
     @GetMapping("/hall/winners")
     public R<?> hallWinners(@RequestParam(required = false) Double lng,
-                            @RequestParam(required = false) Double lat) {
-        return R.ok(bidHallService.winnersView(lng, lat));
+                            @RequestParam(required = false) Double lat,
+                            @RequestParam(required = false) String city) {
+        return R.ok(bidHallService.winnersView(lng, lat, city));
     }
 
-    /* ---------- 商户端：竞价大厅 ---------- */
+    /* ---------- 商户端：本周当选与下周密封竞选 ---------- */
 
     @RequireRole("MERCHANT")
     @GetMapping("/hall")
@@ -239,12 +240,19 @@ public class MerchantController {
         return R.ok();
     }
 
-    /** 竞价上榜商户自选「本周星选」展示招牌菜（最多 3 道，传空数组恢复默认月销量最高） */
+    /** 本周当选/下周入围商户自选展示招牌菜（最多 3 道，传空数组恢复默认月销量最高） */
     @RequireRole("MERCHANT")
     @PostMapping("/hall/showcase")
     public R<Void> bidHallShowcase(@RequestBody(required = false) WebDTO.HallShowcaseReq req) {
         bidHallService.updateShowcaseDishes(UserContext.userId(), req == null ? null : req.getDishIds());
         return R.ok();
+    }
+
+    /** 商户端：通过星选渠道进入的人数与转化率统计 */
+    @RequireRole("MERCHANT")
+    @GetMapping("/hall/analytics")
+    public R<Map<String, Object>> bidHallAnalytics(@RequestParam(defaultValue = "7") int days) {
+        return R.ok(bidHallService.merchantStarAnalytics(UserContext.userId(), days));
     }
 
     /* ---------- 商户端：销量预测 ---------- */

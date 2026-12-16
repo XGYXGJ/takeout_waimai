@@ -20,6 +20,9 @@ public class HallOffer {
     /** 自然周标识，如 2026-W41 */
     private String weekKey;
 
+    /** 所属城市（按城市独立排名） */
+    private String city;
+
     /** 本周出价（元/周） */
     private BigDecimal amount;
 

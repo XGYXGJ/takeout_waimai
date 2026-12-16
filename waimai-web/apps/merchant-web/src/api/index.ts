@@ -70,6 +70,7 @@ export const apiReadAllAnnouncements = () => post('/announcements/read-all');
 export const apiBidHall = () => get('/merchant/hall');
 export const apiBidHallOffer = (amount: number) => post('/merchant/hall/offer', { amount });
 export const apiBidHallShowcase = (dishIds: number[]) => post('/merchant/hall/showcase', { dishIds });
+export const apiBidHallAnalytics = (days = 7) => get('/merchant/hall/analytics', { days });
 
 export const apiForecast = () => get('/merchant/forecast');
 export const apiTrafficOverview = (days = 7) => get('/merchant/traffic/overview', { days });

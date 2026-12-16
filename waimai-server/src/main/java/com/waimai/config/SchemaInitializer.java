@@ -61,8 +61,33 @@ public class SchemaInitializer implements CommandLineRunner {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='竞价大厅-每周中标存档（每周一凌晨结算上一周）'
                 """);
 
+        ensureColumn("hall_offer", "city", "VARCHAR(32) NOT NULL DEFAULT '默认城市' COMMENT '所属城市'");
         ensureColumn("hall_offer", "showcase_dish_ids", "VARCHAR(255) DEFAULT NULL COMMENT '商户自选展示招牌菜ID列表(最多3道,逗号分隔)'");
+        ensureColumn("hall_winner", "city", "VARCHAR(32) NOT NULL DEFAULT '默认城市' COMMENT '所属城市'");
         ensureColumn("hall_winner", "showcase_dish_ids", "VARCHAR(255) DEFAULT NULL COMMENT '商户自选展示招牌菜ID列表(最多3道,逗号分隔)'");
+        ensureHallWinnerCityUniqueIndex();
+    }
+
+    /** 将 hall_winner 唯一键从 (week_key, rank_no) 升级为按城市分榜 (week_key, city, rank_no) */
+    private void ensureHallWinnerCityUniqueIndex() {
+        try {
+            Integer oldIdx = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM information_schema.STATISTICS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hall_winner' AND INDEX_NAME = 'uk_week_rank'
+                    """, Integer.class);
+            if (oldIdx != null && oldIdx > 0) {
+                jdbcTemplate.execute("ALTER TABLE hall_winner DROP INDEX uk_week_rank");
+            }
+            Integer newIdx = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM information_schema.STATISTICS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hall_winner' AND INDEX_NAME = 'uk_week_city_rank'
+                    """, Integer.class);
+            if (newIdx != null && newIdx == 0) {
+                jdbcTemplate.execute("ALTER TABLE hall_winner ADD UNIQUE KEY uk_week_city_rank (week_key, city, rank_no)");
+            }
+        } catch (Exception e) {
+            log.warn("[SchemaInitializer] hall_winner 城市唯一索引迁移跳过: {}", e.getMessage());
+        }
     }
 
     private void ensureShopTrafficTable() {

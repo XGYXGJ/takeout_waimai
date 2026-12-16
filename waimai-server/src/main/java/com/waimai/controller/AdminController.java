@@ -149,18 +149,25 @@ public class AdminController {
         return R.ok();
     }
 
-    /* ---------- 竞价大厅 ---------- */
+    /* ---------- 本周当选与下周竞选（按城市分榜） ---------- */
 
-    /** 本周实时出价榜（价高者得，前三名上首页「本周星选」） */
+    /** 本周当选 + 下周实时竞选榜（支持按城市筛选） */
     @GetMapping("/hall")
-    public R<Map<String, Object>> bidHall() {
-        return R.ok(bidHallService.adminBoard());
+    public R<Map<String, Object>> bidHall(@RequestParam(required = false) String city) {
+        return R.ok(bidHallService.adminBoard(city));
     }
 
-    /** 历史周中标存档 */
+    /** 历史周当选存档（支持按城市筛选） */
     @GetMapping("/hall/history")
-    public R<?> bidHallHistory() {
-        return R.ok(bidHallService.history());
+    public R<?> bidHallHistory(@RequestParam(required = false) String city) {
+        return R.ok(bidHallService.history(city));
+    }
+
+    /** 星选渠道（STAR_HALL）点击进入人数、转化率与分门店明细统计 */
+    @GetMapping("/hall/analytics")
+    public R<Map<String, Object>> bidHallAnalytics(@RequestParam(defaultValue = "7") int days,
+                                                   @RequestParam(required = false) String city) {
+        return R.ok(bidHallService.starAnalytics(days, city, null));
     }
 
     /* ---------- 数据大屏 ---------- */

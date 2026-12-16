@@ -37,8 +37,13 @@ export const apiRecommendPreference = (tags: string[]) => post('/recommend/prefe
 export const apiRecommendFeedback = (logId: number, action: 'click' | 'order' = 'click') =>
   post('/recommend/feedback', { logId, action });
 
-// 竞价大厅（首页「本周星选」展示位，按定位配送半径过滤并按名次排序）
-export const apiHallWinners = (lng?: number, lat?: number) => get('/merchant/hall/winners', { lng, lat });
+// 本周星选（按当前城市返回本周当选前 3 名，含店铺照片与招牌菜）
+export const apiHallWinners = (lng?: number, lat?: number, city?: string) =>
+  get<{ weekKey?: string; city?: string; slots?: number; winners?: any[] }>('/merchant/hall/winners', {
+    lng,
+    lat,
+    ...(city ? { city } : {}),
+  });
 // 竞价广告点击回传（CPC 扣费）
 export const apiAdClick = (campaignId: number, position?: number) =>
   post('/common/ad-click', null, { params: { campaignId, position } });

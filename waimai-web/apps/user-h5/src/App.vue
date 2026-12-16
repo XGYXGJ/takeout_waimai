@@ -137,6 +137,9 @@
         </aside>
       </div>
     </transition>
+
+    <!-- 本周星选餐厅已出炉系统公告弹窗 -->
+    <StarHallNoticeModal />
   </div>
 </template>
 
@@ -155,6 +158,7 @@ import {
   type ResolvedTheme,
 } from '@waimai/shared';
 import { apiCartList, apiImSessions } from '@/api';
+import StarHallNoticeModal from '@/components/StarHallNoticeModal.vue';
 
 const route = useRoute();
 const router = useRouter();

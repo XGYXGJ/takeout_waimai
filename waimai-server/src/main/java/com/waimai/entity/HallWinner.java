@@ -18,6 +18,9 @@ public class HallWinner {
     /** 自然周标识，如 2026-W41 */
     private String weekKey;
 
+    /** 所属城市（按城市独立当选前 3） */
+    private String city;
+
     private Long merchantId;
 
     /** 中标出价（元/周） */

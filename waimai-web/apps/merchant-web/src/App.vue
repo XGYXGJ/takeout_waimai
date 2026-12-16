@@ -28,7 +28,7 @@
           <el-menu-item index="/traffic"><el-icon><PieChart /></el-icon><span>流量分析</span></el-menu-item>
           <el-menu-item index="/coupons"><el-icon><Ticket /></el-icon><span>优惠券</span></el-menu-item>
           <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon><span>竞价投放</span></el-menu-item>
-          <el-menu-item index="/hall"><el-icon><Trophy /></el-icon><span>竞价大厅</span></el-menu-item>
+          <el-menu-item index="/hall"><el-icon><Trophy /></el-icon><span>本周当选</span></el-menu-item>
           <el-menu-item index="/forecast"><el-icon><DataAnalysis /></el-icon><span>销量预测</span></el-menu-item>
         </el-menu>
 
@@ -177,7 +177,7 @@ const TITLE_MAP: Record<string, string> = {
   '/shop': '店铺设置',
   '/coupons': '优惠券管理',
   '/bid': '竞价投放',
-  '/hall': '竞价大厅',
+  '/hall': '本周当选',
   '/forecast': 'AI 销量预测',
   '/traffic': '店铺流量分析',
   '/reviews': '评价管理',

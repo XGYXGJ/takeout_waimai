@@ -24,7 +24,7 @@
           <el-menu-item index="/users"><el-icon><User /></el-icon><span>用户管理</span></el-menu-item>
           <el-menu-item index="/riders"><el-icon><Van /></el-icon><span>骑手管理</span></el-menu-item>
           <el-menu-item index="/reviews"><el-icon><ChatDotRound /></el-icon><span>评价治理</span></el-menu-item>
-          <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon><span>竞价大厅</span></el-menu-item>
+          <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon><span>本周当选</span></el-menu-item>
           <el-menu-item index="/announcements"><el-icon><Bell /></el-icon><span>公告管理</span></el-menu-item>
         </el-menu>
 
@@ -162,7 +162,7 @@ const TITLE_MAP: Record<string, string> = {
   '/income': '收入结算',
   '/traffic': '店铺流量分析',
   '/reviews': '评价治理',
-  '/bid': '竞价大厅',
+  '/bid': '本周当选',
   '/announcements': '公告管理',
   '/config': '系统参数',
   '/ai-models': 'AI 模型管理',
