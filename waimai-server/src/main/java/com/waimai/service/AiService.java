@@ -297,11 +297,22 @@ public class AiService {
             String reply = "";
             boolean degraded = false;
             AtomicBoolean streamedText = new AtomicBoolean(false);
+            StringBuilder streamedReplyBuf = new StringBuilder();
+            AtomicBoolean needRoundBreak = new AtomicBoolean(false);
 
             java.util.function.Consumer<String> deltaEmitter = piece -> {
                 if (piece == null || piece.isEmpty()) return;
                 if (closed.get()) throw new LlmGateway.StreamCancelledException();
+                // 若上一轮在触发工具调用前输出了过渡语，新轮次首片文本前自动补换行，确保排版与落库一致
+                if (needRoundBreak.compareAndSet(true, false) && streamedReplyBuf.length() > 0) {
+                    String sep = "\n\n";
+                    streamedReplyBuf.append(sep);
+                    if (!sendSse(emitter, closed, "delta", Map.of("text", sep))) {
+                        throw new LlmGateway.StreamCancelledException();
+                    }
+                }
                 streamedText.set(true);
+                streamedReplyBuf.append(piece);
                 if (!sendSse(emitter, closed, "delta", Map.of("text", piece))) {
                     throw new LlmGateway.StreamCancelledException();
                 }
@@ -384,6 +395,9 @@ public class AiService {
                                 "content", toJsonQuietly(compact)
                         ));
                     }
+                    if (streamedReplyBuf.length() > 0) {
+                        needRoundBreak.set(true);
+                    }
                     sendSse(emitter, closed, "status", Map.of("text", "已获取业务数据，正在组织回复…"));
                 }
 
@@ -391,6 +405,11 @@ public class AiService {
                     LlmGateway.LlmTurn finalTurn = llmGateway.chatTurnStream(
                             messages, null, 0.7, 350, deltaEmitter, closed::get);
                     reply = finalTurn.content();
+                }
+
+                // 优先以实际实时推送到前端气泡的累计文本为准，保证实时显示与刷新后历史记录 100% 一致
+                if (streamedReplyBuf.length() > 0) {
+                    reply = streamedReplyBuf.toString().trim();
                 }
 
                 if (reply == null || reply.isBlank()) {

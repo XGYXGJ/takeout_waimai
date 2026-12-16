@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.waimai.ai.engine.BehaviorStatsService;
 import com.waimai.ai.engine.LlmGateway;
 import com.waimai.ai.tool.core.ToolRegistry;
+import com.waimai.ai.tool.dto.ToolResponse;
 import com.waimai.ai.tool.service.ToolExecutor;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.ChatMessage;
@@ -21,8 +22,9 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BooleanSupplier;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -149,5 +151,43 @@ class AiChatStreamTest {
 
         verify(llmGateway, never()).chatTurnStream(anyList(), any(), anyDouble(), anyInt(), any(), any());
         verify(chatMessageMapper, never()).insert(any());
+    }
+
+    @Test
+    @DisplayName("工具调用前存在过渡语：落库内容与前端实时流式拼接文本完全一致（自动换行分隔）")
+    @SuppressWarnings("unchecked")
+    void chatStream_prefaceBeforeToolCall_persistedMatchesStreamedOutput() {
+        when(toolRegistry.toOpenAIFunctions()).thenReturn(List.of(Map.of("name", "list_my_orders")));
+        when(toolExecutor.execute(any())).thenReturn(
+                ToolResponse.builder().success(true).message("查询成功").data(Map.of("count", 1)).build());
+
+        AtomicInteger round = new AtomicInteger(0);
+        when(llmGateway.chatTurnStream(anyList(), any(), anyDouble(), anyInt(), any(), any()))
+                .thenAnswer(inv -> {
+                    Consumer<String> onDelta = inv.getArgument(4);
+                    if (round.getAndIncrement() == 0) {
+                        onDelta.accept("好的，我帮您查一下最近的订单。");
+                        return new LlmGateway.LlmTurn(
+                                "好的，我帮您查一下最近的订单。",
+                                List.of(new LlmGateway.ToolCall("call_1", "list_my_orders", Map.of(), "{}")),
+                                true);
+                    }
+                    onDelta.accept("您有一笔正在配送中的订单。");
+                    return new LlmGateway.LlmTurn("您有一笔正在配送中的订单。", List.of(), true);
+                });
+
+        WebDTO.ChatSendReq req = new WebDTO.ChatSendReq();
+        req.setContent("查一下我的订单");
+        SseEmitter emitter = new SseEmitter(10_000L);
+        AtomicBoolean closed = new AtomicBoolean(false);
+
+        aiService.chatStream(1L, req, emitter, closed);
+
+        ArgumentCaptor<ChatMessage> captor = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(chatMessageMapper, times(2)).insert(captor.capture());
+        assertEquals(
+                "好的，我帮您查一下最近的订单。\n\n您有一笔正在配送中的订单。",
+                captor.getAllValues().get(1).getContent());
+        assertTrue(closed.get());
     }
 }
