@@ -3,9 +3,10 @@ package com.waimai.common.util;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
+import java.util.List;
 
 /**
  * 基于 Redis 的固定窗口限流器，用于登录/注册等敏感入口防撞库与批量注册。
@@ -21,6 +22,19 @@ public class RateLimitUtil {
     private final StringRedisTemplate redis;
 
     /**
+     * 固定窗口原子限流 Lua：单次往返完成 INCR + 首次/无 TTL 补 EXPIRE，
+     * 彻底杜绝 INCR 成功但 EXPIRE 失败导致限流 Key 永不过期的边界问题。
+     */
+    private static final DefaultRedisScript<Long> RATE_LIMIT_SCRIPT = new DefaultRedisScript<>(
+            "local c = redis.call('INCR', KEYS[1]) " +
+            "if c == 1 or redis.call('TTL', KEYS[1]) == -1 then " +
+            "  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) " +
+            "end " +
+            "return c",
+            Long.class
+    );
+
+    /**
      * 计数并判断是否放行。
      *
      * @param key           限流维度键，如 {@code rl:login:127.0.0.1}
@@ -29,11 +43,10 @@ public class RateLimitUtil {
      * @return true = 允许通过；false = 已超限
      */
     public boolean allow(String key, int limit, int windowSeconds) {
+        if (windowSeconds <= 0) return true;
         try {
-            Long count = redis.opsForValue().increment(key);
+            Long count = redis.execute(RATE_LIMIT_SCRIPT, List.of(key), String.valueOf(windowSeconds));
             if (count == null) return true;
-            // 首次计数时设置窗口过期，后续请求不重置，保证是「固定窗口」而不是「滑动续期」
-            if (count == 1L) redis.expire(key, Duration.ofSeconds(windowSeconds));
             return count <= limit;
         } catch (Exception e) {
             log.warn("限流器不可用，放行本次请求 key={} err={}", key, e.getMessage());

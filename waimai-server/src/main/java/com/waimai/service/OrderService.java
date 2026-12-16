@@ -20,6 +20,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -165,10 +167,23 @@ public class OrderService {
                 throw new BizException(ResultCode.REPEAT_SUBMIT, "订单正在提交中，请勿重复提交");
             }
         }
+        boolean txSyncActive = TransactionSynchronizationManager.isSynchronizationActive();
+        if (token != null && txSyncActive) {
+            // 有活跃事务时，将幂等锁释放统一收口到 afterCompletion，覆盖方法内异常与 COMMIT 阶段异常
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) {
+                        releaseIdemLock(userId, token);
+                    }
+                }
+            });
+            return doCreate(userId, req, token);
+        }
         try {
             return doCreate(userId, req, token);
         } catch (RuntimeException ex) {
-            // 没落库就释放占位，否则用户改完地址重试会被自己的令牌挡住
+            // 无活跃事务（如非 Spring 代理单测）兜底释放占位
             releaseIdemLock(userId, token);
             throw ex;
         }
@@ -265,7 +280,7 @@ public class OrderService {
             throw new BizException("未达到起送价 " + m.getMinOrderAmount() + " 元");
         }
 
-        // ---- Redis Lua 扣库存（按 dishId 汇总多规格数量，失败回滚已扣项） ----
+        // ---- Redis Lua 扣库存（按 dishId 汇总多规格数量） ----
         Map<Long, Integer> dishTotalQty = new LinkedHashMap<>();
         Map<Long, String> dishNames = new LinkedHashMap<>();
         for (Map<String, Object> item : items) {
@@ -275,13 +290,30 @@ public class OrderService {
             dishNames.putIfAbsent(did, String.valueOf(item.get("dishName")));
         }
         List<Long> deducted = new ArrayList<>();
+        boolean txSyncActive = TransactionSynchronizationManager.isSynchronizationActive();
+        if (txSyncActive) {
+            // 关键：统一收口到 afterCompletion，仅在事务未提交（包含方法内异常与 COMMIT 阶段失败）时
+            // 回补 Redis 缓存库存（MySQL 库存由事务自动回滚，绝不再加 DB，且彻底杜绝 catch + 回调重复回补）
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED && !deducted.isEmpty()) {
+                        for (Long d : deducted) {
+                            restoreRedisStockOnly(d, dishTotalQty.getOrDefault(d, 0));
+                        }
+                    }
+                }
+            });
+        }
         for (Map.Entry<Long, Integer> entry : dishTotalQty.entrySet()) {
             long dishId = entry.getKey();
             int qty = entry.getValue();
             long r = deductStock(dishId, qty);
             if (r != 0) {
-                for (Long d : deducted) {
-                    restoreStock(d, dishTotalQty.getOrDefault(d, 0));
+                if (!txSyncActive) {
+                    for (Long d : deducted) {
+                        restoreStock(d, dishTotalQty.getOrDefault(d, 0));
+                    }
                 }
                 throw new BizException(ResultCode.STOCK_NOT_ENOUGH,
                         "「" + dishNames.getOrDefault(dishId, "菜品") + "」库存不足");
@@ -289,12 +321,13 @@ public class OrderService {
             deducted.add(dishId);
         }
 
+        if (txSyncActive) {
+            return persistOrder(userId, req, m, addr, items, dishAmount, clientToken, distanceKm);
+        }
         try {
             return persistOrder(userId, req, m, addr, items, dishAmount, clientToken, distanceKm);
         } catch (RuntimeException ex) {
-            // 关键：@Transactional 只回滚 MySQL，Redis 里已扣的库存不会自动回补。
-            // 落库 / 发券 / 发 MQ 任何一步抛异常，这里手动把库存加回去，
-            // 否则一次失败的下单会让库存永久少掉。
+            // 无活跃事务时的单测兜底回补
             for (Long d : deducted) restoreStock(d, dishTotalQty.getOrDefault(d, 0));
             throw ex;
         }
@@ -380,17 +413,34 @@ public class OrderService {
             couponService.useCoupon(req.getUserCouponId(), order.getId());
         }
 
-        // ---- MQ 延迟消息（15分钟未支付自动取消） ----
-        // MQ 抖动或未就绪时不能让「下单」整体失败：发不出去只告警，
-        // 兜底由 ScheduleJobs#cancelTimeoutOrders 每分钟扫描一次完成（不依赖 MQ）。
-        try {
-            rabbitTemplate.convertAndSend(RabbitMQConfig.DELAY_EXCHANGE,
-                    RabbitMQConfig.DELAY_ROUTING_KEY, String.valueOf(order.getId()));
-        } catch (Exception e) {
-            log.error("[MQ] 订单 {} 延迟消息发送失败，改由定时任务兜底自动取消：{}", order.getId(), e.getMessage());
+        // ---- 事务提交后发 MQ 延迟消息 + 清空购物车（避免事务回滚发出脏消息或误清购物车） ----
+        final Long committedOrderId = order.getId();
+        final Long committedMerchantId = m.getId();
+        Runnable postCommitAction = () -> {
+            // MQ 抖动或未就绪时不能影响已提交订单：发不出去只告警，
+            // 兜底由 ScheduleJobs#cancelTimeoutOrders 每分钟扫描一次完成（不依赖 MQ）。
+            try {
+                rabbitTemplate.convertAndSend(RabbitMQConfig.DELAY_EXCHANGE,
+                        RabbitMQConfig.DELAY_ROUTING_KEY, String.valueOf(committedOrderId));
+            } catch (Exception e) {
+                log.error("[MQ] 订单 {} 延迟消息发送失败，改由定时任务兜底自动取消：{}", committedOrderId, e.getMessage());
+            }
+            try {
+                cartService.clearMerchant(userId, committedMerchantId);
+            } catch (Exception e) {
+                log.warn("[Cart] 订单 {} 提交后清理购物车失败：{}", committedOrderId, e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    postCommitAction.run();
+                }
+            });
+        } else {
+            postCommitAction.run();
         }
-
-        cartService.clearMerchant(userId, m.getId());
         return Map.of("id", order.getId(), "orderId", order.getId(),
                 "orderNo", order.getOrderNo(), "payAmount", pay);
     }
@@ -923,7 +973,17 @@ public class OrderService {
             new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
                 .setSql("stock = stock + " + qty)
                 .eq("id", dishId));
-        redis.execute(RESTORE_STOCK_SCRIPT, List.of("dish:stock:" + dishId), String.valueOf(qty));
+        restoreRedisStockOnly(dishId, qty);
+    }
+
+    /** 仅回补 Redis 缓存库存（用于事务回滚回调：MySQL 库存已由数据库事务自动回滚，绝不重复加 DB） */
+    private void restoreRedisStockOnly(long dishId, int qty) {
+        if (qty <= 0) return;
+        try {
+            redis.execute(RESTORE_STOCK_SCRIPT, List.of("dish:stock:" + dishId), String.valueOf(qty));
+        } catch (Exception e) {
+            log.warn("[Stock] 事务回滚回补 Redis 库存失败 dishId={} qty={} err={}", dishId, qty, e.getMessage());
+        }
     }
 
     /** 取消/拒单/退款统一回滚：回补库存 + 释放优惠券 */
