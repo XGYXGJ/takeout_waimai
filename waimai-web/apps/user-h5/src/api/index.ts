@@ -1,4 +1,4 @@
-import { get, post, put, del, type Merchant, type Dish, type Order, type RecommendItem, type Address, type CartItem, type Coupon } from '@waimai/shared';
+import { get, post, put, del, fetchWithAuth, type Merchant, type Dish, type Order, type RecommendItem, type Address, type CartItem, type Coupon } from '@waimai/shared';
 
 // 认证
 // remember=true 时后端签发 30 天有效期的 refresh token（「30 天免登录」）
@@ -162,6 +162,119 @@ export interface AiToolExecuteResponse {
 
 export const apiChat = (content: string, location?: { lng?: number; lat?: number }) =>
   post<AiChatResponse>('/ai/chat', { content, lng: location?.lng, lat: location?.lat }, { timeout: 60000 });
+
+export interface AiChatStreamHandlers {
+  onStatus?: (text: string) => void;
+  onTool?: (trace: { toolName: string; success: boolean; errorCode?: string }) => void;
+  onCard?: (card: AiCardData) => void;
+  onConfirm?: (confirm: AiPendingConfirmation) => void;
+  onDelta?: (text: string) => void;
+  onDone?: (payload: AiChatResponse) => void;
+  onError?: (message: string) => void;
+}
+
+/**
+ * 基于 fetch + ReadableStream 的 AI 混合 SSE 流式请求（携带 Authorization: Bearer，401 自动续期或跳登录）。
+ */
+export async function apiChatStream(
+  content: string,
+  location: { lng?: number; lat?: number } | undefined,
+  handlers: AiChatStreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  const resp = await fetchWithAuth('/ai/chat/stream', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      'Cache-Control': 'no-cache',
+    },
+    body: JSON.stringify({ content, lng: location?.lng, lat: location?.lat }),
+    signal,
+  });
+
+  if (!resp.ok) {
+    let msg = `请求失败 (${resp.status})`;
+    try {
+      const txt = await resp.text();
+      const parsed = JSON.parse(txt);
+      if (parsed?.msg) msg = parsed.msg;
+    } catch {
+      /* 忽略非 JSON 错误体 */
+    }
+    throw new Error(msg);
+  }
+
+  if (!resp.body) {
+    throw new Error('当前浏览器不支持流式响应');
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  const dispatchFrame = (rawFrame: string) => {
+    const lines = rawFrame.split('\n');
+    let eventName = 'message';
+    const dataLines: string[] = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trimEnd();
+      if (!line || line.startsWith(':')) continue;
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+    if (!dataLines.length) return;
+    const rawData = dataLines.join('\n');
+    let parsed: any = rawData;
+    try {
+      parsed = JSON.parse(rawData);
+    } catch {
+      /* 纯文本 data 兜底 */
+    }
+    switch (eventName) {
+      case 'status':
+        handlers.onStatus?.(typeof parsed === 'string' ? parsed : parsed?.text || '');
+        break;
+      case 'tool':
+        if (parsed && typeof parsed === 'object') handlers.onTool?.(parsed);
+        break;
+      case 'card':
+        if (parsed && typeof parsed === 'object') handlers.onCard?.(parsed);
+        break;
+      case 'confirm':
+        if (parsed && typeof parsed === 'object') handlers.onConfirm?.(parsed);
+        break;
+      case 'delta':
+        handlers.onDelta?.(typeof parsed === 'string' ? parsed : parsed?.text || '');
+        break;
+      case 'done':
+        if (parsed && typeof parsed === 'object') handlers.onDone?.(parsed);
+        break;
+      case 'error':
+        handlers.onError?.(typeof parsed === 'string' ? parsed : parsed?.message || '流式输出异常');
+        break;
+      default:
+        break;
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    let sepIdx: number;
+    while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
+      const frame = buffer.slice(0, sepIdx);
+      buffer = buffer.slice(sepIdx + 2);
+      if (frame.trim()) dispatchFrame(frame);
+    }
+  }
+  const rest = (buffer + decoder.decode()).trim();
+  if (rest) dispatchFrame(rest);
+}
 
 export interface AiHistoryItem {
   id: number;

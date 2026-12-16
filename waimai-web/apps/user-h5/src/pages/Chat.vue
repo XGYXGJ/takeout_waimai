@@ -60,7 +60,17 @@
 
           <div class="msg-stack">
             <div v-if="m.role === 'user'" class="bubble user-bubble">{{ m.content }}</div>
-            <div v-else class="bubble assistant-bubble markdown-body" v-html="renderMarkdown(m.content)" />
+            <div v-else class="bubble assistant-bubble">
+              <div v-if="m.streaming && !m.content" class="typing">
+                <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span>{{ m.statusText || '小饿正在思考处理中…' }}</span>
+              </div>
+              <template v-else>
+                <div class="markdown-body" v-html="renderMarkdown(m.content)" />
+                <span v-if="m.streaming" class="stream-cursor" aria-hidden="true"></span>
+                <div v-if="m.streaming && m.statusText" class="stream-status-foot">{{ m.statusText }}</div>
+              </template>
+            </div>
 
             <!-- 工具调用徽标（中文友好展示） -->
             <div class="tool-trace" v-if="m.toolCalls && m.toolCalls.length">
@@ -109,7 +119,7 @@
           </div>
         </div>
 
-        <div class="message assistant" v-if="sending">
+        <div class="message assistant" v-if="sending && !hasStreamingMessage">
           <span class="bubble-avatar">
             <van-icon name="service-o" size="14" />
           </span>
@@ -149,14 +159,14 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { showConfirmDialog, showToast } from 'vant';
 import { getSavedLocation } from '@waimai/shared';
 import {
   apiAiClearHistory,
   apiAiHistory,
   apiAiToolExecute,
-  apiChat,
+  apiChatStream,
   type AiCardData,
   type AiPendingConfirmation,
 } from '@/api';
@@ -206,6 +216,8 @@ interface ChatItem {
   cards?: AiCardData[];
   pendingConfirmations?: ConfirmationItem[];
   toolCalls?: { toolName: string; success: boolean; errorCode?: string }[];
+  streaming?: boolean;
+  statusText?: string;
 }
 
 const quickPrompts = [
@@ -219,6 +231,8 @@ const messages = ref<ChatItem[]>([]);
 const input = ref('');
 const sending = ref(false);
 const chatBodyRef = ref<HTMLElement | null>(null);
+const hasStreamingMessage = computed(() => messages.value.some((m) => m.streaming));
+let activeAbortController: AbortController | null = null;
 
 async function scrollToBottom() {
   await nextTick();
@@ -238,21 +252,105 @@ async function send() {
   messages.value.push({ role: 'user', content: text });
   input.value = '';
   sending.value = true;
+
+  const assistantMsg: ChatItem = {
+    role: 'assistant',
+    content: '',
+    cards: [],
+    pendingConfirmations: [],
+    toolCalls: [],
+    streaming: true,
+    statusText: '正在连接小饿助手…',
+  };
+  messages.value.push(assistantMsg);
+  const reactiveMsg = messages.value[messages.value.length - 1];
   await scrollToBottom();
+
+  activeAbortController?.abort();
+  const controller = new AbortController();
+  activeAbortController = controller;
+  let receivedError = false;
 
   try {
     const loc = getSavedLocation();
-    const res = await apiChat(text, loc ? { lng: loc.lng, lat: loc.lat } : undefined);
-    messages.value.push({
-      role: 'assistant',
-      content: res.reply || '这个问题我转人工客服为您处理啦~',
-      cards: res.cards || [],
-      pendingConfirmations: (res.pendingConfirmations || []).map((p) => ({ ...p })),
-      toolCalls: res.toolCalls || [],
-    });
-  } catch {
-    messages.value.push({ role: 'assistant', content: '网络异常，请稍后再试' });
+    await apiChatStream(
+      text,
+      loc ? { lng: loc.lng, lat: loc.lat } : undefined,
+      {
+        onStatus: (status) => {
+          reactiveMsg.statusText = status;
+          scrollToBottom();
+        },
+        onTool: (trace) => {
+          if (!reactiveMsg.toolCalls) reactiveMsg.toolCalls = [];
+          reactiveMsg.toolCalls.push(trace);
+          scrollToBottom();
+        },
+        onCard: (card) => {
+          if (!reactiveMsg.cards) reactiveMsg.cards = [];
+          reactiveMsg.cards.push(card);
+          scrollToBottom();
+        },
+        onConfirm: (confirm) => {
+          if (!reactiveMsg.pendingConfirmations) reactiveMsg.pendingConfirmations = [];
+          reactiveMsg.pendingConfirmations.push({ ...confirm });
+          scrollToBottom();
+        },
+        onDelta: (piece) => {
+          reactiveMsg.statusText = '';
+          reactiveMsg.content += piece;
+          scrollToBottom();
+        },
+        onDone: (payload) => {
+          if (!reactiveMsg.content && payload.reply) {
+            reactiveMsg.content = payload.reply;
+          }
+          if ((!reactiveMsg.cards || !reactiveMsg.cards.length) && payload.cards?.length) {
+            reactiveMsg.cards = payload.cards;
+          }
+          if (
+            (!reactiveMsg.pendingConfirmations || !reactiveMsg.pendingConfirmations.length) &&
+            payload.pendingConfirmations?.length
+          ) {
+            reactiveMsg.pendingConfirmations = payload.pendingConfirmations.map((p) => ({ ...p }));
+          }
+          if ((!reactiveMsg.toolCalls || !reactiveMsg.toolCalls.length) && payload.toolCalls?.length) {
+            reactiveMsg.toolCalls = payload.toolCalls;
+          }
+          reactiveMsg.streaming = false;
+          reactiveMsg.statusText = '';
+        },
+        onError: (msg) => {
+          receivedError = true;
+          reactiveMsg.streaming = false;
+          reactiveMsg.statusText = '';
+          if (!reactiveMsg.content) {
+            reactiveMsg.content = msg || '网络异常，请稍后再试';
+          } else {
+            showToast(msg || '流式输出中断');
+          }
+        },
+      },
+      controller.signal,
+    );
+    if (reactiveMsg.streaming && !receivedError) {
+      reactiveMsg.streaming = false;
+      reactiveMsg.statusText = '';
+      if (!reactiveMsg.content) {
+        reactiveMsg.content = '这个问题我转人工客服为您处理啦~';
+      }
+    }
+  } catch (e: any) {
+    if (e?.name === 'AbortError') return;
+    reactiveMsg.streaming = false;
+    reactiveMsg.statusText = '';
+    if (!reactiveMsg.content) {
+      reactiveMsg.content = e?.message || '网络异常，请稍后再试';
+    } else {
+      showToast(e?.message || '网络异常，回复中断');
+    }
   } finally {
+    if (activeAbortController === controller) activeAbortController = null;
     sending.value = false;
     await scrollToBottom();
   }
@@ -356,6 +454,11 @@ onMounted(async () => {
     // 静默忽略，首次无历史记录时保持空态
   }
 });
+
+onUnmounted(() => {
+  activeAbortController?.abort();
+  activeAbortController = null;
+});
 </script>
 
 <style scoped>
@@ -364,6 +467,27 @@ onMounted(async () => {
   flex-direction: column;
   height: 100vh;
   background: var(--wm-bg-page);
+}
+
+.stream-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--wm-primary, #ff6a00);
+  animation: stream-blink 0.9s steps(1) infinite;
+}
+
+@keyframes stream-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.stream-status-foot {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #969799;
 }
 
 .chat-nav-right {

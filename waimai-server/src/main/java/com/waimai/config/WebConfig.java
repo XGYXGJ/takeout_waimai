@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -31,6 +32,19 @@ public class WebConfig implements WebMvcConfigurer {
         factory.setConnectTimeout(5_000);
         factory.setReadTimeout(120_000);
         return new RestTemplate(factory);
+    }
+
+    /** AI SSE 流式输出独立异步线程池，避免流式生成长时间占用 Tomcat 工作线程 */
+    @Bean("aiStreamExecutor")
+    public ThreadPoolTaskExecutor aiStreamExecutor() {
+        ThreadPoolTaskExecutor exec = new ThreadPoolTaskExecutor();
+        exec.setCorePoolSize(8);
+        exec.setMaxPoolSize(32);
+        exec.setQueueCapacity(100);
+        exec.setThreadNamePrefix("ai-sse-");
+        exec.setWaitForTasksToCompleteOnShutdown(false);
+        exec.initialize();
+        return exec;
     }
 
     @Override

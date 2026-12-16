@@ -312,5 +312,56 @@ export function del<T = any>(url: string, config?: AxiosRequestConfig): Promise<
   return instance.delete(url, config) as unknown as Promise<T>;
 }
 
+/**
+ * 带 Bearer Token、过期提前续期与 401 自动刷新重试的原生 fetch 封装（供 SSE ReadableStream 等流式接口使用）。
+ * 与 axios 拦截器共用同一份 refreshing Promise 与 redirectToLogin 逻辑，避免并发重复刷新。
+ */
+export async function fetchWithAuth(path: string, init: RequestInit = {}): Promise<Response> {
+  const url = path.startsWith('http://') || path.startsWith('https://')
+    ? path
+    : `${BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+
+  const resolveAuthHeader = async (forceRefresh = false): Promise<string | null> => {
+    const token = getToken();
+    if (!token) return null;
+    if (forceRefresh) {
+      const fresh = await ensureFreshToken(true, false);
+      return fresh ? `Bearer ${fresh}` : null;
+    }
+    if (isTokenExpired(token) || isTokenExpiringSoon(token)) {
+      const fresh = await ensureFreshToken(true, true);
+      if (fresh) return `Bearer ${fresh}`;
+      if (isTokenExpired(token)) {
+        clearAuth();
+        redirectToLogin();
+        throw new ApiError('登录已过期，请重新登录', 401);
+      }
+    }
+    return `Bearer ${token}`;
+  };
+
+  const buildHeaders = (authHeader: string | null): Headers => {
+    const h = new Headers(init.headers || {});
+    if (authHeader) h.set('Authorization', authHeader);
+    return h;
+  };
+
+  const authHeader = await resolveAuthHeader(false);
+  let resp = await fetch(url, { ...init, headers: buildHeaders(authHeader) });
+
+  if (resp.status === 401) {
+    const refreshed = await resolveAuthHeader(true);
+    if (refreshed) {
+      resp = await fetch(url, { ...init, headers: buildHeaders(refreshed) });
+    }
+    if (resp.status === 401) {
+      clearAuth();
+      redirectToLogin();
+      throw new ApiError('登录已过期，请重新登录', 401);
+    }
+  }
+  return resp;
+}
+
 export default instance;
 export { instance as http };

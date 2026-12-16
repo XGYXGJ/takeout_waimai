@@ -17,10 +17,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * AI 能力编排（全栈 Java 原生实现）：
@@ -225,6 +228,284 @@ public class AiService {
         result.put("pendingConfirmations", pendingConfirmations);
         result.put("toolCalls", toolCallsTrace);
         return result;
+    }
+
+    /**
+     * AI 智能客服混合 SSE 流式对话（在独立异步线程池中运行，不阻塞 Tomcat 工作线程）：
+     * <ul>
+     *   <li>阶段状态（status）、工具调用轨迹（tool）、动态卡片（card）、二次确认（confirm）实时推送；</li>
+     *   <li>文本回复通过 {@link LlmGateway#chatTurnStream} 逐 token 推送 delta 事件；</li>
+     *   <li>严格落库边界：仅在完整生成完毕（或全降级兜底话术生成完毕）后才写入 chat_message，
+     *       首 token 前模型失败切备用模型绝不写半截内容，客户端断连或流式中断也不脏落库。</li>
+     * </ul>
+     */
+    public void chatStream(Long userId, WebDTO.ChatSendReq req, SseEmitter emitter, AtomicBoolean closed) {
+        try {
+            String message = req == null ? null : req.getContent();
+            if (message == null || message.isBlank()) {
+                sendSse(emitter, closed, "error", Map.of("message", "消息不能为空"));
+                safeComplete(emitter, closed);
+                return;
+            }
+
+            // 配额：每用户每日 50 次（与同步接口共用同一配额键）
+            String quotaKey = "ai:quota:" + userId + ":" + LocalDate.now();
+            long used = 1;
+            try {
+                Long inc = redis.opsForValue().increment(quotaKey);
+                if (inc != null) {
+                    used = inc;
+                    if (used == 1) redis.expire(quotaKey, java.time.Duration.ofDays(1));
+                }
+            } catch (Exception e) {
+                log.warn("[AI-SSE] 配额计数不可用，放行本次请求: {}", e.getMessage());
+            }
+            if (used > 50) {
+                sendSse(emitter, closed, "error", Map.of("message", "今日 AI 客服使用次数已达上限"));
+                safeComplete(emitter, closed);
+                return;
+            }
+
+            sendSse(emitter, closed, "status", Map.of("text", "正在理解你的问题…"));
+            if (closed.get()) return;
+
+            ChatSession session = findOrCreateSession(userId);
+            Map<String, Object> orderContext = buildOrderContext(userId);
+            Map<String, Object> userLocation = (req.getLng() != null && req.getLat() != null)
+                    ? Map.of("lng", req.getLng(), "lat", req.getLat()) : null;
+            String intent = guessIntent(message);
+
+            Map<String, Object> ctxBundle = new LinkedHashMap<>();
+            if (orderContext != null) ctxBundle.put("activeOrder", orderContext);
+            if (userLocation != null) ctxBundle.put("userLocation", userLocation);
+            String ctxText = ctxBundle.isEmpty() ? "用户当前无进行中的订单" : toJsonQuietly(ctxBundle);
+
+            List<Map<String, Object>> messages = new ArrayList<>();
+            messages.add(Map.of("role", "system",
+                    "content", AiPrompts.CUSTOMER_SERVICE_SYSTEM.replace("{order_context}", ctxText)));
+            for (Map<String, String> h : recentHistory(session.getId(), 6)) {
+                messages.add(Map.of("role", h.get("role"), "content", h.get("content")));
+            }
+            messages.add(Map.of("role", "user", "content", message));
+
+            List<Map<String, Object>> openAiTools = buildOpenAiTools();
+
+            List<CardData> cards = new ArrayList<>();
+            List<Map<String, Object>> pendingConfirmations = new ArrayList<>();
+            List<Map<String, Object>> toolCallsTrace = new ArrayList<>();
+
+            String reply = "";
+            boolean degraded = false;
+            AtomicBoolean streamedText = new AtomicBoolean(false);
+
+            java.util.function.Consumer<String> deltaEmitter = piece -> {
+                if (piece == null || piece.isEmpty()) return;
+                if (closed.get()) throw new LlmGateway.StreamCancelledException();
+                streamedText.set(true);
+                if (!sendSse(emitter, closed, "delta", Map.of("text", piece))) {
+                    throw new LlmGateway.StreamCancelledException();
+                }
+            };
+
+            try {
+                boolean finished = false;
+                for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
+                    if (closed.get()) return;
+                    LlmGateway.LlmTurn turn = llmGateway.chatTurnStream(
+                            messages, openAiTools.isEmpty() ? null : openAiTools, 0.7, 450,
+                            deltaEmitter, closed::get);
+                    List<LlmGateway.ToolCall> tcalls = turn.toolCalls();
+                    if (tcalls == null || tcalls.isEmpty()) {
+                        reply = turn.content();
+                        finished = true;
+                        break;
+                    }
+
+                    List<Map<String, Object>> assistantCalls = new ArrayList<>();
+                    for (LlmGateway.ToolCall tc : tcalls) {
+                        assistantCalls.add(Map.of(
+                                "id", tc.id(),
+                                "type", "function",
+                                "function", Map.of("name", tc.name(), "arguments", tc.rawArguments())
+                        ));
+                    }
+                    Map<String, Object> assistantMsg = new LinkedHashMap<>();
+                    assistantMsg.put("role", "assistant");
+                    assistantMsg.put("content", turn.content() == null ? "" : turn.content());
+                    assistantMsg.put("tool_calls", assistantCalls);
+                    messages.add(assistantMsg);
+
+                    for (LlmGateway.ToolCall tc : tcalls) {
+                        if (closed.get()) return;
+                        sendSse(emitter, closed, "status", Map.of("text", "正在调用：" + streamToolHint(tc.name()) + "…"));
+                        Map<String, Object> targs = new LinkedHashMap<>(tc.arguments());
+                        if ("search_merchants".equals(tc.name()) && userLocation != null) {
+                            targs.putIfAbsent("lng", userLocation.get("lng"));
+                            targs.putIfAbsent("lat", userLocation.get("lat"));
+                        }
+                        ToolRequest toolReq = ToolRequest.builder()
+                                .toolName(tc.name())
+                                .args(targs)
+                                .userId(userId)
+                                .sessionId(String.valueOf(session.getId()))
+                                .confirmed(false)
+                                .build();
+                        ToolResponse res = toolExecutor.execute(toolReq);
+
+                        Map<String, Object> trace = new LinkedHashMap<>();
+                        trace.put("toolName", tc.name());
+                        trace.put("success", res.isSuccess());
+                        trace.put("errorCode", res.getErrorCode());
+                        toolCallsTrace.add(trace);
+                        sendSse(emitter, closed, "tool", trace);
+
+                        if (res.getCard() != null) {
+                            cards.add(res.getCard());
+                            sendSse(emitter, closed, "card", res.getCard());
+                        }
+                        if ("REQUIRES_CONFIRMATION".equals(res.getErrorCode())) {
+                            Map<String, Object> pc = new LinkedHashMap<>();
+                            pc.put("toolName", tc.name());
+                            pc.put("label", TOOL_LABELS.getOrDefault(tc.name(), tc.name()));
+                            pc.put("args", targs);
+                            pc.put("confirmText", buildConfirmText(tc.name(), targs, res));
+                            pendingConfirmations.add(pc);
+                            sendSse(emitter, closed, "confirm", pc);
+                        }
+
+                        Map<String, Object> compact = new LinkedHashMap<>();
+                        compact.put("success", res.isSuccess());
+                        compact.put("message", res.getMessage());
+                        compact.put("errorCode", res.getErrorCode());
+                        compact.put("data", res.getData());
+                        messages.add(Map.of(
+                                "role", "tool",
+                                "tool_call_id", tc.id(),
+                                "content", toJsonQuietly(compact)
+                        ));
+                    }
+                    sendSse(emitter, closed, "status", Map.of("text", "已获取业务数据，正在组织回复…"));
+                }
+
+                if (!finished && !closed.get()) {
+                    LlmGateway.LlmTurn finalTurn = llmGateway.chatTurnStream(
+                            messages, null, 0.7, 350, deltaEmitter, closed::get);
+                    reply = finalTurn.content();
+                }
+
+                if (reply == null || reply.isBlank()) {
+                    if (!pendingConfirmations.isEmpty()) {
+                        reply = "该操作涉及订单状态变更，请点击下方确认按钮继续处理。";
+                    } else if (!cards.isEmpty()) {
+                        reply = "已为您查询到相关信息，请查看下方卡片~";
+                    } else {
+                        reply = fallbackReply(message, orderContext, intent);
+                    }
+                    if (!streamedText.get()) {
+                        emitFallbackChunks(emitter, closed, reply);
+                    }
+                }
+            } catch (LlmGateway.StreamCancelledException ex) {
+                // 客户端提前断开连接：静默中止，不落库半截内容
+                log.debug("[AI-SSE] 客户端已断开连接，终止本次流式输出 userId={}", userId);
+                return;
+            } catch (LlmGateway.StreamInterruptedException ex) {
+                // 首 token 已发出后中途断流：绝不写残缺半截内容到聊天历史表
+                log.warn("[AI-SSE] 上游流式输出中途中断，不落库半截内容: {}", ex.getMessage());
+                sendSse(emitter, closed, "error", Map.of("message", "网络波动导致回复中断，请重试"));
+                safeComplete(emitter, closed);
+                return;
+            } catch (LlmGateway.LlmException e) {
+                log.warn("[AI-SSE] 智能客服模型全降级：{}", e.getMessage());
+                degraded = true;
+                reply = fallbackReply(message, orderContext, intent);
+                emitFallbackChunks(emitter, closed, reply);
+            }
+
+            if (closed.get()) return;
+
+            // 仅在完整回复生成完毕（或完整降级话术生成完毕）后统一落库
+            ChatMessage um = new ChatMessage();
+            um.setSessionId(session.getId());
+            um.setRole("user");
+            um.setContent(message);
+            chatMessageMapper.insert(um);
+
+            ChatMessage am = new ChatMessage();
+            am.setSessionId(session.getId());
+            am.setRole("assistant");
+            am.setContent(reply);
+            if (!cards.isEmpty()) {
+                am.setCardsJson(toJsonQuietly(cards));
+            }
+            chatMessageMapper.insert(am);
+
+            Map<String, Object> donePayload = new LinkedHashMap<>();
+            donePayload.put("reply", reply);
+            donePayload.put("intent", intent);
+            donePayload.put("degraded", degraded);
+            donePayload.put("cards", cards);
+            donePayload.put("pendingConfirmations", pendingConfirmations);
+            donePayload.put("toolCalls", toolCallsTrace);
+            sendSse(emitter, closed, "done", donePayload);
+            safeComplete(emitter, closed);
+        } catch (Exception e) {
+            if (!closed.get()) {
+                log.warn("[AI-SSE] 流式对话异常: {}", e.getMessage());
+                sendSse(emitter, closed, "error", Map.of("message", "客服暂时开小差了，请稍后重试"));
+                safeComplete(emitter, closed);
+            }
+        }
+    }
+
+    private void emitFallbackChunks(SseEmitter emitter, AtomicBoolean closed, String text) {
+        if (text == null || text.isEmpty() || closed.get()) return;
+        int step = 8;
+        for (int i = 0; i < text.length(); i += step) {
+            if (closed.get()) return;
+            String chunk = text.substring(i, Math.min(text.length(), i + step));
+            if (!sendSse(emitter, closed, "delta", Map.of("text", chunk))) return;
+        }
+    }
+
+    private boolean sendSse(SseEmitter emitter, AtomicBoolean closed, String event, Object data) {
+        if (closed.get()) return false;
+        try {
+            emitter.send(SseEmitter.event().name(event).data(data));
+            return true;
+        } catch (IOException | IllegalStateException e) {
+            // 静默吞掉客户端提前关页面触发的 ClientAbortException / IOException
+            closed.set(true);
+            return false;
+        }
+    }
+
+    private void safeComplete(SseEmitter emitter, AtomicBoolean closed) {
+        if (closed.compareAndSet(false, true)) {
+            try {
+                emitter.complete();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private String streamToolHint(String toolName) {
+        if (toolName == null) return "业务查询";
+        return switch (toolName) {
+            case "list_my_orders" -> "查询订单列表";
+            case "query_order" -> "查询订单详情";
+            case "search_merchants" -> "搜索附近商家";
+            case "get_menu" -> "查看商家菜单";
+            case "track_rider" -> "追踪骑手实时位置";
+            case "notify_rider" -> "发送催单提醒";
+            case "list_addresses" -> "查询收货地址";
+            case "update_address" -> "更新收货地址";
+            case "query_payment" -> "查询支付状态";
+            case "retry_payment" -> "发起重新支付";
+            case "cancel_order" -> "核验取消订单条件";
+            case "apply_refund" -> "核验退款申请条件";
+            default -> toolName;
+        };
     }
 
     /**

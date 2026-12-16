@@ -18,6 +18,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * 统一 LLM 调用网关（Java 原生实现，替代原 Python client.py + admin.py 模型探测逻辑）。
@@ -87,6 +90,61 @@ public class LlmGateway {
                 String msg = e.getClass().getSimpleName() + ": " + e.getMessage();
                 errors.add(m.getName() + "(" + m.getModelId() + ") " + msg);
                 registry.record(m, false, msg);
+            }
+        }
+        throw new LlmException("降级链全部失败 -> " + String.join(" | ", errors));
+    }
+
+    /**
+     * 单轮真流式对话（沿模型池优先级降级）：
+     * <ul>
+     *   <li>OpenAI 兼容渠道：原生 {@code stream: true}，文本增量实时回调 {@code onDelta}，工具调用按 index 聚合分片后返回；</li>
+     *   <li>Zen 渠道：原生 SSE 逐块回调 {@code onDelta}；</li>
+     *   <li>Ollama 渠道：纯文本轮走原生 NDJSON 流式，工具轮走兼容非流式并在纯文本回复时推送；</li>
+     *   <li><strong>首 token 降级边界</strong>：在尚未吐出任何有效 token 前失败可无缝切下一模型；
+     *       一旦已向客户端推送过部分 token 后中途断流，抛出 {@link StreamInterruptedException}，绝不拼脏文本；</li>
+     *   <li>当 {@code cancelled} 返回 true（客户端提前关闭页面）时立即中止读取并抛出 {@link StreamCancelledException}。</li>
+     * </ul>
+     */
+    public LlmTurn chatTurnStream(List<Map<String, Object>> messages, List<Map<String, Object>> tools,
+                                  double temperature, int maxTokens,
+                                  Consumer<String> onDelta, BooleanSupplier cancelled) {
+        BooleanSupplier cancelCheck = cancelled == null ? () -> false : cancelled;
+        if (cancelCheck.getAsBoolean()) {
+            throw new StreamCancelledException();
+        }
+        List<AiModel> models = registry.enabled();
+        if (models.isEmpty()) {
+            throw new LlmException("无可用模型：模型池为空，或全部未启用 / 未填写 API Key");
+        }
+        List<String> errors = new ArrayList<>();
+        for (AiModel m : models) {
+            if (cancelCheck.getAsBoolean()) {
+                throw new StreamCancelledException();
+            }
+            AtomicBoolean emittedAny = new AtomicBoolean(false);
+            Consumer<String> guardedDelta = chunk -> {
+                if (chunk == null || chunk.isEmpty()) return;
+                if (cancelCheck.getAsBoolean()) {
+                    throw new StreamCancelledException();
+                }
+                emittedAny.set(true);
+                if (onDelta != null) onDelta.accept(chunk);
+            };
+            try {
+                LlmTurn turn = dispatchTurnStream(m, messages, tools, temperature, maxTokens, guardedDelta, cancelCheck);
+                registry.record(m, true, "");
+                return turn;
+            } catch (StreamCancelledException ex) {
+                throw ex;
+            } catch (Exception e) {
+                String msg = e.getClass().getSimpleName() + ": " + e.getMessage();
+                errors.add(m.getName() + "(" + m.getModelId() + ") " + msg);
+                registry.record(m, false, msg);
+                if (emittedAny.get()) {
+                    // 首 token 已发出后中途失败：禁止切备用模型重头再吐造成拼接错乱，交由上层终止并不脏落库
+                    throw new StreamInterruptedException("流式输出中途中断: " + msg, e);
+                }
             }
         }
         throw new LlmException("降级链全部失败 -> " + String.join(" | ", errors));
@@ -179,6 +237,19 @@ public class LlmGateway {
         };
     }
 
+    private LlmTurn dispatchTurnStream(AiModel m, List<Map<String, Object>> messages, List<Map<String, Object>> tools,
+                                       double temperature, int maxTokens,
+                                       Consumer<String> onDelta, BooleanSupplier cancelled) throws Exception {
+        String provider = LlmModelRegistry.normalizeProvider(m.getProvider());
+        return switch (provider) {
+            case "zen" -> new LlmTurn(
+                    zenChatStream(m, stripToolMessages(messages), false, temperature, maxTokens, onDelta, cancelled),
+                    List.of(), false);
+            case "ollama" -> ollamaChatTurnStream(m, messages, tools, temperature, maxTokens, onDelta, cancelled);
+            default -> openAiChatTurnStream(m, messages, tools, temperature, maxTokens, onDelta, cancelled);
+        };
+    }
+
     /* ================= OpenAI 兼容 ================= */
 
     private String openAiChatSimple(AiModel m, List<Map<String, Object>> messages,
@@ -260,10 +331,156 @@ public class LlmGateway {
         throw new IllegalStateException("两个路径都返回 404，请检查 API 地址：" + base + "（末次 " + lastStatus + "）");
     }
 
+    private LlmTurn openAiChatTurnStream(AiModel m, List<Map<String, Object>> messages, List<Map<String, Object>> tools,
+                                         double temperature, int maxTokens,
+                                         Consumer<String> onDelta, BooleanSupplier cancelled) throws Exception {
+        String base = trimSlash(m.getBaseUrl());
+        if (base.isEmpty()) throw new IllegalStateException("未配置 API 地址");
+
+        boolean hasTools = tools != null && !tools.isEmpty();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("model", m.getModelId());
+        payload.put("messages", messages);
+        payload.put("temperature", temperature);
+        payload.put("max_tokens", maxTokens);
+        payload.put("stream", true);
+        if (hasTools) {
+            payload.put("tools", tools);
+            payload.put("tool_choice", "auto");
+        }
+
+        int timeout = timeoutOf(m, 60);
+        int lastStatus = 0;
+        for (String path : new String[]{"/chat/completions", "/v1/chat/completions"}) {
+            HttpResponse<InputStream> resp = sendJsonPostStream(base + path, m.getApiKey(), payload, timeout);
+            lastStatus = resp.statusCode();
+            if (lastStatus == 404) {
+                try { resp.body().close(); } catch (Exception ignored) {}
+                continue;
+            }
+            if (lastStatus == 400 && hasTools) {
+                try { resp.body().close(); } catch (Exception ignored) {}
+                Map<String, Object> fallback = new LinkedHashMap<>(payload);
+                fallback.remove("tools");
+                fallback.remove("tool_choice");
+                fallback.put("messages", stripToolMessages(messages));
+                HttpResponse<InputStream> r2 = sendJsonPostStream(base + path, m.getApiKey(), fallback, timeout);
+                return consumeOpenAiSseStream(r2, base + path, false, onDelta, cancelled);
+            }
+            return consumeOpenAiSseStream(resp, base + path, hasTools, onDelta, cancelled);
+        }
+        throw new IllegalStateException("两个路径都返回 404，请检查 API 地址：" + base + "（末次 " + lastStatus + "）");
+    }
+
+    private LlmTurn consumeOpenAiSseStream(HttpResponse<InputStream> resp, String url, boolean hasTools,
+                                           Consumer<String> onDelta, BooleanSupplier cancelled) throws Exception {
+        if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+            String err = "";
+            try (InputStream in = resp.body()) {
+                err = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            throw new IllegalStateException("HTTP " + resp.statusCode() + " (" + url + ") " + abbreviate(err, 200));
+        }
+
+        StringBuilder contentBuf = new StringBuilder();
+        Map<Integer, ToolCallAcc> toolAccMap = new TreeMap<>();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (cancelled.getAsBoolean()) {
+                    throw new StreamCancelledException();
+                }
+                String trimmed = line.trim();
+                if (!trimmed.startsWith("data:")) continue;
+                String data = trimmed.substring(5).trim();
+                if (data.isEmpty()) continue;
+                if ("[DONE]".equals(data)) break;
+                JsonNode chunk;
+                try {
+                    chunk = objectMapper.readTree(data);
+                } catch (Exception ignored) {
+                    continue;
+                }
+                if (chunk.hasNonNull("error")) {
+                    throw new IllegalStateException("上游流式错误: " + abbreviate(chunk.get("error").toString(), 200));
+                }
+                JsonNode choices = chunk.path("choices");
+                if (!choices.isArray() || choices.isEmpty()) continue;
+                JsonNode delta = choices.get(0).path("delta");
+
+                JsonNode tcArr = delta.get("tool_calls");
+                if (tcArr != null && tcArr.isArray()) {
+                    for (JsonNode tc : tcArr) {
+                        int idx = tc.path("index").asInt(toolAccMap.size());
+                        ToolCallAcc acc = toolAccMap.computeIfAbsent(idx, k -> new ToolCallAcc());
+                        String id = tc.path("id").asText("");
+                        if (!id.isEmpty()) acc.id = id;
+                        JsonNode fn = tc.path("function");
+                        String name = fn.path("name").asText("");
+                        if (!name.isEmpty()) acc.name.append(name);
+                        String argPiece = fn.path("arguments").asText("");
+                        if (!argPiece.isEmpty()) acc.arguments.append(argPiece);
+                    }
+                }
+
+                String piece = delta.path("content").asText("");
+                if (!piece.isEmpty()) {
+                    contentBuf.append(piece);
+                    // 仅当本轮未进入工具调用分片时才实时推给前端打字机
+                    if (toolAccMap.isEmpty()) {
+                        onDelta.accept(piece);
+                    }
+                }
+            }
+        }
+
+        List<ToolCall> calls = new ArrayList<>();
+        for (ToolCallAcc acc : toolAccMap.values()) {
+            String name = acc.name.toString().trim();
+            if (name.isEmpty()) continue;
+            String id = (acc.id == null || acc.id.isBlank()) ? ("call_" + UUID.randomUUID().toString().substring(0, 8)) : acc.id;
+            String rawArgs = acc.arguments.toString();
+            Map<String, Object> parsedArgs = new LinkedHashMap<>();
+            if (!rawArgs.isBlank()) {
+                try {
+                    parsedArgs = objectMapper.readValue(rawArgs, new TypeReference<>() {});
+                } catch (Exception ignored) {
+                }
+            }
+            calls.add(new ToolCall(id, name, parsedArgs, rawArgs.isBlank() ? "{}" : rawArgs));
+        }
+
+        String text = contentBuf.toString().trim();
+        if (text.isEmpty() && calls.isEmpty()) {
+            throw new IllegalStateException("模型流式返回空内容");
+        }
+        return new LlmTurn(text, calls, hasTools);
+    }
+
+    private HttpResponse<InputStream> sendJsonPostStream(String url, String apiKey,
+                                                         Map<String, Object> payload, int timeoutSec) throws Exception {
+        String json = objectMapper.writeValueAsString(payload);
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(Math.max(10, timeoutSec)))
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
+        if (apiKey != null && !apiKey.isBlank()) {
+            b.header("Authorization", "Bearer " + apiKey.trim());
+        }
+        return httpClient.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+    }
+
     /* ================= OpenCode Zen 免费模型（SSE 流式） ================= */
 
     private String zenChat(AiModel m, List<Map<String, Object>> messages,
                            boolean jsonMode, double temperature, int maxTokens) throws Exception {
+        return zenChatStream(m, messages, jsonMode, temperature, maxTokens, null, () -> false);
+    }
+
+    private String zenChatStream(AiModel m, List<Map<String, Object>> messages,
+                                 boolean jsonMode, double temperature, int maxTokens,
+                                 Consumer<String> onDelta, BooleanSupplier cancelled) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", m.getModelId());
         body.put("messages", withJsonHint(messages, jsonMode));
@@ -292,6 +509,9 @@ public class LlmGateway {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
+                if (cancelled != null && cancelled.getAsBoolean()) {
+                    throw new StreamCancelledException();
+                }
                 String trimmed = line.trim();
                 if (!trimmed.startsWith("data:")) continue;
                 String data = trimmed.substring(5).trim();
@@ -300,8 +520,13 @@ public class LlmGateway {
                     JsonNode chunk = objectMapper.readTree(data);
                     for (JsonNode ch : chunk.path("choices")) {
                         String delta = ch.path("delta").path("content").asText("");
-                        if (!delta.isEmpty()) sb.append(delta);
+                        if (!delta.isEmpty()) {
+                            sb.append(delta);
+                            if (onDelta != null) onDelta.accept(delta);
+                        }
                     }
+                } catch (StreamCancelledException ex) {
+                    throw ex;
                 } catch (Exception ignored) {
                 }
             }
@@ -378,6 +603,65 @@ public class LlmGateway {
             throw new IllegalStateException("模型返回空内容" + (hasThinking ? "（思考过程占满了输出预算）" : ""));
         }
         return new LlmTurn(text, calls, hasTools);
+    }
+
+    private LlmTurn ollamaChatTurnStream(AiModel m, List<Map<String, Object>> messages, List<Map<String, Object>> tools,
+                                         double temperature, int maxTokens,
+                                         Consumer<String> onDelta, BooleanSupplier cancelled) throws Exception {
+        boolean hasTools = tools != null && !tools.isEmpty();
+        if (hasTools) {
+            // Ollama 部分本地模型在 stream+tools 下格式不稳定，工具决策轮保持非流式，若直接产出文本则推送给前端
+            LlmTurn turn = ollamaChatTurn(m, messages, tools, temperature, maxTokens);
+            if ((turn.toolCalls() == null || turn.toolCalls().isEmpty())
+                    && turn.content() != null && !turn.content().isEmpty() && onDelta != null) {
+                onDelta.accept(turn.content());
+            }
+            return turn;
+        }
+        String base = trimSlash(m.getBaseUrl() == null || m.getBaseUrl().isBlank()
+                ? registry.defaultOllamaBaseUrl() : m.getBaseUrl());
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("model", m.getModelId());
+        payload.put("messages", stripToolMessages(messages));
+        payload.put("stream", true);
+        payload.put("options", Map.of(
+                "temperature", temperature,
+                "num_predict", Math.max(maxTokens * 6, 1024)
+        ));
+
+        HttpResponse<InputStream> resp = sendJsonPostStream(base + "/api/chat", null, payload, timeoutOf(m, 60));
+        if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+            String err = "";
+            try (InputStream in = resp.body()) {
+                err = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            throw new IllegalStateException("HTTP " + resp.statusCode() + " (" + base + "/api/chat) " + abbreviate(err, 200));
+        }
+
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (cancelled.getAsBoolean()) throw new StreamCancelledException();
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) continue;
+                JsonNode root = objectMapper.readTree(trimmed);
+                if (root.hasNonNull("error") && !root.get("error").asText("").isBlank()) {
+                    throw new IllegalStateException(abbreviate(root.get("error").asText(), 200));
+                }
+                String piece = root.path("message").path("content").asText("");
+                if (!piece.isEmpty()) {
+                    sb.append(piece);
+                    if (onDelta != null) onDelta.accept(piece);
+                }
+                if (root.path("done").asBoolean(false)) break;
+            }
+        }
+        String text = sb.toString().trim();
+        if (text.isEmpty()) {
+            throw new IllegalStateException("模型流式返回空内容");
+        }
+        return new LlmTurn(text, List.of(), false);
     }
 
     /* ================= 模型目录拉取 ================= */
@@ -602,6 +886,12 @@ public class LlmGateway {
         return clean.length() > max ? clean.substring(0, max) : clean;
     }
 
+    private static final class ToolCallAcc {
+        String id;
+        final StringBuilder name = new StringBuilder();
+        final StringBuilder arguments = new StringBuilder();
+    }
+
     public record ToolCall(String id, String name, Map<String, Object> arguments, String rawArguments) {}
 
     public record LlmTurn(String content, List<ToolCall> toolCalls, boolean supportsTools) {}
@@ -609,6 +899,20 @@ public class LlmGateway {
     public static class LlmException extends RuntimeException {
         public LlmException(String message) {
             super(message);
+        }
+    }
+
+    /** 客户端提前断开 SSE 连接时主动中止上游流读取 */
+    public static class StreamCancelledException extends RuntimeException {
+        public StreamCancelledException() {
+            super("client disconnected");
+        }
+    }
+
+    /** 首 token 已向前端吐出后中途断流，禁止切备用模型重吐，由上层优雅结束且不脏落库 */
+    public static class StreamInterruptedException extends RuntimeException {
+        public StreamInterruptedException(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 }
