@@ -5,7 +5,6 @@ import com.waimai.ai.tool.annotation.AiTool;
 import com.waimai.ai.tool.core.ToolRegistry;
 import com.waimai.ai.tool.dto.ToolRequest;
 import com.waimai.ai.tool.dto.ToolResponse;
-import com.waimai.ai.tool.entity.ToolCallLog;
 import com.waimai.ai.tool.mapper.ToolCallLogMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +17,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
@@ -93,18 +93,24 @@ class ToolParamValidationTest {
 
     @Test
     void validCallSucceedsAndLogIsWrittenAsynchronously() {
-        ToolResponse resp = toolExecutor.execute(request(new HashMap<>(Map.of("merchantId", 101))));
+        ToolRequest req = request(new HashMap<>(Map.of("merchantId", 101)));
+        req.setUserId(9001L);
+        ToolResponse resp = toolExecutor.execute(req);
         assertTrue(resp.isSuccess(), resp.getMessage());
-        verify(logMapper, timeout(2000)).insert(any(ToolCallLog.class));
+        verify(logMapper, timeout(2000).times(1))
+            .insert(argThat(l -> l != null && Long.valueOf(9001L).equals(l.getUserId())));
     }
 
     @Test
     void logFailureDoesNotAffectResponse() {
-        org.mockito.Mockito.doThrow(new RuntimeException("db down"))
-            .when(logMapper).insert(any(ToolCallLog.class));
-        ToolResponse resp = toolExecutor.execute(request(new HashMap<>(Map.of("merchantId", 101))));
+        doThrow(new RuntimeException("db down"))
+            .when(logMapper).insert(argThat(l -> l != null && Long.valueOf(9002L).equals(l.getUserId())));
+        ToolRequest req = request(new HashMap<>(Map.of("merchantId", 101)));
+        req.setUserId(9002L);
+        ToolResponse resp = toolExecutor.execute(req);
         assertTrue(resp.isSuccess(), resp.getMessage());
-        verify(logMapper, timeout(2000)).insert(any(ToolCallLog.class));
+        verify(logMapper, timeout(2000).times(1))
+            .insert(argThat(l -> l != null && Long.valueOf(9002L).equals(l.getUserId())));
     }
 
     @Component
