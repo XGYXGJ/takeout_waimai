@@ -28,6 +28,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::InputEncoding  = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding           = [System.Text.UTF8Encoding]::new($false)
 $shellDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $userApk = Join-Path $shellDir 'dist-apk\waimai-user.apk'
 $riderApk = Join-Path $shellDir 'dist-apk\waimai-rider.apk'
