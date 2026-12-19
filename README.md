@@ -7,10 +7,10 @@
 **全链路四端协同 · 多路召回推荐 · AI Function Calling 智能外卖点餐平台**
 
 <p>
-  <a href="https://github.com/XGYXGJ/waimai/stargazers"><img src="https://img.shields.io/github/stars/XGYXGJ/waimai?style=flat-square&logo=github&color=ff5722" alt="GitHub Stars" /></a>
-  <a href="https://github.com/XGYXGJ/waimai/network/members"><img src="https://img.shields.io/github/forks/XGYXGJ/waimai?style=flat-square&logo=github&color=2563eb" alt="GitHub Forks" /></a>
-  <a href="https://github.com/XGYXGJ/waimai/commits/master"><img src="https://img.shields.io/github/last-commit/XGYXGJ/waimai?style=flat-square&logo=git&color=16a34a" alt="Last Commit" /></a>
-  <a href="https://github.com/XGYXGJ/waimai/releases/latest"><img src="https://img.shields.io/github/v/release/XGYXGJ/waimai?style=flat-square&logo=android&label=Android%20APK&color=34c759" alt="Android APK Release" /></a>
+  <a href="https://github.com/XGYXGJ/takeout_waimai/stargazers"><img src="https://img.shields.io/github/stars/XGYXGJ/takeout_waimai?style=flat-square&logo=github&color=ff5722" alt="GitHub Stars" /></a>
+  <a href="https://github.com/XGYXGJ/takeout_waimai/network/members"><img src="https://img.shields.io/github/forks/XGYXGJ/takeout_waimai?style=flat-square&logo=github&color=2563eb" alt="GitHub Forks" /></a>
+  <a href="https://github.com/XGYXGJ/takeout_waimai/commits/master"><img src="https://img.shields.io/github/last-commit/XGYXGJ/takeout_waimai?style=flat-square&logo=git&color=16a34a" alt="Last Commit" /></a>
+  <a href="https://github.com/XGYXGJ/takeout_waimai/releases/latest"><img src="https://img.shields.io/github/v/release/XGYXGJ/takeout_waimai?style=flat-square&logo=android&label=Android%20APK&color=34c759" alt="Android APK Release" /></a>
   <img src="https://img.shields.io/badge/Java-17%2F21-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 17/21" />
   <img src="https://img.shields.io/badge/Spring%20Boot-3.2.5-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 3.2.5" />
   <img src="https://img.shields.io/badge/Vue-3.4-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3.4" />
@@ -44,7 +44,7 @@
 
 ## 📱 四端应用全景
 
-四端统一升级为 **Apple Liquid Glass（晴空晶透 · 浅/暗双模体系）** 设计语言，支持按钮水波扩散换肤、水滴流态导航与宽屏自动转左侧玻璃侧栏；共享 `@waimai/shared` 请求封装、JWT 双令牌静默续期与 WebSocket 实时通道，其中 **用户端与骑手端同步提供零侵入 Android APK 壳子**（[前往 Releases 下载](https://github.com/XGYXGJ/waimai/releases/latest)）：
+四端统一升级为 **Apple Liquid Glass（晴空晶透 · 浅/暗双模体系）** 设计语言，支持按钮水波扩散换肤、水滴流态导航与宽屏自动转左侧玻璃侧栏；共享 `@waimai/shared` 请求封装、JWT 双令牌静默续期与 WebSocket 实时通道，其中 **用户端与骑手端同步提供零侵入 Android APK 壳子**（[前往 Releases 下载](https://github.com/XGYXGJ/takeout_waimai/releases/latest)）：
 
 | <img src="waimai-web/apps/user-h5/public/favicon.svg" width="36" /><br/>用户端 H5 | <img src="waimai-web/apps/rider-h5/public/favicon.svg" width="36" /><br/>骑手端 H5 | <img src="waimai-web/apps/merchant-web/public/favicon.svg" width="36" /><br/>商户端 Web | <img src="waimai-web/apps/admin-web/public/favicon.svg" width="36" /><br/>管理端 Web |
 | :---: | :---: | :---: | :---: |
@@ -182,8 +182,8 @@ stateDiagram-v2
 ### 1. 克隆项目与准备配置
 
 ```bash
-git clone https://github.com/XGYXGJ/waimai.git
-cd waimai
+git clone https://github.com/XGYXGJ/takeout_waimai.git
+cd takeout_waimai
 cp .env.example .env
 ```
 
@@ -272,7 +272,7 @@ mvn -pl waimai-server spring-boot:run
 
 用户端与骑手端提供零侵入原生 Android WebView 壳子（位于 `android-shell/`，不改动 `waimai-web` 任何 H5 代码，改完前端页面无需重打 APK）：
 
-- **直接下载安装包**：前往 [GitHub Releases](https://github.com/XGYXGJ/waimai/releases/latest) 下载 `waimai-user.apk`（**小饿外卖**）与 `waimai-rider.apk`（**小饿骑手**），要求 Android 8.0+。
+- **直接下载安装包**：前往 [GitHub Releases](https://github.com/XGYXGJ/takeout_waimai/releases/latest) 下载 `waimai-user.apk`（**小饿外卖**）与 `waimai-rider.apk`（**小饿骑手**），要求 Android 8.0+。
 - **两台专用 MuMu 模拟器 + 电脑网页版一键联动**（按名称严格绑定 `小饿外卖-用户端` / `小饿骑手-骑手端` 两台专用竖屏机，绝不占用或干扰 0 号个人模拟器）：
   ```powershell
   # 方式 1：直接双击项目根目录的 start-mumu-demo.bat（或在 OpenIDEA 顶部运行下拉选择「启动 MuMu 四端演示」）
