@@ -1,0 +1,62 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.waimai.shell'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions += "role"
+    productFlavors {
+        user {
+            dimension "role"
+            applicationId "com.waimai.shell.user"
+            buildConfigField "String", "DEFAULT_URL", '"http://localhost:5173"'
+            buildConfigField "String", "FALLBACK_EMU_URL", '"http://10.0.2.2:5173"'
+            buildConfigField "int", "DEFAULT_PORT", "5173"
+            buildConfigField "String", "APP_ROLE", '"user"'
+            buildConfigField "int", "ACCENT_COLOR", "0xFFFF3B30"
+            resValue "string", "app_name", "小饿外卖"
+        }
+        rider {
+            dimension "role"
+            applicationId "com.waimai.shell.rider"
+            buildConfigField "String", "DEFAULT_URL", '"http://localhost:5174"'
+            buildConfigField "String", "FALLBACK_EMU_URL", '"http://10.0.2.2:5174"'
+            buildConfigField "int", "DEFAULT_PORT", "5174"
+            buildConfigField "String", "APP_ROLE", '"rider"'
+            buildConfigField "int", "ACCENT_COLOR", "0xFF007AFF"
+            resValue "string", "app_name", "小饿骑手"
+        }
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // 零外部依赖：仅使用 Android SDK 原生 WebView + Activity API，APK 极轻且离线可极速构建
+}

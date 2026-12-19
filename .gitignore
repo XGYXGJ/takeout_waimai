@@ -44,3 +44,11 @@ Thumbs.db
 # ===== IDE / 本地工具临时 =====
 .openidea/
 .claude/
+
+# ===== Android 壳子构建产物 =====
+android-shell/.gradle/
+android-shell/local.properties
+android-shell/build/
+android-shell/app/build/
+android-shell/dist-apk/
+*.apk

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 极速配送闪电图标 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58,24L32,57L51,57L46,84L76,49L57,49Z" />
+</vector>

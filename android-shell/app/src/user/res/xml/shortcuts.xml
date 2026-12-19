@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:shortcutId="server_config"
+        android:shortcutLongLabel="@string/shortcut_config_long"
+        android:shortcutShortLabel="@string/shortcut_config_short">
+        <intent
+            android:action="com.waimai.shell.ACTION_CONFIG"
+            android:targetClass="com.waimai.shell.MainActivity"
+            android:targetPackage="com.waimai.shell.user" />
+    </shortcut>
+</shortcuts>

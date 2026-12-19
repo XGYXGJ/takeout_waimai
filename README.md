@@ -10,6 +10,7 @@
   <a href="https://github.com/XGYXGJ/waimai/stargazers"><img src="https://img.shields.io/github/stars/XGYXGJ/waimai?style=flat-square&logo=github&color=ff5722" alt="GitHub Stars" /></a>
   <a href="https://github.com/XGYXGJ/waimai/network/members"><img src="https://img.shields.io/github/forks/XGYXGJ/waimai?style=flat-square&logo=github&color=2563eb" alt="GitHub Forks" /></a>
   <a href="https://github.com/XGYXGJ/waimai/commits/master"><img src="https://img.shields.io/github/last-commit/XGYXGJ/waimai?style=flat-square&logo=git&color=16a34a" alt="Last Commit" /></a>
+  <a href="https://github.com/XGYXGJ/waimai/releases/latest"><img src="https://img.shields.io/github/v/release/XGYXGJ/waimai?style=flat-square&logo=android&label=Android%20APK&color=34c759" alt="Android APK Release" /></a>
   <img src="https://img.shields.io/badge/Java-17%2F21-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 17/21" />
   <img src="https://img.shields.io/badge/Spring%20Boot-3.2.5-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 3.2.5" />
   <img src="https://img.shields.io/badge/Vue-3.4-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3.4" />
@@ -29,7 +30,7 @@
   <a href="#-核心亮点">核心亮点</a> ·
   <a href="#-系统架构与状态机">系统架构</a> ·
   <a href="#-实测性能与实验数据">实测数据</a> ·
-  <a href="#-快速开始">快速开始</a> ·
+  <a href="#-快速开始">快速开始 & APK</a> ·
   <a href="#-文档导航">文档中心</a>
 </p>
 
@@ -43,7 +44,7 @@
 
 ## 📱 四端应用全景
 
-四端统一采用 Apple 设计语言与独立品牌 SVG 图标体系，共享 `@waimai/shared` 请求封装、JWT 双令牌静默续期与 WebSocket 实时通道：
+四端统一升级为 **Apple Liquid Glass（晴空晶透 · 浅/暗双模体系）** 设计语言，支持按钮水波扩散换肤、水滴流态导航与宽屏自动转左侧玻璃侧栏；共享 `@waimai/shared` 请求封装、JWT 双令牌静默续期与 WebSocket 实时通道，其中 **用户端与骑手端同步提供零侵入 Android APK 壳子**（[前往 Releases 下载](https://github.com/XGYXGJ/waimai/releases/latest)）：
 
 | <img src="waimai-web/apps/user-h5/public/favicon.svg" width="36" /><br/>用户端 H5 | <img src="waimai-web/apps/rider-h5/public/favicon.svg" width="36" /><br/>骑手端 H5 | <img src="waimai-web/apps/merchant-web/public/favicon.svg" width="36" /><br/>商户端 Web | <img src="waimai-web/apps/admin-web/public/favicon.svg" width="36" /><br/>管理端 Web |
 | :---: | :---: | :---: | :---: |
@@ -71,10 +72,10 @@
 - **高德分段骑行路线**：配送地图同屏标注 **骑手本人（蓝）/ 取餐商家（橙）/ 收餐顾客（绿）** 三方气泡，自动调用高德 v4 骑行接口绘制 `AMap.Polyline` 分段路线（待取餐画「骑手→商家」实线 +「商家→顾客」虚线；取餐后切换「骑手→顾客」主路线），实时显示里程与预计骑行分钟数（无 Key 自动降级直线预估）。
 - **低延迟 WebSocket 推送**：骑手位置上报到用户端 WebSocket 推送平均延迟 **57.8 ms**，轨迹冷热分层（Redis ZSet 实时缓存 + MySQL 归档）。
 
-### 🎯 3. 四路召回推荐、竞价排名与流量归因
-- **多路召回 + 融合精排**：并行融合 `HOT`、`ItemCF`、`UserCF`、`Tag + Geo` 四路召回，结合质量分、实时 CTR 与竞价权重精排，单店限流防刷屏；新用户通过口味问卷冷启动将标签命中率由 25% 提升至 **100%**。
-- **双模式竞价营销**：支持搜索关键词 CPC 竞价（`eCPM = 出价 × 质量分`）与「本周星选」周榜竞价大厅（价高者得 + 周一自动归档）。
-- **全链路店铺流量归因**：`shop_traffic_event` 追踪店外曝光 → 进店渠道（首页/星选/搜索/广告/推荐/AI）→ 加购 → 下单转化，商户端与管理端直观查看进店购买率、菜品转化率与竞价 ROI。
+### 🎯 3. 四路召回推荐、同城星选竞价与流量归因
+- **多路召回 + 融合精排**：并行融合 `HOT`、`RECENT`（7 天最近常点）、`UserCF`、`Tag + Geo` 四路召回，结合质量分、实时 CTR 与竞价权重精排，单店限流防刷屏；新用户通过口味问卷冷启动将标签命中率由 25% 提升至 **100%**。
+- **双模式竞价与同城「本周星选」**：支持搜索关键词 CPC 竞价（`eCPM = 出价 × 质量分`）与按城市维度的「本周星选」周榜大厅（本周 Top3 展示 3 道商户自选招牌菜、下周盲拍仅见排名、独立炫酷星选页 `/star-hall` 与每周首次进入公告弹窗）。
+- **全链路店铺流量归因**：`shop_traffic_event` 追踪店外曝光 → 进店渠道（首页/星选 `STAR_HALL`/搜索/广告/推荐/AI）→ 加购 → 下单转化，商户端与管理端直观查看进店购买率、星选渠道转化漏斗与竞价 ROI。
 
 ### 🤖 4. 纯 Java 原生 AI 引擎、混合 SSE 流式与 12 个业务工具
 - **混合 SSE 流式打字机 + Function Calling 闭环**：独立模块 `waimai-ai-tool` 内置 12 个业务工具（查单、列表、取消、申请退款、催单、追骑手、查支付/重试支付、搜商家、查菜单、查改地址）；新增 `POST /api/ai/chat/stream`（独立 `aiStreamExecutor` 异步线程池 + `SseEmitter`，前端 `fetch + ReadableStream` 携带 Bearer Token 并支持 401 自动续期，Nginx & Vite 显式关闭代理缓冲），实时推送阶段状态与动态交互卡片、逐 token 打字机渲染，并严格保证「首 token 前故障切备用模型、首 token 后断流不写脏库、实时所见与刷新后历史记录 100% 一致」。
@@ -86,6 +87,7 @@
 - **账号安全闭环 & 原子限流**：内置若依风格图形验证码（管理端实时开关 + `math`/`char` 双模式）、**`RateLimitUtil` 单条原子 Lua 脚本限流**（含 `TTL == -1` 自动自愈，杜绝无过期封禁）、连续 5 次密码错误锁定 10 分钟、主动登出 Token 黑名单、修改密码全端历史凭证吊销；集成 **Swagger / OpenAPI 3**（`/swagger-ui.html`）与 GitHub Actions 自动化 CI。
 - **四端平台公告系统**：管理端按角色定向发布/置顶/下线公告并统计已读与不再显示人数；商家端与骑手端登录自动弹出必读公告（长文需下滑读完、短文需读满倒计时后才解锁「不再显示」），三端均配「公告箱」（用户端位于消息中心与 AI 客服页右上角）。
 - **可插拔对象存储**：通过 `ObjectStorageProvider` 抽象默认支持阿里云 OSS 优先 + 本地 `uploads/` 双写兜底，配套前端全局图片裂图兜底与管理端一键同步。
+- **Apple Liquid Glass 交互与双端零侵入 Android APK**：四端支持浅/暗双模水波扩散主题切换、水滴流动聚合导航及平板/PC 宽屏自适应；独立 `android-shell/` 工程通过 Gradle 双 Flavor 一键打包 **小饿外卖（用户端）** 与 **小饿骑手（骑手端）** 两个 ~37 KB 极轻 APK，完整保留 H5 属性（免重打切换服务器地址、自动同步状态栏深浅主题、支持 GPS 定位与文件上传），配套 `start-mumu-demo.bat` 实现 **两台 MuMu 竖屏模拟器 + 电脑网页版四端同屏演示**。
 - **一键式开发与零成本公网 HTTPS 演示**：启动 `WaimaiApplication` 自动前置拉起 Docker `redis` / `rabbitmq`、校验增量表结构并启动四端 Vite Dev Server；配套 `start-demo-tunnel.ps1` 一键聚合四端并签发免费公网 HTTPS 演示地址（支持手机扫码支付与真实 GPS 定位）。
 
 ---
@@ -266,6 +268,27 @@ mvn -pl waimai-server spring-boot:run
 </details>
 
 <details>
+<summary>📱 Android 双端 APK 安装包与 MuMu 双模拟器四端演示（零侵入 H5）</summary>
+
+用户端与骑手端提供零侵入原生 Android WebView 壳子（位于 `android-shell/`，不改动 `waimai-web` 任何 H5 代码，改完前端页面无需重打 APK）：
+
+- **直接下载安装包**：前往 [GitHub Releases](https://github.com/XGYXGJ/waimai/releases/latest) 下载 `waimai-user.apk`（**小饿外卖**）与 `waimai-rider.apk`（**小饿骑手**），要求 Android 8.0+。
+- **两台 MuMu 模拟器 + 电脑网页版一键联动**：
+  ```powershell
+  # 方式 1：直接双击项目根目录的 start-mumu-demo.bat
+  # 方式 2：命令行一键拉起后端、四端前端、双 MuMu 竖屏模拟器、模拟 GPS、adb reverse 端口转发及商家/管理网页版
+  .\start-mumu-demo.ps1 -Install -OpenWeb
+  ```
+- **免重打切换服务器地址**：在安卓桌面 **长按 App 图标 → 配置服务器地址**（或在断连引导页点击切换），可随时在 `localhost`（`adb reverse`）、局域网 IP 或 Cloudflare 公网 HTTPS 地址间切换；搭配公网 HTTPS 域名时，真机 4G/5G 任意网络均可直接体验完整 GPS 定位与推送。
+- **本地重编 APK 与生成周边演示数据**：
+  ```powershell
+  .\android-shell\build-apk.ps1       # 重新编译双 Flavor APK 输出至 android-shell/dist-apk/
+  python tools/seed_local_demo.py     # 幂等生成周边 18 家商户、108 道菜品、120 笔全状态订单及星选数据
+  ```
+
+</details>
+
+<details>
 <summary>🐳 单独调试某一端 / 生产模式 Docker Compose 一键部署</summary>
 
 **单独启动前端某一端：**
@@ -318,9 +341,15 @@ waimai/
 │     ├─ rider-h5/                   # 骑手端 H5 (:5174)
 │     ├─ merchant-web/               # 商户端 Web (:5175)
 │     └─ admin-web/                  # 管理端 Web (:5176，含全屏指挥大屏与审计日志)
+├─ android-shell/                    # 零侵入原生 Android WebView 双 Flavor 壳子（小饿外卖 + 小饿骑手 APK）
+│  ├─ app/                           # MainActivity（状态栏主题联动/GPS/文件上传/快捷配置地址）与双端矢量图标
+│  ├─ build-apk.ps1                  # 一键编译双端 APK 输出至 dist-apk/
+│  └─ connect-mumu.ps1               # 自动识别多开 MuMu、adb reverse 转发、预授定位权限与装包拉起
 ├─ sql/                              # 全量一键建表 init_full.sql、历史增量脚本与演示数据
-├─ tools/                            # 四端聚合网关 demo_gateway.mjs、压测/回测/AI 降级验证与 OSS 同步脚本
+├─ tools/                            # 四端聚合网关、压测/回测脚本、OSS 同步与周边全景模拟数据 seed_local_demo.py
 ├─ docs/                             # 完整设计文档、用例清单、AI 工具手册与性能实测报告
+├─ start-backend.ps1                 # Windows 自动识别 JDK/Maven 一键启动后端
+├─ start-mumu-demo.bat / .ps1        # 双击一键启动后端 + 四端前端 + 双 MuMu 竖屏模拟器 + 电脑网页端演示
 ├─ start-demo-tunnel.ps1             # 一键开启零成本公网 HTTPS 四端演示隧道（Cloudflare + SSH 双通道容灾）
 ├─ docker-compose.yml                # 容器编排（MySQL 自动初始化 / Redis / RabbitMQ / Server / Nginx）
 └─ nginx.conf                        # 生产环境四端静态路由、Swagger 与反向代理配置
@@ -376,3 +405,6 @@ npm run build:nginx     # 子路径构建（/、/rider/、/merchant/、/admin/�
 - [x] 四端平台公告系统（管理端定向发布统计 + 商家/骑手登录必读校验弹窗 + 全端公告箱）
 - [x] 事务同步边界与高并发加固（`afterCommit` 发 MQ/清购物车、`afterCompletion` 防重复仅补 Redis、`RateLimitUtil` 单条原子 Lua）
 - [x] AI 智能客服混合 SSE 流式打字机（独立异步线程池 + 多模型池首 token 降级 + `fetch + ReadableStream` 401 续期 + Nginx/Vite 防缓冲）
+- [x] Apple Liquid Glass（晴空晶透浅/暗双模）UI 升级（按钮水波扩散换肤 + 水滴流态导航 + 宽屏侧栏与抽屉自适应）
+- [x] 同城「本周星选」周榜与下周盲拍（独立 `/star-hall` 展示页、商户自选 3 道招牌菜、首登公告弹窗与 `STAR_HALL` 转化统计）
+- [x] 零侵入 Android 双端 WebView APK 壳子（`android-shell/` 双 Flavor、`start-mumu-demo.bat` 双 MuMu 模拟器 + 电脑网页版四端一键演示）

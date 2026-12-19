@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 顶部餐盖圆钮 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,32m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <!-- 餐盖半圆穹顶 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,63C30,49.7 40.7,39 54,39C67.3,39 78,49.7 78,63Z" />
+    <!-- 底部托盘 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,67L84,67C85.7,67 87,68.3 87,70C87,71.7 85.7,73 84,73L24,73C22.3,73 21,71.7 21,70C21,68.3 22.3,67 24,67Z" />
+</vector>
