@@ -1,23 +1,24 @@
 ﻿<#
 .SYNOPSIS
-  答辩四端联动一键启动脚本（两台 MuMu 竖屏模拟器 + 电脑网页端）：
-  1. 自动启动并等待两台 MuMu 模拟器（VM 0 用户端 + VM 1 骑手端）进入桌面；
-  2. 检查并按需启动四端前端开发服务（5173/5174/5175/5176）；
-  3. 自动配置 adb reverse 端口转发（支持 GPS 模拟定位），按需安装并拉起【小饿外卖】和【小饿骑手】APK；
-  4. 可选自动在电脑浏览器打开商家端（5175）和管理端（5176）。
+  答辩四端联动一键启动脚本（两台专用 MuMu 竖屏演示机 + 电脑网页端，绝不干扰 0 号个人模拟器）：
+  1. 自动按名称查找并启动【小饿外卖-用户端】和【小饿骑手-骑手端】两台专用模拟器；
+  2. 同步两台演示机的模拟 GPS 坐标；
+  3. 检查并按需启动四端前端开发服务（5173/5174/5175/5176）与后端（8081）；
+  4. 自动配置 adb reverse 端口转发，按需安装并拉起【小饿外卖】和【小饿骑手】APK；
+  5. 可选自动在电脑浏览器打开商家端（5175）和管理端（5176）。
 
 .EXAMPLE
-  # 平时演示直接跑这一条即可（后端请保持在 IDE 或 start-backend.ps1 启动）
-  .\start-mumu-demo.ps1
+  .\start-mumu-demo.ps1 -OpenWeb
 
 .EXAMPLE
-  # 同时在电脑默认浏览器打开商家端和管理端，并强制重新覆盖安装 APK
   .\start-mumu-demo.ps1 -Install -OpenWeb
 #>
 param(
     [switch]$Install,
     [switch]$OpenWeb,
-    [switch]$SkipFrontend
+    [switch]$SkipFrontend,
+    [string]$UserVmName = "小饿外卖-用户端",
+    [string]$RiderVmName = "小饿骑手-骑手端"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,6 +26,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding           = [System.Text.UTF8Encoding]::new($false)
 $root = $PSScriptRoot
+
 $mumu = @(
     "C:\Program Files\Netease\MuMu\nx_main\MuMuManager.exe",
     "C:\Program Files\Netease\MuMuPlayer-12.0\shell\MuMuManager.exe",
@@ -49,16 +51,33 @@ function Test-LocalPort([int]$Port) {
     }
 }
 
-# 1. 启动并等待两台 MuMu 模拟器就绪
-Write-Host ">>> [1/3] 检查并启动两台 MuMu 模拟器（VM 0 用户端 / VM 1 骑手端）..." -ForegroundColor Cyan
-& $mumu control -v 0,1 launch | Out-Null
+# 0. 按名称精准定位两台专用演示机索引（绝不触碰 0 号个人模拟器）
+$allRaw = & $mumu info -v all 2>$null | Out-String
+$allVms = $allRaw | ConvertFrom-Json
+$userIdx = $null
+$riderIdx = $null
+foreach ($prop in $allVms.PSObject.Properties) {
+    $vm = $prop.Value
+    if (-not $vm) { continue }
+    if ($vm.name -eq $UserVmName)  { $userIdx = "$($vm.index)" }
+    if ($vm.name -eq $RiderVmName) { $riderIdx = "$($vm.index)" }
+}
+if ($null -eq $userIdx -or $null -eq $riderIdx) {
+    throw "未找到专用演示模拟器（需要命名为 [$UserVmName] 和 [$RiderVmName]），已中止以避免误操作您的 0 号个人模拟器。"
+}
+
+# 1. 启动并等待两台专用演示模拟器就绪
+Write-Host ">>> [1/3] 检查并启动两台专用演示机（VM $userIdx $UserVmName / VM $riderIdx $RiderVmName）..." -ForegroundColor Cyan
+& $mumu control -v "$userIdx,$riderIdx" launch | Out-Null
 
 $ready = $false
-for ($i = 0; $i -lt 45; $i++) {
-    $raw = & $mumu info -v 0,1 2>$null | Out-String
+for ($i = 0; $i -lt 50; $i++) {
+    $raw = & $mumu info -v "$userIdx,$riderIdx" 2>$null | Out-String
     if ($raw -and $raw.Trim().StartsWith('{')) {
         $info = $raw | ConvertFrom-Json
-        if ([bool]$info.'0'.is_android_started -and [bool]$info.'1'.is_android_started) {
+        $vUser  = $info.$userIdx
+        $vRider = $info.$riderIdx
+        if ($vUser -and $vRider -and [bool]$vUser.is_android_started -and [bool]$vRider.is_android_started) {
             $ready = $true
             break
         }
@@ -66,13 +85,13 @@ for ($i = 0; $i -lt 45; $i++) {
     Start-Sleep -Seconds 2
 }
 if (-not $ready) {
-    Write-Host "(!) 模拟器仍在开机中，稍后如未自动连接可再运行一次 .\android-shell\connect-mumu.ps1 -Launch" -ForegroundColor Yellow
+    Write-Host "(!) 演示模拟器仍在开机中，稍后如未自动连接可再运行一次 .\android-shell\connect-mumu.ps1 -Launch" -ForegroundColor Yellow
 } else {
-    Write-Host "  [OK] 两台 MuMu 模拟器均已就绪。" -ForegroundColor Green
-    # 同步模拟 GPS 至当前阳江市江城区坐标（WGS-84，H5 会自动纠偏至高德富和·海岸城/建设路）
-    & $mumu control -v 0 tool location -lon 111.937826 -lat 21.880901 | Out-Null
-    & $mumu control -v 1 tool location -lon 111.939600 -lat 21.880100 | Out-Null
-    Write-Host "  [OK] 已同步两台 MuMu 模拟 GPS 至阳江市江城区（富和·海岸城/建设路周边）。" -ForegroundColor Green
+    Write-Host "  [OK] 两台专用演示模拟器均已就绪（未触碰您的 0 号主模拟器）。" -ForegroundColor Green
+    # 同步模拟 GPS 至当前阳江市江城区坐标（WGS-84，H5 自动纠偏至高德富和·海岸城/建设路）
+    & $mumu control -v $userIdx  tool location -lon 111.937826 -lat 21.880901 | Out-Null
+    & $mumu control -v $riderIdx tool location -lon 111.939600 -lat 21.880100 | Out-Null
+    Write-Host "  [OK] 已同步两台演示机模拟 GPS 至阳江市江城区（富和·海岸城/建设路周边）。" -ForegroundColor Green
 }
 
 # 2. 按需拉起四端前端 Vite 服务（独立窗口，关闭本脚本不会中断）
@@ -104,9 +123,13 @@ if (-not $SkipFrontend) {
     }
 }
 
-# 3. 执行 adb reverse 端口转发并拉起两个 APK
+# 3. 执行 adb reverse 端口转发并拉起两个 APK（严格限定两台专用演示机）
 Write-Host ">>> [3/3] 打通端口转发并拉起【小饿外卖】和【小饿骑手】APK..." -ForegroundColor Cyan
-$connectArgs = @{ Launch = $true }
+$connectArgs = @{
+    Launch      = $true
+    UserVmName  = $UserVmName
+    RiderVmName = $RiderVmName
+}
 if ($Install) { $connectArgs['Install'] = $true }
 & (Join-Path $root 'android-shell\connect-mumu.ps1') @connectArgs
 

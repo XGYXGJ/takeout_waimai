@@ -48,7 +48,7 @@
           </div>
           <div class="fee">
             <span class="fee-label">配送里程</span>
-            <span class="fee-value">{{ o.distanceKm == null ? '—' : formatDistance(o.distanceKm) }}</span>
+            <span class="fee-value">{{ totalDistKm(o) == null ? '—' : formatDistance(totalDistKm(o)!) }}</span>
           </div>
           <div class="fee income">
             <span class="fee-label">本单到手</span>
@@ -97,7 +97,17 @@ const loading = ref(true);
 const loadFailed = ref(false);
 const failMsg = ref('加载失败');
 const totalIncome = computed(() => orders.value.reduce((s, o) => s + Number(o.riderIncome || 0), 0));
-const totalKm = computed(() => orders.value.reduce((s, o) => s + Number(o.distanceKm || 0), 0));
+/** 全程配送里程 = 骑手→商家 + 商家→顾客 */
+function totalDistKm(o?: any): number | null {
+  if (!o) return null;
+  if (o.totalDistanceKm != null) return Number(o.totalDistanceKm);
+  const pickup = o.pickupDistanceKm != null ? Number(o.pickupDistanceKm) : null;
+  const delivery = o.distanceKm != null ? Number(o.distanceKm) : null;
+  if (pickup != null && delivery != null) return Number((pickup + delivery).toFixed(2));
+  return delivery ?? pickup;
+}
+
+const totalKm = computed(() => orders.value.reduce((s, o) => s + Number(totalDistKm(o) || 0), 0));
 
 /** 订单状态文案。必须是函数（模板按 statusText(o.status) 调用）；
  *  写成对象字面量会在 v-for 渲染时抛 "statusText is not a function"。 */

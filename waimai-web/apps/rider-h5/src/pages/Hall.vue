@@ -141,7 +141,7 @@
                 </div>
                 <div class="fee">
                   <span class="fee-label">配送里程</span>
-                  <span class="fee-value">{{ distText(o.distanceKm) }}</span>
+                  <span class="fee-value">{{ distText(totalDistKm(o)) }}</span>
                 </div>
                 <div class="fee income">
                   <span class="fee-label">预计到手</span>
@@ -209,7 +209,7 @@
                 {{ selectedOrder.merchantAddress || '商家暂未填写详细地址' }}
               </div>
               <div class="dbar-metrics">
-                <span>配送 {{ distText(selectedOrder.distanceKm) }}</span>
+                <span>配送 {{ distText(totalDistKm(selectedOrder)) }}</span>
                 <span>·</span>
                 <span class="dbar-income">预计到手 {{ formatMoney(selectedOrder.riderIncome) }}</span>
               </div>
@@ -429,6 +429,16 @@ const hasLoc = computed(() => !!savedLoc.value || orders.value.some((o) => o.pic
 
 function distText(km?: number | null): string {
   return km == null ? '—' : formatDistance(km);
+}
+
+/** 全程配送里程 = 骑手→商家 + 商家→顾客 */
+function totalDistKm(o?: any): number | null {
+  if (!o) return null;
+  if (o.totalDistanceKm != null) return Number(o.totalDistanceKm);
+  const pickup = o.pickupDistanceKm != null ? Number(o.pickupDistanceKm) : null;
+  const delivery = o.distanceKm != null ? Number(o.distanceKm) : null;
+  if (pickup != null && delivery != null) return Number((pickup + delivery).toFixed(2));
+  return delivery ?? pickup;
 }
 
 function isRemarkExpanded(orderId: number) {

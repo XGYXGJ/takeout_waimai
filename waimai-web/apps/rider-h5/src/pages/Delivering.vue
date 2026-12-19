@@ -77,7 +77,7 @@
               <div class="party-title-row">
                 <span class="party-role">顾客 · {{ o.contact || '匿名顾客' }}</span>
                 <span v-if="o.distanceKm != null" class="party-dist party-dist--green">
-                  配送 {{ formatDistance(o.distanceKm) }}
+                  距店 {{ formatDistance(o.distanceKm) }}
                 </span>
               </div>
               <div class="party-addr">{{ o.addressText || '未填写收货地址' }}</div>
@@ -118,7 +118,7 @@
           </div>
           <div class="fee">
             <span class="fee-label">配送里程</span>
-            <span class="fee-value">{{ o.distanceKm == null ? '—' : formatDistance(o.distanceKm) }}</span>
+            <span class="fee-value">{{ totalDistKm(o) == null ? '—' : formatDistance(totalDistKm(o)!) }}</span>
           </div>
           <div class="fee income">
             <span class="fee-label">本单到手</span>
@@ -259,6 +259,16 @@ async function deliver(id: number) {
   } finally {
     actingId.value = null;
   }
+}
+
+/** 全程配送里程 = 骑手→商家 + 商家→顾客 */
+function totalDistKm(o?: any): number | null {
+  if (!o) return null;
+  if (o.totalDistanceKm != null) return Number(o.totalDistanceKm);
+  const pickup = o.pickupDistanceKm != null ? Number(o.pickupDistanceKm) : null;
+  const delivery = o.distanceKm != null ? Number(o.distanceKm) : null;
+  if (pickup != null && delivery != null) return Number((pickup + delivery).toFixed(2));
+  return delivery ?? pickup;
 }
 
 async function load() {

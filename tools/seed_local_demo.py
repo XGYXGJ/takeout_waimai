@@ -816,7 +816,7 @@ def main():
     # 规划 120 笔订单状态：
     # - 90 DELIVERED（含 16 笔今天、8 笔归演示用户 user_id=2 最近 7 天 -> 点亮「最近常点」）
     # - 8 PAID（刚下单待商家接单，含 2 笔到张记小厨/永佳鹅乸饭）
-    # - 10 PREPARING（商家已接单待骑手抢单 -> 骑手端抢单大厅满屏鲜活单！）
+    # - 10 ACCEPTED（商家已接单待骑手抢单 -> 骑手端抢单大厅满屏鲜活单！）
     # - 6 DELIVERING（配送中，含 1 笔 user_id=2 & 1 笔 rider_id=1，附实时 GPS 轨迹）
     # - 4 CANCELLED + 2 REFUNDED
     order_specs = []
@@ -842,10 +842,10 @@ def main():
         uid = 2 if i == 0 else DEMO_USERS[i][0]
         order_specs.append(('PAID', uid, mid, None, 0))
 
-    # 10 笔 PREPARING（商家刚接单，正在骑手抢单大厅等待抢单！）
+    # 10 笔 ACCEPTED（商家刚接单，正在骑手抢单大厅等待抢单！）
     for i, mid in enumerate([3001, 3002, 3003, 3005, 3008, 3009, 3011, 3012, 3015, 3018]):
         uid = DEMO_USERS[(i + 8) % len(DEMO_USERS)][0]
-        order_specs.append(('PREPARING', uid, mid, None, 0))
+        order_specs.append(('ACCEPTED', uid, mid, None, 0))
 
     # 6 笔 DELIVERING（配送中，含 1 笔演示用户 & 1 笔演示骑手）
     delivering_pairs = [
@@ -878,7 +878,7 @@ def main():
         # 时间戳
         if status == 'PAID':
             created_at = NOW - datetime.timedelta(minutes=random.randint(3, 12))
-        elif status == 'PREPARING':
+        elif status == 'ACCEPTED':
             created_at = NOW - datetime.timedelta(minutes=random.randint(6, 18))
         elif status == 'DELIVERING':
             created_at = NOW - datetime.timedelta(minutes=random.randint(12, 24))
@@ -920,7 +920,7 @@ def main():
             rid = random.choice(active_rider_ids)
 
         pay_time = created_at + datetime.timedelta(seconds=25) if status != 'CANCELLED' else None
-        accept_time = created_at + datetime.timedelta(minutes=2) if status in ('PREPARING', 'DELIVERING', 'DELIVERED') else None
+        accept_time = created_at + datetime.timedelta(minutes=2) if status in ('ACCEPTED', 'DELIVERING', 'DELIVERED') else None
         pickup_time = created_at + datetime.timedelta(minutes=11) if status in ('DELIVERING', 'DELIVERED') else None
         delivered_time = created_at + datetime.timedelta(minutes=random.randint(22, 36)) if status == 'DELIVERED' else None
         cancel_reason = '临时有事不需要了' if status == 'CANCELLED' else ('商家高峰期出餐慢协商退款' if status == 'REFUNDED' else None)
@@ -957,7 +957,7 @@ def main():
                    VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                 (oid, d['id'], d['name'], d['image'], d['price'], qty, '标准份'),
             )
-            if status in ('DELIVERED', 'DELIVERING', 'PREPARING', 'PAID'):
+            if status in ('DELIVERED', 'DELIVERING', 'ACCEPTED', 'PAID'):
                 key = (mid, d['id'], d_date)
                 prev = daily_sales_acc.get(key, [0, 0.0])
                 prev[0] += qty
@@ -965,17 +965,17 @@ def main():
                 daily_sales_acc[key] = prev
 
         # order_status_log
-        logs = [(None, 'PENDING_PAY', f'USER:{uid}', created_at)]
+        logs = [(None, 'PENDING_PAYMENT', f'USER:{uid}', created_at)]
         if pay_time:
-            logs.append(('PENDING_PAY', 'PAID', f'USER:{uid}', pay_time))
+            logs.append(('PENDING_PAYMENT', 'PAID', f'USER:{uid}', pay_time))
         if accept_time:
-            logs.append(('PAID', 'PREPARING', f'MERCHANT:{mid}', accept_time))
+            logs.append(('PAID', 'ACCEPTED', f'MERCHANT:{mid}', accept_time))
         if pickup_time and rid:
-            logs.append(('PREPARING', 'DELIVERING', f'RIDER:{rid}', pickup_time))
+            logs.append(('ACCEPTED', 'DELIVERING', f'RIDER:{rid}', pickup_time))
         if delivered_time and rid:
             logs.append(('DELIVERING', 'DELIVERED', f'RIDER:{rid}', delivered_time))
         if status == 'CANCELLED':
-            logs.append(('PENDING_PAY', 'CANCELLED', f'USER:{uid}', created_at + datetime.timedelta(minutes=4)))
+            logs.append(('PENDING_PAYMENT', 'CANCELLED', f'USER:{uid}', created_at + datetime.timedelta(minutes=4)))
         if status == 'REFUNDED':
             logs.append(('PAID', 'REFUNDED', f'USER:{uid}', created_at + datetime.timedelta(minutes=9)))
         for f_s, t_s, op, ts in logs:

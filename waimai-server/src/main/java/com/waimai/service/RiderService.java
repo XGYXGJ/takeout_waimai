@@ -64,6 +64,9 @@ public class RiderService {
     public static final int WORK_IDLE = 1;
     public static final int WORK_BUSY = 2;
 
+    /** 抢单大厅最大接单半径（km）：骑手已上报定位时过滤掉超距/跨城订单，避免阳江骑手刷到广州/北京单 */
+    public static final double MAX_GRAB_RADIUS_KM = 15.0;
+
     /** 根据登录 userId 获取 rider 表主键 id */
     public Long riderIdOf(Long userId) {
         Rider r = riderMapper.selectOne(new QueryWrapper<Rider>().eq("user_id", userId));
@@ -91,8 +94,8 @@ public class RiderService {
         List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
                 .isNull("rider_id")
                 .in("status", "ACCEPTED", "WAITING_PICKUP")
-                .orderByDesc("created_at").last("limit 50"));
-        // 抢单大厅隐藏客户隐私（姓名、手机号、详细地址），仅展示商家信息、距离、配送费与备注
+                .orderByDesc("created_at").last("limit 200"));
+        // 抢单大厅隐藏客户隐私（姓名、手机号、详细地址），仅展示同城/附近（<=15km）商家信息、距离、配送费与备注
         return brief(list, riderPoint(userId), false);
     }
 
@@ -358,8 +361,16 @@ public class RiderService {
 
         List<Map<String, Object>> out = new ArrayList<>(list.size());
         for (Orders o : list) {
-            out.add(briefOne(o, merchants.get(o.getMerchantId()), origin, includeCustomerInfo,
-                    qtyMap.getOrDefault(o.getId(), 0), firstItemMap.get(o.getId())));
+            Map<String, Object> card = briefOne(o, merchants.get(o.getMerchantId()), origin, includeCustomerInfo,
+                    qtyMap.getOrDefault(o.getId(), 0), firstItemMap.get(o.getId()));
+            // 抢单大厅在骑手已有定位时，过滤掉取餐距离超过 MAX_GRAB_RADIUS_KM 的跨城/超距单
+            if (!includeCustomerInfo && origin != null) {
+                Object pd = card.get("pickupDistanceKm");
+                if (pd instanceof BigDecimal bd && bd.doubleValue() > MAX_GRAB_RADIUS_KM) {
+                    continue;
+                }
+            }
+            out.add(card);
         }
         if (!includeCustomerInfo) {
             Comparator<Map<String, Object>> byDistance = Comparator
@@ -401,8 +412,17 @@ public class RiderService {
         vo.put("payAmount", o.getPayAmount());
         vo.put("deliveryFee", o.getDeliveryFee());   // 该单配送费（用户实付的那部分）
         vo.put("riderIncome", o.getRiderIncome());   // 该单骑手实收 = 配送费 × (1 − 骑手抽成)
-        vo.put("distanceKm", o.getDistanceKm());     // 商家 → 收货地址（下单时快照）
-        vo.put("pickupDistanceKm", pickupDistance(origin, m)); // 骑手当前位置 → 商家（实时算）
+        BigDecimal deliveryKm = o.getDistanceKm();
+        BigDecimal pickupKm = pickupDistance(origin, m);
+        BigDecimal totalKm;
+        if (pickupKm != null && deliveryKm != null) {
+            totalKm = pickupKm.add(deliveryKm).setScale(2, RoundingMode.HALF_UP);
+        } else {
+            totalKm = deliveryKm != null ? deliveryKm : pickupKm;
+        }
+        vo.put("distanceKm", deliveryKm);            // 商家 → 收货地址（下单时快照）
+        vo.put("pickupDistanceKm", pickupKm);        // 骑手当前位置 → 商家（实时算）
+        vo.put("totalDistanceKm", totalKm);          // 全程配送里程 = 骑手→商家 + 商家→收货地址
         vo.put("pickupTime", o.getPickupTime());     // 历史页要显示送达/取餐时间
         vo.put("deliveredTime", o.getDeliveredTime());
         vo.put("createdAt", o.getCreatedAt());
