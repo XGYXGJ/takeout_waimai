@@ -37,6 +37,7 @@ public class AiController {
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter chatStream(@RequestBody WebDTO.ChatSendReq req, HttpServletResponse response) {
         Long userId = UserContext.userId();
+        String userRole = UserContext.role();
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache, no-transform");
 
@@ -52,7 +53,7 @@ public class AiController {
         });
         emitter.onError(ex -> closed.set(true));
 
-        aiStreamExecutor.execute(() -> aiService.chatStream(userId, req, emitter, closed));
+        aiStreamExecutor.execute(() -> aiService.chatStream(userId, userRole, req, emitter, closed));
         return emitter;
     }
 

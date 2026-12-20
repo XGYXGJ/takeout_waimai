@@ -624,6 +624,8 @@ async function clearShopCart() {
 }
 
 /** 把当前店铺的购物车同步进页面（各店购物车完全独立，同菜多规格按菜品累加展示数量） */
+let detailLoaded = false;
+
 async function loadCart() {
   const cart: any = await apiCartList(merchantId);
   const records: any[] = cart?.records || [];
@@ -636,7 +638,8 @@ async function loadCart() {
   const validRecords: any[] = [];
   for (const r of records) {
     const dishId = Number(r.dishId);
-    if (!dishes.value.some((d) => d.id === dishId)) {
+    // 仅当店铺详情成功加载后再执行下架菜品清理，严禁弱网失败时误清空整店购物车
+    if (detailLoaded && !dishes.value.some((d) => d.id === dishId)) {
       apiCartUpdate(dishId, 0, r.specText || undefined).catch(() => {}); // 菜品已下架，带 specText 清出购物车
       continue;
     }
@@ -648,6 +651,7 @@ async function loadCart() {
 }
 
 async function load() {
+  detailLoaded = false;
   rememberShopSource(merchantId, entrySource);
   trackTrafficEvent({ merchantId, eventType: 'ENTER', source: entrySource });
   try {
@@ -660,9 +664,11 @@ async function load() {
     dishCategories.value = data.categories || [];
     activeCatId.value = dishCategories.value[0]?.id ?? null;
     dishes.value = data.dishes || [];
+    detailLoaded = true;
     loadFavoriteStatus();
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e.message || '店铺信息加载失败，请稍后重试');
+    return;
   }
   // 必须先拿到 dishes 再同步购物车（要按菜品是否存在做校验）
   try {

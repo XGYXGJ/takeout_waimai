@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
@@ -271,6 +272,13 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                // 主框架每次开始加载新页面时重置错误标记，防止瞬时错误导致错误遮罩永久锁死
+                mainFrameFailed = false;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (!mainFrameFailed) {
@@ -292,13 +300,18 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
-                if (request != null && request.isForMainFrame()) {
-                    mainFrameFailed = true;
-                    String desc = error != null && error.getDescription() != null
-                            ? error.getDescription().toString()
-                            : "连接失败";
-                    showErrorPage(desc);
+                if (request == null || !request.isForMainFrame()) {
+                    return;
                 }
+                String desc = error != null && error.getDescription() != null
+                        ? error.getDescription().toString()
+                        : "连接失败";
+                // 忽略页面快速跳转/重定向引发的瞬时中止，避免误弹全屏错误页
+                if (desc.contains("ERR_ABORTED") || desc.contains("ERR_CACHE_MISS")) {
+                    return;
+                }
+                mainFrameFailed = true;
+                showErrorPage(desc);
             }
         });
 

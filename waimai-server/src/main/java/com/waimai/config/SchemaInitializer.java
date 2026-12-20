@@ -222,12 +222,17 @@ public class SchemaInitializer implements CommandLineRunner {
                   balance_after DECIMAL(12,2) NOT NULL COMMENT '变动后余额',
                   ref_id BIGINT DEFAULT NULL COMMENT '关联业务ID',
                   ref_no VARCHAR(64) DEFAULT NULL COMMENT '关联业务单号',
+                  idempotent_key VARCHAR(128) DEFAULT NULL COMMENT '幂等防重键（AD_CLICK等可重复流水留NULL）',
                   remark VARCHAR(255) DEFAULT NULL COMMENT '备注',
                   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_wallet_ledger_idem (idempotent_key),
                   KEY idx_account_time (account_id, created_at),
                   KEY idx_ref (owner_type, owner_id, biz_type, ref_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='钱包资金流水明细'
                 """);
+        ensureColumn("wallet_ledger", "idempotent_key",
+                "VARCHAR(128) DEFAULT NULL COMMENT '幂等防重键（AD_CLICK等可重复流水留NULL）'");
+        ensureUniqueIndex("wallet_ledger", "uk_wallet_ledger_idem", "idempotent_key");
 
         jdbcTemplate.execute("""
                 CREATE TABLE IF NOT EXISTS wallet_trade (
@@ -265,6 +270,20 @@ public class SchemaInitializer implements CommandLineRunner {
                 """, Integer.class, table, column);
         if (exists != null && exists == 0) {
             jdbcTemplate.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        }
+    }
+
+    private void ensureUniqueIndex(String table, String indexName, String columns) {
+        try {
+            Integer exists = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM information_schema.STATISTICS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?
+                    """, Integer.class, table, indexName);
+            if (exists == null || exists == 0) {
+                jdbcTemplate.execute("ALTER TABLE " + table + " ADD UNIQUE KEY " + indexName + " (" + columns + ")");
+            }
+        } catch (Exception e) {
+            log.warn("[SchemaInitializer] 唯一索引 {}({}) 创建跳过: {}", table, indexName, e.getMessage());
         }
     }
 }

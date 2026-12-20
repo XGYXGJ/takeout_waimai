@@ -479,9 +479,12 @@ public class ImService {
         return ticketMapper.selectList(q).stream().map(this::ticketVo).collect(Collectors.toList());
     }
 
-    /** 商家处理工单：处理中 / 同意 / 驳回 / 关闭 */
+    /** 商家处理工单：处理中 / 同意 / 驳回 / 关闭（事务 + 行锁 + 终态 CAS 防止双击重复扣款） */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public Map<String, Object> handleTicket(Long userId, Long ticketId, WebDTO.ImTicketHandleReq req) {
-        ImTicket t = ticketMapper.selectById(ticketId);
+        ImTicket t = ticketMapper.selectOne(new QueryWrapper<ImTicket>()
+                .eq("id", ticketId)
+                .last("FOR UPDATE"));
         if (t == null) throw new BizException("工单不存在");
         Long merchantId = merchantIdOf(userId);
         if (!Objects.equals(t.getMerchantId(), merchantId)) throw new BizException("无权处理该工单");
@@ -545,15 +548,25 @@ public class ImService {
         return finalizeTicket(t, action, reply);
     }
 
+    /** 供钱包补差回调在扣款前判断工单是否仍处于可审批的非终态 */
+    public boolean isTicketTerminal(Long ticketId) {
+        if (ticketId == null) return true;
+        ImTicket t = ticketMapper.selectById(ticketId);
+        return t == null || Set.of("APPROVED", "REJECTED", "CLOSED").contains(t.getStatus());
+    }
+
     /**
      * 钱包余额不足、商家通过扫码补缴差额成功后由 WalletService 回调自动完结售后工单与退款。
      */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public Map<String, Object> completeApprovedTicketAfterMakeup(Long ticketId, Long merchantUserId,
                                                                  String reply, String tradeNo) {
-        ImTicket t = ticketMapper.selectById(ticketId);
+        ImTicket t = ticketMapper.selectOne(new QueryWrapper<ImTicket>()
+                .eq("id", ticketId)
+                .last("FOR UPDATE"));
         if (t == null) throw new BizException("工单不存在");
         if (Set.of("APPROVED", "REJECTED", "CLOSED").contains(t.getStatus())) {
-            return ticketVo(t);
+            throw new BizException("售后工单已处理或已关闭，无法重复完成退款");
         }
         String finalReply = (reply == null || reply.isBlank()) ? "已扫码补足差额并同意售后处理" : reply.trim();
         if ("REFUND".equals(t.getType()) && t.getOrderId() != null) {
@@ -567,9 +580,17 @@ public class ImService {
     }
 
     private Map<String, Object> finalizeTicket(ImTicket t, String action, String reply) {
+        String normalizedReply = reply.isEmpty() ? null : reply;
+        int updated = ticketMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ImTicket>()
+                .set("status", action)
+                .set("merchant_reply", normalizedReply)
+                .eq("id", t.getId())
+                .notIn("status", "APPROVED", "REJECTED", "CLOSED"));
+        if (updated == 0) {
+            throw new BizException("该售后工单已处理完成，不可重复操作");
+        }
         t.setStatus(action);
-        t.setMerchantReply(reply.isEmpty() ? null : reply);
-        ticketMapper.updateById(t);
+        t.setMerchantReply(normalizedReply);
 
         // 结果同步到会话，用户能直接看到
         ImSession s = sessionMapper.selectById(t.getSessionId());

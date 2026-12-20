@@ -71,9 +71,35 @@ class ToolExecutorTest {
         testRequest.setToolName("protected_tool");
         testRequest.setUserId(null); // 未登录
 
-        // 由于 protected_tool 可能未注册，所以这里只测试逻辑
         ToolResponse response = toolExecutor.execute(testRequest);
         assertNotNull(response);
+        assertFalse(response.isSuccess());
+    }
+
+    @Test
+    void testProtectedToolFailClosedWhenRoleMissingOrMismatched() {
+        testRequest.setToolName("protected_tool");
+        testRequest.setUserId(1001L);
+
+        // null 角色必须拒绝（fail-closed）
+        testRequest.setUserRole(null);
+        ToolResponse nullRoleResp = toolExecutor.execute(testRequest);
+        assertFalse(nullRoleResp.isSuccess());
+
+        // 空串角色必须拒绝
+        testRequest.setUserRole("   ");
+        ToolResponse blankRoleResp = toolExecutor.execute(testRequest);
+        assertFalse(blankRoleResp.isSuccess());
+
+        // 非 USER 角色必须拒绝
+        testRequest.setUserRole("MERCHANT");
+        ToolResponse wrongRoleResp = toolExecutor.execute(testRequest);
+        assertFalse(wrongRoleResp.isSuccess());
+
+        // 正确 USER 角色放行
+        testRequest.setUserRole("USER");
+        ToolResponse okResp = toolExecutor.execute(testRequest);
+        assertTrue(okResp.isSuccess(), "USER 角色应放行，实际: " + okResp.getMessage());
     }
 
     @Test

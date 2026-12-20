@@ -1,20 +1,20 @@
 services:
   # 本项目日常开发用的是「宿主机自带的 MySQL」（数据全在里面），
-  # 这个容器仅用于 Docker 一键部署环境，宿主机端口映射到 3307 避免与本机 3306 冲突。
-  # 开发期只需启动依赖容器：docker compose up -d redis rabbitmq
+  # 这个容器仅用于 Docker 一键部署环境，端口仅绑定回环 127.0.0.1:3307 避免公网暴露与本机 3306 冲突。
+  # 开发期启动依赖容器前请先在根目录 .env 配置 MYSQL_PASSWORD / REDIS_PASSWORD / RABBITMQ_USERNAME / RABBITMQ_PASSWORD。
   mysql:
     image: mysql:8.0
     container_name: waimai-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: waimai123
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD must be set in .env}
       MYSQL_DATABASE: waimai
-    ports: ["3307:3306"]
+    ports: ["127.0.0.1:3307:3306"]
     volumes:
       - "./data/mysql:/var/lib/mysql"
       - "./sql/init_full.sql:/docker-entrypoint-initdb.d/01-init-full.sql:ro"
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pwaimai123"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p\"$$MYSQL_ROOT_PASSWORD\""]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -22,9 +22,12 @@ services:
   redis:
     image: redis:7
     container_name: waimai-redis
-    ports: ["6379:6379"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    ports: ["127.0.0.1:6379:6379"]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -32,7 +35,11 @@ services:
   rabbitmq:
     image: rabbitmq:3.12-management
     container_name: waimai-mq
-    ports: ["5672:5672", "15672:15672"]
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}
+    # 仅绑定回环地址，防止 AMQP 与管理控制台暴露到公网
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
@@ -44,7 +51,7 @@ services:
       context: .
       dockerfile: waimai-server/Dockerfile
     container_name: waimai-server
-    ports: ["8080:8080"]
+    # 后端 8080 不直接映射至宿主机公网，统一通过 nginx 反向代理访问
     depends_on:
       mysql:
         condition: service_healthy
@@ -58,9 +65,12 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
-      AI_TOOL_INTERNAL_KEY: ${AI_TOOL_INTERNAL_KEY:-dev-ai-tool-key-123}
-      WAIMAI_JWT_SECRET: ${WAIMAI_JWT_SECRET:-waimai-jwt-secret-key-please-change-in-production-0123456789}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-waimai123}
+      AI_TOOL_INTERNAL_KEY: ${AI_TOOL_INTERNAL_KEY:?AI_TOOL_INTERNAL_KEY must be set in .env}
+      WAIMAI_JWT_SECRET: ${WAIMAI_JWT_SECRET:?WAIMAI_JWT_SECRET must be set in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD must be set in .env}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set in .env}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}
       AMAP_JS_KEY: ${AMAP_JS_KEY:-}
       AMAP_SECURITY_CODE: ${AMAP_SECURITY_CODE:-}
       AMAP_WEB_KEY: ${AMAP_WEB_KEY:-}

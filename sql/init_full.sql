@@ -687,5 +687,81 @@ CREATE TABLE IF NOT EXISTS `user_coupon` (
   KEY `idx_user_status` (`user_id`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='用户持有的优惠券';
 
+-- ----------------------------
+-- Table: wallet_account
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `wallet_account` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `owner_type` varchar(16) NOT NULL COMMENT 'MERCHANT / RIDER',
+  `owner_id` bigint NOT NULL COMMENT 'merchant.id 或 rider.id',
+  `user_id` bigint NOT NULL COMMENT '关联 user.id',
+  `balance` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '可用余额（允许负值表示欠款）',
+  `frozen_balance` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '冻结金额（提现扫码待确认期间冻结）',
+  `total_income` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '累计订单收入',
+  `total_expense` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '累计支出（推广扣费/售后退款）',
+  `total_recharge` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '累计扫码充值/还款',
+  `total_withdraw` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '累计扫码提现',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_owner` (`owner_type`,`owner_id`),
+  KEY `idx_user_id` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='商家与骑手统一钱包账户';
+
+-- ----------------------------
+-- Table: wallet_ledger
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `wallet_ledger` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `account_id` bigint NOT NULL COMMENT '钱包账户ID',
+  `owner_type` varchar(16) NOT NULL COMMENT 'MERCHANT / RIDER',
+  `owner_id` bigint NOT NULL COMMENT 'merchant.id 或 rider.id',
+  `biz_type` varchar(32) NOT NULL COMMENT 'ORDER_INCOME/AD_CLICK/REFUND_DEDUCT/RECHARGE/WITHDRAW/DEBT_REPAY/INIT_SETTLE',
+  `direction` varchar(8) NOT NULL COMMENT 'IN / OUT',
+  `amount` decimal(12,2) NOT NULL COMMENT '变动金额（正数）',
+  `balance_before` decimal(12,2) NOT NULL COMMENT '变动前余额',
+  `balance_after` decimal(12,2) NOT NULL COMMENT '变动后余额',
+  `ref_id` bigint DEFAULT NULL COMMENT '关联业务ID',
+  `ref_no` varchar(64) DEFAULT NULL COMMENT '关联业务单号',
+  `idempotent_key` varchar(128) DEFAULT NULL COMMENT '幂等防重键（AD_CLICK等可重复流水留NULL）',
+  `remark` varchar(255) DEFAULT NULL COMMENT '备注',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_wallet_ledger_idem` (`idempotent_key`),
+  KEY `idx_account_time` (`account_id`,`created_at`),
+  KEY `idx_ref` (`owner_type`,`owner_id`,`biz_type`,`ref_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='钱包资金流水明细';
+
+-- ----------------------------
+-- Table: wallet_trade
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `wallet_trade` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `trade_no` varchar(64) NOT NULL COMMENT '扫码交易流水号（WT开头）',
+  `account_id` bigint NOT NULL COMMENT '钱包账户ID',
+  `owner_type` varchar(16) NOT NULL COMMENT 'MERCHANT / RIDER',
+  `owner_id` bigint NOT NULL COMMENT 'merchant.id 或 rider.id',
+  `user_id` bigint NOT NULL COMMENT '发起人 user.id',
+  `biz_type` varchar(32) NOT NULL COMMENT 'WALLET_RECHARGE/AD_RECHARGE/WALLET_WITHDRAW/REFUND_MAKEUP/DEBT_REPAY',
+  `amount` decimal(12,2) NOT NULL COMMENT '扫码确认金额',
+  `fee_amount` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '手续费',
+  `actual_amount` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '实际到账/扣除总额',
+  `wallet_deduct_amount` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '差额补缴时同步从钱包扣除金额',
+  `ref_id` bigint DEFAULT NULL COMMENT '关联工单/业务ID',
+  `ref_no` varchar(64) DEFAULT NULL COMMENT '关联订单号',
+  `title` varchar(128) DEFAULT NULL COMMENT '收银台展示标题',
+  `extra_note` varchar(500) DEFAULT NULL COMMENT '附加信息（如审批意见）',
+  `status` varchar(16) NOT NULL DEFAULT 'CREATED' COMMENT 'CREATED/SUCCESS/CLOSED/CANCELLED',
+  `fail_reason` varchar(255) DEFAULT NULL COMMENT '失败或关闭原因',
+  `pay_time` datetime DEFAULT NULL,
+  `expire_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_trade_no` (`trade_no`),
+  KEY `idx_account_status` (`account_id`,`status`),
+  KEY `idx_ref` (`biz_type`,`ref_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='商家与骑手统一钱包扫码交易单';
+
 
 SET FOREIGN_KEY_CHECKS = 1;

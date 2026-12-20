@@ -142,6 +142,7 @@ public class AiService {
                             .toolName(tc.name())
                             .args(targs)
                             .userId(userId)
+                            .userRole(com.waimai.common.context.UserContext.role())
                             .sessionId(String.valueOf(session.getId()))
                             .confirmed(false)
                             .build();
@@ -240,6 +241,10 @@ public class AiService {
      * </ul>
      */
     public void chatStream(Long userId, WebDTO.ChatSendReq req, SseEmitter emitter, AtomicBoolean closed) {
+        chatStream(userId, com.waimai.common.context.UserContext.role(), req, emitter, closed);
+    }
+
+    public void chatStream(Long userId, String userRole, WebDTO.ChatSendReq req, SseEmitter emitter, AtomicBoolean closed) {
         try {
             String message = req == null ? null : req.getContent();
             if (message == null || message.isBlank()) {
@@ -358,6 +363,7 @@ public class AiService {
                                 .toolName(tc.name())
                                 .args(targs)
                                 .userId(userId)
+                                .userRole(userRole)
                                 .sessionId(String.valueOf(session.getId()))
                                 .confirmed(false)
                                 .build();
@@ -540,6 +546,7 @@ public class AiService {
                 .toolName(req.getToolName().trim())
                 .args(req.getArgs() == null ? new HashMap<>() : req.getArgs())
                 .userId(userId)
+                .userRole(com.waimai.common.context.UserContext.role())
                 .sessionId(String.valueOf(session.getId()))
                 .confirmed(Boolean.TRUE.equals(req.getConfirmed()))
                 .build();

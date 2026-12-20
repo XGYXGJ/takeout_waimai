@@ -330,6 +330,7 @@ public class BidService {
     }
 
     /** 记录一次广告曝光/点击（计费）。点击时按平台统一单价原子扣减商家推广余额与日预算。 */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void log(Long campaignId, Long userId, Integer position, Integer clicked) {
         BidCampaign c = campaignMapper.selectById(campaignId);
         if (c == null || c.getStatus() == null || c.getStatus() != 1) return;

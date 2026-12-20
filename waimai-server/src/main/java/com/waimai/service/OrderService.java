@@ -531,10 +531,6 @@ public class OrderService {
             throw new BizException("当前状态不可取消");
         }
         rollback(order);
-        // 订单送达自动将商家经营收入与骑手配送收入结算入统一钱包（幂等防重）
-        if (walletService != null) {
-            walletService.settleOrderIncome(order);
-        }
         wsPusher.unwatchOrder(orderId);
         Merchant m = merchantMapper.selectById(order.getMerchantId());
         wsPusher.pushOrderStatus(userId, orderId, order.getOrderNo(), from, "PENDING_PAYMENT".equals(from) ? "CANCELLED" : "REFUNDED");
@@ -579,10 +575,6 @@ public class OrderService {
                         order.getMerchantId(), deduct, order.getId(), order.getOrderNo(),
                         "平台管理端强制退款扣款（订单 " + order.getOrderNo() + "）");
             }
-        }
-        // 订单送达自动将商家经营收入与骑手配送收入结算入统一钱包（幂等防重）
-        if (walletService != null) {
-            walletService.settleOrderIncome(order);
         }
         wsPusher.unwatchOrder(orderId);
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), from, "REFUNDED");
@@ -858,27 +850,31 @@ public class OrderService {
 
     /* ================= 骑手侧状态推进（由 RiderService 调用） ================= */
 
+    @Transactional(rollbackFor = Exception.class)
     public void grabOrder(Long orderId, Long riderId) {
-        // 乐观条件更新防并发抢单
+        Orders before = ordersMapper.selectById(orderId);
+        if (before == null) {
+            throw new BizException(ResultCode.GRAB_FAILED, "订单不存在或已取消");
+        }
+        String prevStatus = before.getStatus();
+        // 单条原子条件更新同时抢占 rider_id 并流转状态，杜绝并发退款产生 REFUNDED+rider_id 脏单
         int rows = ordersMapper.update(null,
                 new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Orders>()
                         .set("rider_id", riderId)
+                        .set("status", "WAITING_PICKUP")
                         .eq("id", orderId)
                         .isNull("rider_id")
                         .in("status", "ACCEPTED", "WAITING_PICKUP"));
-        if (rows == 0) throw new BizException(ResultCode.GRAB_FAILED, "手慢了，订单已被其他骑手接取");
-        Orders order = ordersMapper.selectById(orderId);
-        String prevStatus = order.getStatus();
-        if (!"WAITING_PICKUP".equals(prevStatus)) {
-            transit(orderId, prevStatus, "WAITING_PICKUP", "rider:" + riderId);
-        } else {
-            logStatus(orderId, prevStatus, "WAITING_PICKUP", "rider:" + riderId);
+        if (rows == 0) {
+            throw new BizException(ResultCode.GRAB_FAILED, "手慢了，订单已被其他骑手接取或已取消");
         }
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), prevStatus, "WAITING_PICKUP");
-        notificationService.notify(order.getUserId(), "ORDER_STATUS", "骑手已接单",
-                "订单 " + order.getOrderNo() + " 已有骑手接单");
+        logStatus(orderId, prevStatus, "WAITING_PICKUP", "rider:" + riderId);
+        wsPusher.pushOrderStatus(before.getUserId(), orderId, before.getOrderNo(), prevStatus, "WAITING_PICKUP");
+        notificationService.notify(before.getUserId(), "ORDER_STATUS", "骑手已接单",
+                "订单 " + before.getOrderNo() + " 已有骑手接单");
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void pickup(Long orderId, Long riderId) {
         Orders order = requireRiderOrder(orderId, riderId);
         if (!transit(orderId, "WAITING_PICKUP", "DELIVERING", "rider:" + riderId)) {
@@ -891,11 +887,13 @@ public class OrderService {
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "WAITING_PICKUP", "DELIVERING");
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void deliver(Long orderId, Long riderId) {
         Orders order = requireRiderOrder(orderId, riderId);
         if (!transit(orderId, "DELIVERING", "DELIVERED", "rider:" + riderId)) {
             throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更");
         }
+        order.setStatus("DELIVERED");
         Orders upd = new Orders();
         upd.setId(orderId);
         upd.setDeliveredTime(LocalDateTime.now());

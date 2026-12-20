@@ -1,5 +1,11 @@
-// WebSocket 客户端：自动重连、心跳、类型化消息分发
-import { getToken } from './request';
+// WebSocket 客户端：Token 自动续期、指数退避重连、网络/切回恢复、心跳、类型化消息分发
+import {
+  ensureFreshToken,
+  getToken,
+  isRefreshValid,
+  isTokenExpired,
+  isTokenExpiringSoon,
+} from './request';
 
 export type WsMessage = {
   type: string;
@@ -8,33 +14,71 @@ export type WsMessage = {
 
 type Handler = (msg: WsMessage) => void;
 
+const MAX_BACKOFF_MS = 30000;
+const BASE_BACKOFF_MS = 1000;
+
 export class WsClient {
   private ws: WebSocket | null = null;
   private handlers = new Map<string, Handler[]>();
   private heartbeatTimer: number | null = null;
   private reconnectTimer: number | null = null;
   private reconnectAttempts = 0;
-  private maxReconnect = 5;
   private customUrl?: string;
   private subscribedOrders = new Set<number>();
+  private connecting = false;
+  private listenersBound = false;
   /**
    * 是否由 close() 主动关闭。
-   *
-   * 没有这个标志时 close() 会自杀式重连：close() 把 this.ws 置空并调用 socket.close()，
-   * socket 随后异步触发 onclose，onclose 看到 reconnectAttempts(0) < maxReconnect(5)
-   * 就 setTimeout(() => this.connect()) —— 而此时 this.ws 已是 null，connect() 会
-   * 新建一条连接，onopen 又 startHeartbeat()。结果：组件卸载后仍留下一条活连接和一个
-   * 30 秒心跳定时器，反复进出页面就会累积多个孤儿连接（每个都持有已卸载组件的闭包）。
+   * 避免主动关闭后异步触发 onclose 造成自杀式复活重连与孤儿连接泄漏。
    */
   private closedByUser = false;
+
+  private readonly onOnline = () => {
+    if (this.closedByUser) return;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    this.reconnectAttempts = 0;
+    this.clearReconnect();
+    void this.connect();
+  };
+
+  private readonly onVisibilityChange = () => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+    if (this.closedByUser) return;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    this.reconnectAttempts = 0;
+    this.clearReconnect();
+    void this.connect();
+  };
 
   constructor(url?: string) {
     this.customUrl = url;
   }
 
+  private bindGlobalListeners() {
+    if (this.listenersBound || typeof window === 'undefined') return;
+    window.addEventListener('online', this.onOnline);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    this.listenersBound = true;
+  }
+
+  private unbindGlobalListeners() {
+    if (!this.listenersBound || typeof window === 'undefined') return;
+    window.removeEventListener('online', this.onOnline);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    this.listenersBound = false;
+  }
+
   /** 每次连接/重连动态拼最新 Token，避免 Access Token 刷新后重连仍携带旧过期凭证 */
-  private buildWsUrl(): string {
-    const token = encodeURIComponent(getToken() || '');
+  private buildWsUrl(tokenOverride?: string | null): string {
+    const token = encodeURIComponent(tokenOverride ?? getToken() ?? '');
     if (this.customUrl) {
       if (this.customUrl.includes('token=')) return this.customUrl;
       const sep = this.customUrl.includes('?') ? '&' : '?';
@@ -46,19 +90,59 @@ export class WsClient {
     return `${host}/ws?token=${token}`;
   }
 
-  connect() {
-    if (this.closedByUser) return;   // close() 之后不再复活
+  private scheduleReconnect() {
+    if (this.closedByUser || this.reconnectTimer !== null) return;
+    const exp = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * Math.pow(2, this.reconnectAttempts));
+    const jitter = Math.floor(Math.random() * 400);
+    const delay = Math.min(MAX_BACKOFF_MS, exp + jitter);
+    this.reconnectAttempts = Math.min(this.reconnectAttempts + 1, 10);
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.connect();
+    }, delay);
+  }
+
+  async connect() {
+    if (this.closedByUser || this.connecting) return;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
-    this.ws = new WebSocket(this.buildWsUrl());
-    this.ws.onmessage = (e) => {
+    this.bindGlobalListeners();
+    this.connecting = true;
+
+    let token: string | null = null;
+    try {
+      token = getToken();
+      const needsRefresh = (!token && isRefreshValid())
+        || (!!token && (isTokenExpired(token) || isTokenExpiringSoon(token)));
+      if (needsRefresh) {
+        token = await ensureFreshToken(true, true);
+      }
+    } catch {
+      token = getToken();
+    } finally {
+      this.connecting = false;
+    }
+
+    if (this.closedByUser) return;
+    // 无有效自定义 URL 且无可用 token 时不再盲目空连，等待切回/上线或 reopen()
+    if (!this.customUrl && (!token || isTokenExpired(token))) {
+      if (isRefreshValid()) {
+        this.scheduleReconnect();
+      }
+      return;
+    }
+
+    const sock = new WebSocket(this.buildWsUrl(token));
+    this.ws = sock;
+    sock.onmessage = (e) => {
       try {
         const msg = JSON.parse(e.data) as WsMessage;
         (this.handlers.get(msg.type) || []).forEach((h) => h(msg));
       } catch {}
     };
-    this.ws.onopen = () => {
+    sock.onopen = () => {
+      if (this.ws !== sock) return;
       this.reconnectAttempts = 0;
       this.startHeartbeat();
       // 连接就绪后自动重放已登记的订单订阅，避免 CONNECTING 期间订阅丢包及断线重连后丢失订阅
@@ -66,26 +150,26 @@ export class WsClient {
         this.send({ type: 'SUBSCRIBE_ORDER', orderId: oid });
       });
     };
-    this.ws.onclose = () => {
+    sock.onclose = () => {
+      if (this.ws !== sock) return;
+      this.ws = null;
       this.stopHeartbeat();
       if (this.closedByUser) return;
-      if (this.reconnectAttempts < this.maxReconnect) {
-        this.reconnectAttempts++;
-        this.clearReconnect();
-        this.reconnectTimer = window.setTimeout(() => {
-          this.reconnectTimer = null;
-          this.connect();
-        }, 1000 * this.reconnectAttempts);
-      }
+      this.scheduleReconnect();
     };
-    this.ws.onerror = () => this.ws?.close();
+    sock.onerror = () => {
+      try {
+        sock.close();
+      } catch {}
+    };
   }
 
   /** 重新启用自动重连（同一个实例复用时需要） */
   reopen() {
     this.closedByUser = false;
     this.reconnectAttempts = 0;
-    this.connect();
+    this.clearReconnect();
+    void this.connect();
   }
 
   on(type: string, handler: Handler) {
@@ -141,11 +225,13 @@ export class WsClient {
     }
   }
 
-  /** 彻底关闭：停心跳、取消重连、断开连接（不会自动复活） */
+  /** 彻底关闭：停心跳、取消重连、解绑全局事件、断开连接（不会自动复活） */
   close() {
     this.closedByUser = true;
+    this.connecting = false;
     this.stopHeartbeat();
     this.clearReconnect();
+    this.unbindGlobalListeners();
     const sock = this.ws;
     this.ws = null;
     // 先摘掉 onclose，避免 close() 触发的那次回调再排一次重连

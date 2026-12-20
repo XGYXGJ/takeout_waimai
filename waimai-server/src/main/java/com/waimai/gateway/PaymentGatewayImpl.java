@@ -30,12 +30,7 @@ public class PaymentGatewayImpl implements PaymentGateway {
 
     @Override
     public Map<String, Object> byTradeNo(Long userId, String tradeNo) {
-        Map<String, Object> payment = paymentService.byTradeNo(tradeNo);
-        Object orderIdObj = payment.get("orderId");
-        if (userId != null && orderIdObj instanceof Number n) {
-            orderService.requireOwned(n.longValue(), userId);
-        }
-        return payment;
+        return paymentService.byTradeNoForUser(userId, tradeNo);
     }
 
     @Override

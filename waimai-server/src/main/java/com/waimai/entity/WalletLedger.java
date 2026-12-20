@@ -38,6 +38,8 @@ public class WalletLedger {
     private Long refId;
     /** 关联业务单号（订单号 / 交易流水号） */
     private String refNo;
+    /** 幂等防重键（可重复类型如 AD_CLICK 留 NULL；其余业务流水全局唯一） */
+    private String idempotentKey;
     private String remark;
     private LocalDateTime createdAt;
 }

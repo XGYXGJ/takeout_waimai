@@ -152,9 +152,17 @@ async function doRefresh(): Promise<string | null> {
  * 确保拿到可用的 access token。
  * @param force true = 即使当前 token 还没过期也去换一个新的（提前续期 / 401 重试用）
  * @param allowStaleFallback 刷新失败时是否允许回退到尚未 exp 过期的旧 token（401 重试时必须为 false，防被吊销 token 无效重放）
+ * @param failedToken 触发 401 的原请求所携带的旧 token；若当前存储中已存在不同的有效新 token，直接复用不二次刷新，防撞黑名单
  */
-async function ensureFreshToken(force = false, allowStaleFallback = true): Promise<string | null> {
+export async function ensureFreshToken(
+  force = false,
+  allowStaleFallback = true,
+  failedToken?: string | null
+): Promise<string | null> {
   const token = getToken();
+  if (failedToken && token && token !== failedToken && !isTokenExpired(token)) {
+    return token;
+  }
   if (!force && token && !isTokenExpired(token)) return token;
   // 需要刷新 → 复用同一个 Promise，避免并发重复刷新
   if (!refreshing) {
@@ -164,9 +172,27 @@ async function ensureFreshToken(force = false, allowStaleFallback = true): Promi
   }
   const fresh = await refreshing;
   if (fresh) return fresh;
+  // 并发场景下兜底再读一次存储（可能其他标签页/请求刚刷新完）
+  const latest = getToken();
+  if (failedToken && latest && latest !== failedToken && !isTokenExpired(latest)) {
+    return latest;
+  }
   if (!allowStaleFallback) return null;
   // 提前续期失败：只要原 token 还没过期就先用着，避免把「其实还能用」的会话直接踢掉
   return token && !isTokenExpired(token) ? token : null;
+}
+
+function extractBearerToken(headers: any): string | null {
+  if (!headers) return null;
+  let raw: unknown = null;
+  if (typeof headers.get === 'function') {
+    raw = headers.get('Authorization') || headers.get('authorization');
+  } else {
+    raw = headers.Authorization || headers.authorization;
+  }
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed.toLowerCase().startsWith('bearer ') ? trimmed.slice(7).trim() : null;
 }
 
 function isAnonymousPage(): boolean {
@@ -176,29 +202,37 @@ function isAnonymousPage(): boolean {
 
 instance.interceptors.request.use(async (config) => {
   const token = getToken();
-  if (token) {
-    // 匿名扫码收银台等公开页不携带已过期的旧 token，也不因旧 token 失效把用户踢去登录
-    if (isAnonymousPage() && isTokenExpired(token)) {
-      clearAuth();
-      return config;
-    }
-    // 已过期、或即将过期（不足 5 分钟）→ 先静默续期，避免请求途中失效
-    if (isTokenExpired(token) || isTokenExpiringSoon(token)) {
-      const fresh = await ensureFreshToken(true, true);
+  if (!token) {
+    // 缺 accessToken 但仍持有有效 refreshToken（非匿名页）→ 自动静默续期
+    if (!isAnonymousPage() && isRefreshValid()) {
+      const fresh = await ensureFreshToken(true, false);
       if (fresh) {
         config.headers.Authorization = `Bearer ${fresh}`;
-      } else if (isTokenExpired(token)) {
-        // 真的续不上了 → 清除登录态并跳登录页
-        clearAuth();
-        redirectToLogin();
-        return Promise.reject(new Error('登录已过期，请重新登录'));
-      } else {
-        // 续期失败但原 token 还没过期：先用着，不掉线
-        config.headers.Authorization = `Bearer ${token}`;
       }
+    }
+    return config;
+  }
+  // 匿名扫码收银台等公开页不携带已过期的旧 token，也不因旧 token 失效把用户踢去登录
+  if (isAnonymousPage() && isTokenExpired(token)) {
+    clearAuth();
+    return config;
+  }
+  // 已过期、或即将过期（不足 5 分钟）→ 先静默续期，避免请求途中失效
+  if (isTokenExpired(token) || isTokenExpiringSoon(token)) {
+    const fresh = await ensureFreshToken(true, true);
+    if (fresh) {
+      config.headers.Authorization = `Bearer ${fresh}`;
+    } else if (isTokenExpired(token)) {
+      // 真的续不上了 → 清除登录态并跳登录页
+      clearAuth();
+      redirectToLogin();
+      return Promise.reject(new Error('登录已过期，请重新登录'));
     } else {
+      // 续期失败但原 token 还没过期：先用着，不掉线
       config.headers.Authorization = `Bearer ${token}`;
     }
+  } else {
+    config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
@@ -248,10 +282,12 @@ instance.interceptors.response.use(
     const status = err?.response?.status;
     const cfg = err?.config;
     if (status === 401) {
-      // 401 多半是「access token 刚过期」：先刷新再重放原请求一次，用户无感（禁止复用被拒旧 token）
+      // 401 多半是「access token 刚过期」：先比对原请求携带的旧 token 是否已被并发请求刷新，
+      // 已更新则直接复用新 token 重试，避免重复轮换 refreshToken 命中黑名单被误踢登出
       if (cfg && !cfg.__retried) {
         cfg.__retried = true;
-        const fresh = await ensureFreshToken(true, false);
+        const sentToken = extractBearerToken(cfg.headers);
+        const fresh = await ensureFreshToken(true, false, sentToken);
         if (fresh) {
           cfg.headers = { ...(cfg.headers || {}), Authorization: `Bearer ${fresh}` };
           return instance.request(cfg);
@@ -321,11 +357,17 @@ export async function fetchWithAuth(path: string, init: RequestInit = {}): Promi
     ? path
     : `${BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
 
-  const resolveAuthHeader = async (forceRefresh = false): Promise<string | null> => {
+  const resolveAuthHeader = async (forceRefresh = false, failedToken?: string | null): Promise<string | null> => {
     const token = getToken();
-    if (!token) return null;
+    if (!token) {
+      if (!isAnonymousPage() && isRefreshValid()) {
+        const fresh = await ensureFreshToken(true, false, failedToken);
+        return fresh ? `Bearer ${fresh}` : null;
+      }
+      return null;
+    }
     if (forceRefresh) {
-      const fresh = await ensureFreshToken(true, false);
+      const fresh = await ensureFreshToken(true, false, failedToken);
       return fresh ? `Bearer ${fresh}` : null;
     }
     if (isTokenExpired(token) || isTokenExpiringSoon(token)) {
@@ -350,7 +392,8 @@ export async function fetchWithAuth(path: string, init: RequestInit = {}): Promi
   let resp = await fetch(url, { ...init, headers: buildHeaders(authHeader) });
 
   if (resp.status === 401) {
-    const refreshed = await resolveAuthHeader(true);
+    const sentToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+    const refreshed = await resolveAuthHeader(true, sentToken);
     if (refreshed) {
       resp = await fetch(url, { ...init, headers: buildHeaders(refreshed) });
     }

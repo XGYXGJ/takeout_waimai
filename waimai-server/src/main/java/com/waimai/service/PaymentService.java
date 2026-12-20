@@ -104,6 +104,22 @@ public class PaymentService {
         return safeVo(p);
     }
 
+    /** 支付凭证查询（严格校验归属）：直接基于实体 orderId 校验，不依赖展示字段 */
+    public Map<String, Object> byTradeNoForUser(Long userId, String tradeNo) {
+        if (userId == null) {
+            throw new BizException(ResultCode.FORBIDDEN, "无权访问该支付单");
+        }
+        Payment p = paymentMapper.selectOne(new QueryWrapper<Payment>().eq("trade_no", tradeNo));
+        if (p == null) {
+            throw new BizException(ResultCode.PAY_TRADE_NOT_FOUND, "支付单不存在");
+        }
+        if (p.getOrderId() == null) {
+            throw new BizException(ResultCode.FORBIDDEN, "无权访问该支付单");
+        }
+        orderService.requireOwned(p.getOrderId(), userId);
+        return safeVo(p);
+    }
+
     /** 支付凭证查询：按订单号（用户支付页轮询，校验归属） */
     public Map<String, Object> byOrder(Long userId, Long orderId) {
         orderService.requireOwned(orderId, userId);

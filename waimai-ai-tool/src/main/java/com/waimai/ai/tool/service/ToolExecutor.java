@@ -131,8 +131,8 @@ public class ToolExecutor {
             throw new IllegalArgumentException("此操作需要登录");
         }
 
-        if (userRole != null && !userRole.isBlank()
-                && Arrays.stream(requiredRoles).noneMatch(r -> r.equalsIgnoreCase(userRole))) {
+        if (userRole == null || userRole.isBlank()
+                || Arrays.stream(requiredRoles).noneMatch(r -> r.equalsIgnoreCase(userRole.trim()))) {
             throw new IllegalArgumentException("当前账号角色无权执行该操作");
         }
         log.debug("✓ 权限校验通过: userId={}, userRole={}, requiredRoles={}",

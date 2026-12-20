@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -68,6 +69,7 @@ public class WalletService {
     private final SysConfigService sysConfigService;
     private final NotificationService notificationService;
     private final ObjectProvider<ImService> imServiceProvider;
+    private final ObjectProvider<WalletService> selfProvider;
 
     /* ==================== 账户获取 ==================== */
 
@@ -124,7 +126,10 @@ public class WalletService {
     /* ==================== 钱包概览 & 流水查询 ==================== */
 
     public Map<String, Object> overview(String ownerType, Long ownerId, Long userId) {
-        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
+        WalletAccount accRef = getOrCreateAccount(ownerType, ownerId, userId);
+        // 悲观行锁串行化同账户并发提现，彻底杜绝单日提现限额 TOCTOU 竞态
+        WalletAccount acc = lockAccount(accRef.getId());
+        if (acc == null) acc = accRef;
         expireStaleTrades(acc.getId());
         acc = accountMapper.selectById(acc.getId());
 
@@ -190,7 +195,10 @@ public class WalletService {
     }
 
     public List<Map<String, Object>> recentTrades(String ownerType, Long ownerId, Long userId, int limit) {
-        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
+        WalletAccount accRef = getOrCreateAccount(ownerType, ownerId, userId);
+        // 悲观行锁串行化同账户并发提现，彻底杜绝单日提现限额 TOCTOU 竞态
+        WalletAccount acc = lockAccount(accRef.getId());
+        if (acc == null) acc = accRef;
         expireStaleTrades(acc.getId());
         int n = Math.max(1, Math.min(50, limit));
         return tradeMapper.selectList(new QueryWrapper<WalletTrade>()
@@ -208,6 +216,10 @@ public class WalletService {
     @Transactional
     public void settleOrderIncome(Orders order) {
         if (order == null || order.getId() == null) return;
+        if (!"DELIVERED".equals(order.getStatus())) {
+            log.warn("[Wallet] 拒绝为非 DELIVERED 订单结算收入 orderId={} status={}", order.getId(), order.getStatus());
+            return;
+        }
         if (order.getMerchantId() != null && order.getMerchantIncome() != null
                 && order.getMerchantIncome().compareTo(BigDecimal.ZERO) > 0) {
             creditOrderIncome(OWNER_MERCHANT, order.getMerchantId(), order.getMerchantIncome(), order);
@@ -219,25 +231,21 @@ public class WalletService {
     }
 
     private void creditOrderIncome(String ownerType, Long ownerId, BigDecimal income, Orders order) {
-        Long exists = ledgerMapper.selectCount(new QueryWrapper<WalletLedger>()
-                .eq("owner_type", ownerType)
-                .eq("owner_id", ownerId)
-                .eq("biz_type", "ORDER_INCOME")
-                .eq("ref_id", order.getId()));
-        if (exists != null && exists > 0) return;
-
-        WalletAccount acc = OWNER_MERCHANT.equals(ownerType)
+        String idemKey = "ORDER_INCOME:" + ownerType + ":" + ownerId + ":" + order.getId();
+        WalletAccount accRef = OWNER_MERCHANT.equals(ownerType)
                 ? getOrCreateMerchantWallet(ownerId)
                 : getOrCreateRiderWallet(ownerId);
+        // 对账户行加悲观锁后再判重 + 结算 + 写幂等流水，杜绝并发重复入账及余额快照失真
+        WalletAccount acc = lockAccount(accRef.getId());
+        if (acc == null) acc = accRef;
+
+        Long exists = ledgerMapper.selectCount(new QueryWrapper<WalletLedger>()
+                .eq("idempotent_key", idemKey));
+        if (exists != null && exists > 0) return;
 
         BigDecimal amt = income.setScale(2, RoundingMode.HALF_UP);
         BigDecimal before = safe(acc.getBalance());
         BigDecimal after = before.add(amt);
-
-        accountMapper.update(null, new UpdateWrapper<WalletAccount>()
-                .setSql("balance = balance + " + amt.toPlainString()
-                        + ", total_income = total_income + " + amt.toPlainString())
-                .eq("id", acc.getId()));
 
         String remark = OWNER_MERCHANT.equals(ownerType)
                 ? "订单 " + order.getOrderNo() + " 送达结算收入"
@@ -245,7 +253,18 @@ public class WalletService {
         if (before.compareTo(BigDecimal.ZERO) < 0) {
             remark += "（已自动抵扣历史欠款）";
         }
-        insertLedger(acc, "ORDER_INCOME", "IN", amt, before, after, order.getId(), order.getOrderNo(), remark);
+        try {
+            insertLedger(acc, "ORDER_INCOME", "IN", amt, before, after,
+                    order.getId(), order.getOrderNo(), remark, idemKey);
+        } catch (DuplicateKeyException dup) {
+            log.info("[Wallet] 重复结算被唯一索引拦截，幂等返回 idemKey={}", idemKey);
+            return;
+        }
+
+        accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                .setSql("balance = balance + " + amt.toPlainString()
+                        + ", total_income = total_income + " + amt.toPlainString())
+                .eq("id", acc.getId()));
         syncMerchantBalanceShadow(ownerType, ownerId, after);
     }
 
@@ -278,10 +297,18 @@ public class WalletService {
      * 商家同意售后退款/赔付工单时优先从商家钱包原子扣款。
      * 余额足够扣成功返回 true；不足返回 false（调用方据此转入扫码补缴差额流程）。
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public boolean tryDeductMerchantRefund(Long merchantId, BigDecimal amount, Long refId, String refNo, String remark) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return true;
-        WalletAccount acc = getOrCreateMerchantWallet(merchantId);
+        String idemKey = "REFUND_DEDUCT_TICKET:" + merchantId + ":" + refId;
+        Long exists = ledgerMapper.selectCount(new QueryWrapper<WalletLedger>()
+                .eq("idempotent_key", idemKey));
+        if (exists != null && exists > 0) return true;
+
+        WalletAccount accRef = getOrCreateMerchantWallet(merchantId);
+        WalletAccount acc = lockAccount(accRef.getId());
+        if (acc == null) acc = accRef;
+
         BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
         int affected = accountMapper.update(null, new UpdateWrapper<WalletAccount>()
                 .setSql("balance = balance - " + amt.toPlainString()
@@ -293,7 +320,7 @@ public class WalletService {
         WalletAccount latest = accountMapper.selectById(acc.getId());
         BigDecimal after = safe(latest.getBalance());
         BigDecimal before = after.add(amt);
-        insertLedger(acc, "REFUND_DEDUCT", "OUT", amt, before, after, refId, refNo, remark);
+        insertLedger(acc, "REFUND_DEDUCT", "OUT", amt, before, after, refId, refNo, remark, idemKey);
         syncMerchantBalanceShadow(OWNER_MERCHANT, merchantId, after);
         return true;
     }
@@ -301,27 +328,34 @@ public class WalletService {
     /**
      * 管理员强制退款（已送达订单）扣减商家钱包，余额不足时允许转为负余额（欠款）并通知商家扫码还款。
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void deductMerchantRefundAllowNegative(Long merchantId, BigDecimal amount, Long refId, String refNo, String remark) {
         if (merchantId == null || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return;
+        String idemKey = "REFUND_DEDUCT_ORDER:" + merchantId + ":" + refId;
+        WalletAccount accRef = getOrCreateMerchantWallet(merchantId);
+        WalletAccount acc = lockAccount(accRef.getId());
+        if (acc == null) acc = accRef;
+
         // 幂等检查
         Long exists = ledgerMapper.selectCount(new QueryWrapper<WalletLedger>()
-                .eq("owner_type", OWNER_MERCHANT)
-                .eq("owner_id", merchantId)
-                .eq("biz_type", "REFUND_DEDUCT")
-                .eq("ref_id", refId));
+                .eq("idempotent_key", idemKey));
         if (exists != null && exists > 0) return;
 
-        WalletAccount acc = getOrCreateMerchantWallet(merchantId);
         BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
         BigDecimal before = safe(acc.getBalance());
         BigDecimal after = before.subtract(amt);
+
+        try {
+            insertLedger(acc, "REFUND_DEDUCT", "OUT", amt, before, after, refId, refNo, remark, idemKey);
+        } catch (DuplicateKeyException dup) {
+            log.info("[Wallet] 重复强退扣款被唯一索引拦截，幂等返回 idemKey={}", idemKey);
+            return;
+        }
 
         accountMapper.update(null, new UpdateWrapper<WalletAccount>()
                 .setSql("balance = balance - " + amt.toPlainString()
                         + ", total_expense = total_expense + " + amt.toPlainString())
                 .eq("id", acc.getId()));
-        insertLedger(acc, "REFUND_DEDUCT", "OUT", amt, before, after, refId, refNo, remark);
         syncMerchantBalanceShadow(OWNER_MERCHANT, merchantId, after);
 
         if (after.compareTo(BigDecimal.ZERO) < 0 && acc.getUserId() != null && acc.getUserId() > 0) {
@@ -389,7 +423,10 @@ public class WalletService {
             throw new BizException("单笔提现金额不能低于 ¥" + minWithdraw.toPlainString());
         }
 
-        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
+        WalletAccount accRef = getOrCreateAccount(ownerType, ownerId, userId);
+        // 悲观行锁串行化同账户并发提现，彻底杜绝单日提现限额 TOCTOU 竞态
+        WalletAccount acc = lockAccount(accRef.getId());
+        if (acc == null) acc = accRef;
         expireStaleTrades(acc.getId());
 
         BigDecimal dailyLimit = getConfigDecimal("wallet.withdraw.daily_limit", new BigDecimal("5000.00"), new BigDecimal("1.00"));
@@ -524,14 +561,14 @@ public class WalletService {
         }
         if ("CREATED".equals(trade.getStatus()) && trade.getExpireAt() != null
                 && trade.getExpireAt().isBefore(LocalDateTime.now())) {
-            closeExpiredTrade(trade);
+            invokeCloseExpiredTradeTx(trade);
             trade = tradeMapper.selectById(trade.getId());
         }
         return tradeVo(trade);
     }
 
     /** 统一扫码回调（幂等）：完成充值 / 提现 / 欠款还款 / 售后退款差额补缴 */
-    @Transactional(noRollbackFor = BizException.class)
+    @Transactional(rollbackFor = Exception.class)
     public void handleNotify(String tradeNo) {
         WalletTrade trade = tradeMapper.selectOne(new QueryWrapper<WalletTrade>().eq("trade_no", tradeNo));
         if (trade == null) {
@@ -545,7 +582,8 @@ public class WalletService {
             throw new BizException(ResultCode.PAY_STATUS_INVALID, "交易单已关闭或已取消");
         }
         if (trade.getExpireAt() != null && trade.getExpireAt().isBefore(LocalDateTime.now())) {
-            closeExpiredTrade(trade);
+            // 独立新事务提交关单+解冻，确保随后抛出 BizException 不会回滚关单操作
+            invokeCloseExpiredTradeTx(trade);
             throw new BizException(ResultCode.PAY_STATUS_INVALID, "交易单已超时关闭，请重新发起");
         }
         if (!paymentClient.verifyNotify(tradeNo, null)) {
@@ -564,7 +602,8 @@ public class WalletService {
             return;
         }
 
-        WalletAccount acc = accountMapper.selectById(trade.getAccountId());
+        WalletAccount acc = lockAccount(trade.getAccountId());
+        if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
         String biz = trade.getBizType();
         BigDecimal amt = safe(trade.getAmount());
 
@@ -584,7 +623,8 @@ public class WalletService {
             if (trade.getExtraNote() != null && !trade.getExtraNote().isBlank()) {
                 remark += " · " + trade.getExtraNote();
             }
-            insertLedger(acc, ledgerBiz, "IN", amt, before, after, trade.getId(), trade.getTradeNo(), remark);
+            insertLedger(acc, ledgerBiz, "IN", amt, before, after,
+                    trade.getId(), trade.getTradeNo(), remark, ledgerBiz + ":" + trade.getId());
             syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), after);
             log.info("[WalletTrade] 扫码充值成功 tradeNo={} owner={}:{} amount={}",
                     tradeNo, acc.getOwnerType(), acc.getOwnerId(), amt);
@@ -600,7 +640,7 @@ public class WalletService {
                     + (safe(trade.getFeeAmount()).compareTo(BigDecimal.ZERO) > 0
                     ? "，手续费 ¥" + safe(trade.getFeeAmount()).toPlainString() : "，免手续费") + "）";
             insertLedger(acc, "WITHDRAW", "OUT", amt, curBal.add(amt), curBal,
-                    trade.getId(), trade.getTradeNo(), remark);
+                    trade.getId(), trade.getTradeNo(), remark, "WITHDRAW:" + trade.getId());
             if (trade.getUserId() != null && trade.getUserId() > 0) {
                 notificationService.notify(trade.getUserId(), "WALLET", "钱包提现已到账",
                         "您发起的 ¥" + amt.toPlainString() + " 扫码提现已完成，实际到账 ¥"
@@ -610,11 +650,29 @@ public class WalletService {
                     tradeNo, acc.getOwnerType(), acc.getOwnerId(), amt);
 
         } else if (BIZ_REFUND_MAKEUP.equals(biz)) {
-            // 差额补缴：先把扫码补缴金额记为 RECHARGE 入账，再统一把整笔退款额（walletPart + makeupAmt）记为 REFUND_DEDUCT 扣出，
-            // 账本进出完全闭合，且即使并发期间余额变动也不卡死顾客退款。
-            BigDecimal totalRefund = safe(trade.getActualAmount());
+            ImService imService = imServiceProvider.getObject();
             BigDecimal before = safe(acc.getBalance());
             BigDecimal mid = before.add(amt);
+            // 若扫码期间原售后工单已被驳回/关闭，严禁扣除退款金：仅将补缴金额作为普通充值退回商家钱包
+            if (imService.isTicketTerminal(trade.getRefId())) {
+                accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                        .setSql("balance = balance + " + amt.toPlainString()
+                                + ", total_recharge = total_recharge + " + amt.toPlainString())
+                        .eq("id", acc.getId()));
+                insertLedger(acc, "RECHARGE", "IN", amt, before, mid, trade.getId(), trade.getTradeNo(),
+                        "原售后工单已关闭，扫码补缴金额已退回钱包余额", "RECHARGE:" + trade.getId());
+                syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), mid);
+                if (trade.getUserId() != null && trade.getUserId() > 0) {
+                    notificationService.notify(trade.getUserId(), "WALLET", "补缴金额已退回钱包",
+                            "原售后工单已处理或关闭，您扫码支付的 ¥" + amt.toPlainString() + " 已自动退回钱包可用余额。");
+                }
+                log.warn("[WalletTrade] 原工单已终态，补缴金额已退回商家钱包 tradeNo={} ticketId={}", tradeNo, trade.getRefId());
+                return;
+            }
+
+            // 差额补缴：先把扫码补缴金额记为 RECHARGE 入账，再统一把整笔退款额（walletPart + makeupAmt）记为 REFUND_DEDUCT 扣出；
+            // 若后续 completeApprovedTicketAfterMakeup/refundOrder 抛任何异常，整个事务回滚，严禁吞钱。
+            BigDecimal totalRefund = safe(trade.getActualAmount());
             BigDecimal after = mid.subtract(totalRefund);
 
             accountMapper.update(null, new UpdateWrapper<WalletAccount>()
@@ -624,14 +682,16 @@ public class WalletService {
                     .eq("id", acc.getId()));
 
             insertLedger(acc, "RECHARGE", "IN", amt, before, mid, trade.getId(), trade.getTradeNo(),
-                    "售后退款差额扫码补缴（订单 " + (trade.getRefNo() == null ? "" : trade.getRefNo()) + "）");
+                    "售后退款差额扫码补缴（订单 " + (trade.getRefNo() == null ? "" : trade.getRefNo()) + "）",
+                    "RECHARGE:" + trade.getId());
             insertLedger(acc, "REFUND_DEDUCT", "OUT", totalRefund, mid, after, trade.getRefId(), trade.getRefNo(),
                     "售后工单同意退款/赔付扣款（钱包 ¥" + safe(trade.getWalletDeductAmount()).toPlainString()
-                            + " + 扫码补缴 ¥" + amt.toPlainString() + "）");
+                            + " + 扫码补缴 ¥" + amt.toPlainString() + "）",
+                    "REFUND_DEDUCT_TICKET:" + acc.getOwnerId() + ":" + trade.getRefId());
             syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), after);
 
-            // 回调完结售后工单审批与订单退款
-            imServiceProvider.getObject().completeApprovedTicketAfterMakeup(
+            // 回调完结售后工单审批与订单退款（异常直接向上抛出触发事务回滚）
+            imService.completeApprovedTicketAfterMakeup(
                     trade.getRefId(), trade.getUserId(), trade.getExtraNote(), trade.getTradeNo());
             log.info("[WalletTrade] 售后差额补缴成功并已自动完成退款 tradeNo={} ticketId={}", tradeNo, trade.getRefId());
         }
@@ -639,17 +699,35 @@ public class WalletService {
 
     /* ==================== 内部辅助 ==================== */
 
+    private WalletAccount lockAccount(Long accountId) {
+        if (accountId == null) return null;
+        return accountMapper.selectOne(new QueryWrapper<WalletAccount>()
+                .eq("id", accountId)
+                .last("FOR UPDATE"));
+    }
+
+    private void invokeCloseExpiredTradeTx(WalletTrade trade) {
+        WalletService proxy = selfProvider == null ? null : selfProvider.getIfAvailable();
+        if (proxy != null) {
+            proxy.closeExpiredTradeTx(trade);
+        } else {
+            closeExpiredTradeTx(trade);
+        }
+    }
+
     private void expireStaleTrades(Long accountId) {
         List<WalletTrade> stale = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
                 .eq("account_id", accountId)
                 .eq("status", "CREATED")
                 .lt("expire_at", LocalDateTime.now()));
         for (WalletTrade t : stale) {
-            closeExpiredTrade(t);
+            invokeCloseExpiredTradeTx(t);
         }
     }
 
-    private void closeExpiredTrade(WalletTrade trade) {
+    /** 独立新事务关闭超时交易单并解冻提现资金，保证关单与解冻绝对原子 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public void closeExpiredTradeTx(WalletTrade trade) {
         int affected = tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
                 .set("status", "CLOSED")
                 .set("fail_reason", "超时未扫码确认，交易单自动关闭")
@@ -690,6 +768,12 @@ public class WalletService {
     private void insertLedger(WalletAccount acc, String bizType, String direction,
                               BigDecimal amount, BigDecimal before, BigDecimal after,
                               Long refId, String refNo, String remark) {
+        insertLedger(acc, bizType, direction, amount, before, after, refId, refNo, remark, null);
+    }
+
+    private void insertLedger(WalletAccount acc, String bizType, String direction,
+                              BigDecimal amount, BigDecimal before, BigDecimal after,
+                              Long refId, String refNo, String remark, String idempotentKey) {
         WalletLedger l = new WalletLedger();
         l.setAccountId(acc.getId());
         l.setOwnerType(acc.getOwnerType());
@@ -701,6 +785,7 @@ public class WalletService {
         l.setBalanceAfter(after.setScale(2, RoundingMode.HALF_UP));
         l.setRefId(refId);
         l.setRefNo(refNo);
+        l.setIdempotentKey(idempotentKey);
         l.setRemark(remark);
         ledgerMapper.insert(l);
     }

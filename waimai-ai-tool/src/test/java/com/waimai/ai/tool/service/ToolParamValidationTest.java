@@ -42,6 +42,7 @@ class ToolParamValidationTest {
         r.setToolName("param_test_tool");
         r.setArgs(args);
         r.setUserId(1L);
+        r.setUserRole("USER");
         return r;
     }
 
