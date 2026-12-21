@@ -809,6 +809,7 @@ onMounted(async () => {
     startSimulate();
   } else {
     simulate.value = false;
+    await buildRoutes();
     statusText.value = '该订单已结束，地图仅作历史路线展示';
   }
 });

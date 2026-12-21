@@ -89,11 +89,20 @@ public class MainActivity extends Activity {
         if (intent != null) {
             String overrideUrl = intent.getStringExtra("url");
             if (overrideUrl != null && !overrideUrl.trim().isEmpty()) {
-                String normalized = normalizeUrl(overrideUrl);
-                saveServerUrl(normalized);
-                loadCurrentUrl();
-                Toast.makeText(this, "已切换至：" + normalized, Toast.LENGTH_SHORT).show();
-                return;
+                // 仅在调试构建下允许外部 Intent 覆写服务地址，并严格校验白名单域名
+                if (!BuildConfig.DEBUG) {
+                    Toast.makeText(this, "生产构建禁止外部覆写服务地址", Toast.LENGTH_SHORT).show();
+                } else {
+                    String normalized = normalizeUrl(overrideUrl);
+                    if (!isAllowedServerUrl(normalized)) {
+                        Toast.makeText(this, "拒绝不受信任的服务地址", Toast.LENGTH_SHORT).show();
+                    } else {
+                        saveServerUrl(normalized);
+                        loadCurrentUrl();
+                        Toast.makeText(this, "已切换至：" + normalized, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                }
             }
             if (ACTION_CONFIG.equals(intent.getAction())) {
                 if (isInitialLaunch) {
@@ -230,22 +239,22 @@ public class MainActivity extends Activity {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void setupWebView() {
-        WebView.setWebContentsDebuggingEnabled(true);
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(true);
-        s.setAllowFileAccess(true);
-        s.setAllowContentAccess(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setUserAgentString(s.getUserAgentString() + " WaimaiShell/1.0");
 
@@ -262,6 +271,15 @@ public class MainActivity extends Activity {
                 String scheme = uri.getScheme();
                 if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
                     return false;
+                }
+                // 仅对白名单外部协议放行 Intent，防止页面借任意自定义 scheme 拉起本地应用
+                if (scheme == null || !(
+                        "tel".equalsIgnoreCase(scheme)
+                                || "mailto".equalsIgnoreCase(scheme)
+                                || "alipays".equalsIgnoreCase(scheme)
+                                || "weixin".equalsIgnoreCase(scheme))) {
+                    Toast.makeText(MainActivity.this, "已拦截不受支持的链接协议", Toast.LENGTH_SHORT).show();
+                    return true;
                 }
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
@@ -328,7 +346,8 @@ public class MainActivity extends Activity {
 
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-                callback.invoke(origin, true, false);
+                boolean allowed = isSameOriginAsServer(origin);
+                callback.invoke(origin, allowed, false);
             }
 
             @Override
@@ -505,6 +524,63 @@ public class MainActivity extends Activity {
             s = "http://" + s;
         }
         return s;
+    }
+
+    /** 校验调试 Intent 覆写的服务地址是否属于白名单（本地回环、私网 LAN、Cloudflare 隧道或默认主机） */
+    private boolean isAllowedServerUrl(String url) {
+        if (url == null || url.trim().isEmpty()) {
+            return false;
+        }
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (scheme == null || host == null) {
+            return false;
+        }
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            return false;
+        }
+        String lower = host.toLowerCase(java.util.Locale.ROOT);
+        if ("localhost".equals(lower) || "127.0.0.1".equals(lower) || "10.0.2.2".equals(lower)) {
+            return true;
+        }
+        if (lower.endsWith(".trycloudflare.com") || lower.startsWith("192.168.") || lower.startsWith("10.")) {
+            return true;
+        }
+        if (lower.matches("^172\\.(1[6-9]|2\\d|3[0-1])\\..*")) {
+            return true;
+        }
+        Uri defUri = Uri.parse(BuildConfig.DEFAULT_URL);
+        String defHost = defUri.getHost();
+        return defHost != null && defHost.equalsIgnoreCase(lower);
+    }
+
+    /** 仅允许与当前配置 server_url 同源（scheme + host + port 一致）的页面申请地理定位权限 */
+    private boolean isSameOriginAsServer(String origin) {
+        if (origin == null || origin.trim().isEmpty()) {
+            return false;
+        }
+        Uri reqUri = Uri.parse(origin);
+        Uri srvUri = Uri.parse(getServerUrl());
+        if (reqUri.getScheme() == null || reqUri.getHost() == null
+                || srvUri.getScheme() == null || srvUri.getHost() == null) {
+            return false;
+        }
+        if (!reqUri.getScheme().equalsIgnoreCase(srvUri.getScheme())) {
+            return false;
+        }
+        if (!reqUri.getHost().equalsIgnoreCase(srvUri.getHost())) {
+            return false;
+        }
+        return effectivePort(reqUri) == effectivePort(srvUri);
+    }
+
+    private int effectivePort(Uri uri) {
+        int port = uri.getPort();
+        if (port > 0) {
+            return port;
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
     private void ensureLocationPermissions() {

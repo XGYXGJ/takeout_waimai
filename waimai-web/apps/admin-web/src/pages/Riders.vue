@@ -307,17 +307,17 @@ onMounted(load);
 .rider-name {
   font-size: 14px;
   font-weight: 600;
-  color: #303133;
+  color: var(--app-text-primary);
   line-height: 1.3;
 }
 
 .rider-sub {
   font-size: 11.5px;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .muted-text {
-  color: #909399;
+  color: var(--app-text-tertiary);
   font-size: 12.5px;
 }
 

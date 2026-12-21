@@ -16,6 +16,7 @@ import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -32,6 +33,11 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class TrackService {
 
+    /** 骑手最新定位缓存过期时间 */
+    private static final Duration LOC_TTL = Duration.ofHours(6);
+    /** 骑手轨迹 ZSet 缓存过期时间 */
+    private static final Duration TRACK_TTL = Duration.ofHours(24);
+
     private final StringRedisTemplate redis;
     private final RiderMapper riderMapper;
     private final RiderLocationMapper riderLocationMapper;
@@ -43,16 +49,17 @@ public class TrackService {
         Rider rider = riderMapper.selectOne(new QueryWrapper<Rider>().eq("user_id", userId));
         if (rider == null) return;
         long ts = System.currentTimeMillis();
-        // 最新位置
+        // 最新位置（带 TTL，避免僵尸 key 永久残留）
         redis.opsForValue().set("rider:loc:" + rider.getId(), JsonUtil.toJson(
-                Map.of("lng", lng, "lat", lat, "ts", ts)));
-        // 轨迹历史（保留最近500点）
+                Map.of("lng", lng, "lat", lat, "ts", ts)), LOC_TTL);
+        // 轨迹历史（保留最近500点并续期 TTL）
         String key = "rider:track:" + rider.getId();
         redis.opsForZSet().add(key, lng + "," + lat, ts);
         Long size = redis.opsForZSet().zCard(key);
         if (size != null && size > 500) {
             redis.opsForZSet().removeRange(key, 0, size - 500 - 1);
         }
+        redis.expire(key, TRACK_TTL);
         // 推送给订阅该订单的用户
         if (orderId != null) {
             wsPusher.pushRiderLocation(orderId, lng, lat);
@@ -60,21 +67,47 @@ public class TrackService {
     }
 
     /**
-     * 骑手最近一次上报的位置；没有上报过返回 null。
+     * 骑手最近一次上报的位置；Redis 缺失时回退查 rider_location 表最新一条归档记录。
      *
-     * <p>Redis 里的值被外部写坏时返回 null 而不是抛异常 —— 一条脏数据不该让
-     * 抢单大厅整页 500（调用方都做了 null 判断）。
+     * <p>Redis 里的值被外部写坏或暂时不可用时回退 DB / 返回 null 而不是抛异常 ——
+     * 一条脏数据不该让抢单大厅整页 500（调用方都做了 null 判断）。
      */
     @SuppressWarnings("unchecked")
     public Map<String, Object> latest(Long riderId) {
         if (riderId == null) return null;
-        String json = redis.opsForValue().get("rider:loc:" + riderId);
-        if (json == null || json.isBlank()) return null;
         try {
-            Map<String, Object> m = JsonUtil.fromJson(json, Map.class);
-            return m;
+            String json = redis.opsForValue().get("rider:loc:" + riderId);
+            if (json != null && !json.isBlank()) {
+                Map<String, Object> m = JsonUtil.fromJson(json, Map.class);
+                if (m != null && m.get("lng") != null && m.get("lat") != null) {
+                    return m;
+                }
+            }
         } catch (Exception e) {
-            log.warn("[轨迹] rider:loc:{} 内容无法解析，已忽略：{}", riderId, json);
+            log.warn("[轨迹] 读取 rider:loc:{} 失败，回退 DB 查询：{}", riderId, e.getMessage());
+        }
+        return latestFromDb(riderId);
+    }
+
+    private Map<String, Object> latestFromDb(Long riderId) {
+        try {
+            RiderLocation last = riderLocationMapper.selectOne(new QueryWrapper<RiderLocation>()
+                    .eq("rider_id", riderId)
+                    .orderByDesc("id")
+                    .last("limit 1"));
+            if (last == null || last.getLng() == null || last.getLat() == null) {
+                return null;
+            }
+            long ts = last.getTsMs() != null ? last.getTsMs()
+                    : (last.getCreatedAt() != null
+                    ? last.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    : 0L);
+            return Map.of(
+                    "lng", last.getLng().doubleValue(),
+                    "lat", last.getLat().doubleValue(),
+                    "ts", ts);
+        } catch (Exception e) {
+            log.warn("[轨迹] DB 回退查询 rider_location 失败 riderId={}: {}", riderId, e.getMessage());
             return null;
         }
     }
@@ -83,8 +116,8 @@ public class TrackService {
      * 把 Redis 里的轨迹增量归档到 MySQL（冷热分离）。
      *
      * <p>增量：只写「上次归档之后」新增的点，所以可以重复调用（取餐 / 送达 / 定时任务都会调），
-     * 不会把同一条轨迹反复插进表里。已归档的最后时间取自 {@code rider_location} 的最大 created_at，
-     * 因此写入的 created_at 必须来自 Redis ZSet 的 score（上报时刻），不能用归档时刻。
+     * 不会把同一条轨迹反复插进表里。已归档的最后时间优先取 {@code ts_ms} 毫秒水位线，
+     * 避免 DATETIME 秒级截断导致同秒内重复归档或漏点。
      *
      * <p>轨迹 key 是<b>骑手级</b>（{@code rider:track:{riderId}}），不是订单级 ——
      * 同一骑手先后送两单时，第二单的归档会把第一单的旧点也捞出来。所以这里必须按
@@ -106,7 +139,8 @@ public class TrackService {
         List<RiderLocation> batch = new ArrayList<>();
         for (ZSetOperations.TypedTuple<String> t : set) {
             if (t.getValue() == null || t.getScore() == null) continue;
-            if (t.getScore() <= since) continue;   // 已归档或属于上一单
+            long pointMs = t.getScore().longValue();
+            if (pointMs <= since) continue;   // 已归档或属于上一单
             String[] ll = t.getValue().split(",");
             if (ll.length < 2) continue;
             try {
@@ -115,8 +149,9 @@ public class TrackService {
                 loc.setOrderId(orderId);
                 loc.setLng(new java.math.BigDecimal(ll[0]));
                 loc.setLat(new java.math.BigDecimal(ll[1]));
+                loc.setTsMs(pointMs);
                 loc.setCreatedAt(LocalDateTime.ofInstant(
-                        Instant.ofEpochMilli(t.getScore().longValue()), ZoneId.systemDefault()));
+                        Instant.ofEpochMilli(pointMs), ZoneId.systemDefault()));
                 batch.add(loc);
             } catch (RuntimeException ignored) {
                 // 脏点（数字越界 / 时间戳异常）直接跳过，不让一条坏数据毁掉整次归档
@@ -137,14 +172,18 @@ public class TrackService {
         return t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 
-    /** 该骑手该订单已归档到的最后时间（epochMilli）；没有则 0 */
+    /** 该骑手该订单已归档到的最后时间（epochMilli）；优先读毫秒水位线 ts_ms，没有则 0 */
     private long lastArchivedAt(Long riderId, Long orderId) {
         RiderLocation last = riderLocationMapper.selectOne(new QueryWrapper<RiderLocation>()
                 .eq("rider_id", riderId)
                 .eq("order_id", orderId)
+                .orderByDesc("ts_ms")
                 .orderByDesc("created_at")
+                .orderByDesc("id")
                 .last("limit 1"));
-        if (last == null || last.getCreatedAt() == null) return 0L;
+        if (last == null) return 0L;
+        if (last.getTsMs() != null) return last.getTsMs();
+        if (last.getCreatedAt() == null) return 0L;
         return last.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 }

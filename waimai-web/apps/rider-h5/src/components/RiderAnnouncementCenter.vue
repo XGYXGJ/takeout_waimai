@@ -349,7 +349,8 @@ onUnmounted(() => {
   flex-direction: column;
   padding: 18px 16px 16px;
   gap: 12px;
-  background: #fff;
+  background: var(--rider-bg-card);
+  color: var(--rider-text-1);
 }
 
 .rann-head-top {
@@ -362,15 +363,15 @@ onUnmounted(() => {
 .rann-pill {
   font-size: 11px;
   font-weight: 700;
-  color: #008b6e;
-  background: #e6f7f3;
+  color: var(--rider-primary);
+  background: var(--rider-primary-50);
   padding: 2px 8px;
   border-radius: 999px;
 }
 
 .rann-time {
   font-size: 11px;
-  color: #969799;
+  color: var(--rider-text-3);
 }
 
 .rann-title-row {
@@ -384,7 +385,7 @@ onUnmounted(() => {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--rider-text-1);
   line-height: 1.4;
 }
 
@@ -393,14 +394,14 @@ onUnmounted(() => {
   overflow-y: auto;
   padding: 12px;
   border-radius: 10px;
-  background: #f7f8fa;
-  border: 1px solid #ebedf0;
+  background: var(--rider-bg-fill);
+  border: 1px solid var(--rider-border);
 }
 
 .rann-content {
   font-size: 13px;
   line-height: 1.75;
-  color: #323233;
+  color: var(--rider-text-2);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -412,13 +413,13 @@ onUnmounted(() => {
   padding: 7px 10px;
   border-radius: 8px;
   font-size: 12px;
-  background: #fff7ed;
-  color: #c2410c;
+  background: var(--rider-amber-50);
+  color: var(--rider-amber-text);
 }
 
 .rann-read-bar--done {
-  background: #ecfdf5;
-  color: #047857;
+  background: var(--rider-primary-50);
+  color: var(--rider-primary);
 }
 
 .rann-check-row {
@@ -429,12 +430,12 @@ onUnmounted(() => {
 
 .rann-check-label {
   font-size: 13px;
-  color: #323233;
+  color: var(--rider-text-1);
 }
 
 .rann-check-hint {
   font-size: 11px;
-  color: #969799;
+  color: var(--rider-text-3);
   padding-left: 24px;
 }
 
@@ -443,7 +444,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 16px 10px;
-  border-bottom: 1px solid #f0f0f2;
+  border-bottom: 1px solid var(--rider-hairline);
 }
 
 .rinbox-title-group {
@@ -455,14 +456,14 @@ onUnmounted(() => {
 .rinbox-title {
   font-size: 17px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--rider-text-1);
 }
 
 .rinbox-badge {
   font-size: 11px;
   font-weight: 600;
-  color: #ff3b30;
-  background: #fff1f0;
+  color: var(--rider-danger);
+  background: rgba(255, 59, 48, 0.14);
   padding: 2px 8px;
   border-radius: 999px;
 }
@@ -474,7 +475,7 @@ onUnmounted(() => {
 }
 
 .rinbox-close {
-  color: #646566;
+  color: var(--rider-text-3);
   cursor: pointer;
 }
 
@@ -482,13 +483,13 @@ onUnmounted(() => {
   display: flex;
   gap: 8px;
   padding: 10px 16px;
-  background: #f7f8fa;
+  background: var(--rider-bg-page);
 }
 
 .rinbox-tab {
-  border: none;
-  background: #fff;
-  color: #646566;
+  border: 0.5px solid var(--rider-border);
+  background: var(--rider-bg-card);
+  color: var(--rider-text-2);
   font-size: 12px;
   font-weight: 600;
   padding: 6px 14px;
@@ -497,7 +498,8 @@ onUnmounted(() => {
 }
 
 .rinbox-tab.active {
-  background: var(--rider-primary, #00b894);
+  background: var(--rider-primary);
+  border-color: transparent;
   color: #fff;
 }
 
@@ -508,19 +510,19 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #f7f8fa;
+  background: var(--rider-bg-page);
 }
 
 .rinbox-card {
-  background: #fff;
+  background: var(--rider-bg-card);
   border-radius: 12px;
   padding: 12px 14px;
-  border: 1px solid #eef0f3;
+  border: 1px solid var(--rider-border);
 }
 
 .rinbox-card--unread {
-  background: #f2fbf8;
-  border-color: #a7f3d0;
+  background: color-mix(in srgb, var(--rider-bg-card) 88%, var(--rider-primary) 12%);
+  border-color: rgba(36, 180, 90, 0.35);
 }
 
 .rinbox-card-top {
@@ -540,25 +542,25 @@ onUnmounted(() => {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #ff3b30;
+  background: var(--rider-danger);
 }
 
 .rinbox-time {
   font-size: 11px;
-  color: #969799;
+  color: var(--rider-text-3);
 }
 
 .rinbox-card-title {
   font-size: 14px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--rider-text-1);
   margin-bottom: 6px;
 }
 
 .rinbox-card-body {
   font-size: 13px;
   line-height: 1.65;
-  color: #4b5563;
+  color: var(--rider-text-2);
   white-space: pre-wrap;
   word-break: break-word;
 }

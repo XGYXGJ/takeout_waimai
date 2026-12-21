@@ -360,7 +360,7 @@ onMounted(async () => {
   ws = new WsClient();
   ws.connect();
   ws.on('IM_MESSAGE', (msg) => {
-    if (msg.sessionId === sessionId) loadNew(false);
+    if (String(msg.sessionId) === String(sessionId)) loadNew(false);
   });
   timer = setInterval(() => loadNew(false), 3000);
 });

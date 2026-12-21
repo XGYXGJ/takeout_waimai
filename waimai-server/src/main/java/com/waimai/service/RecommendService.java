@@ -7,14 +7,17 @@ import com.waimai.entity.Dish;
 import com.waimai.entity.Merchant;
 import com.waimai.entity.RecommendLog;
 import com.waimai.entity.UserBehavior;
+import com.waimai.entity.WalletAccount;
 import com.waimai.mapper.BidCampaignMapper;
 import com.waimai.mapper.DishMapper;
 import com.waimai.mapper.MerchantMapper;
 import com.waimai.mapper.RecommendLogMapper;
 import com.waimai.mapper.UserBehaviorMapper;
+import com.waimai.mapper.WalletAccountMapper;
 import com.waimai.common.util.GeoUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -54,6 +57,9 @@ public class RecommendService {
     private final SysConfigService sysConfigService;
     private final BehaviorStatsService behaviorStatsService;
     private final AsyncTaskExecutor applicationTaskExecutor;
+
+    @Autowired(required = false)
+    private WalletAccountMapper walletAccountMapper;
 
     // ----------------------------------------------------------------
     // 对外接口
@@ -149,7 +155,11 @@ public class RecommendService {
     private List<ScoredDish> recall(Long userId, Double lng, Double lat) {
         Map<Long, ScoredDish> pool = new LinkedHashMap<>();
 
-        Set<Long> nearIds = nearbyMerchantIds(lng, lat);
+        Map<Long, Double> nearDistMap = nearbyMerchantDistances(lng, lat);
+        Set<Long> nearIds = nearDistMap.keySet();
+        if (nearIds.isEmpty()) {
+            return List.of();
+        }
 
         // 1. HOT：附近商家按月销量热门菜品
         recallHot(pool, nearIds);
@@ -157,33 +167,59 @@ public class RecommendService {
         // 2. RECENT：近 7 天最近常点（按频次 + 时间衰减召回附近在售菜品）
         if (userId != null) recallRecentFrequent(pool, userId, nearIds);
 
-        // 3. USERCF（新）：Python 批量写入的 UserCF 推荐
-        if (userId != null) recallUserCf(pool, userId);
+        // 3. USERCF：Python/Java 批量写入的 UserCF 推荐（严格限制在附近可配送营业门店内）
+        if (userId != null) recallUserCf(pool, userId, nearIds);
 
-        // 4. TAG + GEO：用户画像 Top 标签 + 附近高销量
-        if (userId != null) recallTag(pool, userId);
-        recallGeo(pool, nearIds);
+        // 4. TAG + GEO：用户画像 Top 标签（限制附近门店）+ 按距离由近到远召回
+        if (userId != null) recallTag(pool, userId, nearIds);
+        recallGeo(pool, nearDistMap);
 
-        return new ArrayList<>(pool.values());
+        // 批量回填商家名称与评分，彻底消除 putPool 内逐条 merchantMapper.selectById 的 N+1
+        List<ScoredDish> candidates = new ArrayList<>(pool.values());
+        Set<Long> mIds = candidates.stream()
+                .map(sd -> sd.dish.getMerchantId())
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (!mIds.isEmpty()) {
+            Map<Long, Merchant> mMap = merchantMapper.selectBatchIds(mIds).stream()
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toMap(Merchant::getId, x -> x, (a, b) -> a));
+            for (ScoredDish sd : candidates) {
+                Merchant m = mMap.get(sd.dish.getMerchantId());
+                if (m != null) {
+                    sd.merchantName = m.getShopName() == null ? "" : m.getShopName();
+                    sd.merchantRating = m.getRating() == null ? 4.5 : m.getRating().doubleValue();
+                }
+            }
+        }
+        return candidates;
     }
 
-    private Set<Long> nearbyMerchantIds(Double lng, Double lat) {
+    /** 返回附近营业且审核通过门店的距离映射（id -> km）；若传入坐标且周边无店则返回空映射，不再静默回退全国门店 */
+    private Map<Long, Double> nearbyMerchantDistances(Double lng, Double lat) {
         List<Merchant> open = merchantMapper.selectList(
                 new QueryWrapper<Merchant>().eq("open_status", 1).eq("audit_status", 1));
         double defaultRadius = sysConfigService.getDouble("delivery.radius_km", 5.0);
-        Set<Long> ids = new HashSet<>();
+        Map<Long, Double> distMap = new LinkedHashMap<>();
+        boolean hasCoord = lng != null && lat != null;
         for (Merchant m : open) {
-            if (m.getLng() == null || m.getLat() == null) { ids.add(m.getId()); continue; }
-            if (lng == null || lat == null) { ids.add(m.getId()); continue; }
+            if (!hasCoord) {
+                distMap.put(m.getId(), 0.0);
+                continue;
+            }
+            if (m.getLng() == null || m.getLat() == null) {
+                continue;
+            }
             double radius = (m.getDeliveryRadiusKm() != null && m.getDeliveryRadiusKm().doubleValue() > 0)
                     ? m.getDeliveryRadiusKm().doubleValue()
                     : defaultRadius;
             double dist = GeoUtil.distanceKm(lng, lat,
                     m.getLng().doubleValue(), m.getLat().doubleValue());
-            if (dist <= radius) ids.add(m.getId());
+            if (dist <= radius) {
+                distMap.put(m.getId(), dist);
+            }
         }
-        if (ids.isEmpty()) open.forEach(m -> ids.add(m.getId()));
-        return ids;
+        return distMap;
     }
 
     private void recallHot(Map<Long, ScoredDish> pool, Set<Long> nearIds) {
@@ -196,6 +232,7 @@ public class RecommendService {
 
     /** 近 7 天「最近常点」：统计用户近 7 天下单/加购频次与新鲜度，仅召回附近可配送且在售的菜品 */
     private void recallRecentFrequent(Map<Long, ScoredDish> pool, Long userId, Set<Long> nearIds) {
+        if (nearIds.isEmpty()) return;
         LocalDateTime now = LocalDateTime.now();
         List<UserBehavior> behaviors = userBehaviorMapper.selectList(new QueryWrapper<UserBehavior>()
                 .eq("user_id", userId)
@@ -221,48 +258,91 @@ public class RecommendService {
                 .forEach(e -> {
                     Dish d = dishMapper.selectById(e.getKey());
                     if (d != null && Integer.valueOf(1).equals(d.getStatus())
-                            && (nearIds.isEmpty() || nearIds.contains(d.getMerchantId()))) {
+                            && nearIds.contains(d.getMerchantId())) {
                         putPool(pool, d, "RECENT", e.getValue());
                     }
                 });
     }
 
-    private void recallUserCf(Map<Long, ScoredDish> pool, Long userId) {
+    private void recallUserCf(Map<Long, ScoredDish> pool, Long userId, Set<Long> nearIds) {
+        if (nearIds.isEmpty()) return;
         List<String> recs = redis.opsForList().range("user:cf:" + userId, 0, 29);
         if (recs == null || recs.isEmpty()) return;
+        Map<Long, Double> scoreById = new LinkedHashMap<>();
         for (String s : recs) {
+            if (s == null || !s.contains(":")) continue;
             try {
-                Long did = Long.valueOf(s.split(":")[0]);
-                double score = Double.parseDouble(s.split(":")[1]);
-                Dish d = dishMapper.selectById(did);
-                if (d != null && d.getStatus() == 1) putPool(pool, d, "USERCF", score);
-            } catch (Exception ignore) { }
+                String[] parts = s.split(":", 2);
+                Long did = Long.valueOf(parts[0].trim());
+                double score = Double.parseDouble(parts[1].trim());
+                if (Double.isFinite(score)) {
+                    scoreById.merge(did, score, Math::max);
+                }
+            } catch (NumberFormatException ignore) {
+                // 忽略 Redis 脏条目
+            }
+        }
+        if (scoreById.isEmpty()) return;
+        List<Dish> dishes = dishMapper.selectBatchIds(scoreById.keySet());
+        for (Dish d : dishes) {
+            if (d != null && Integer.valueOf(1).equals(d.getStatus())
+                    && nearIds.contains(d.getMerchantId())) {
+                putPool(pool, d, "USERCF", scoreById.getOrDefault(d.getId(), 0.0));
+            }
         }
     }
 
-    private void recallTag(Map<Long, ScoredDish> pool, Long userId) {
+    private void recallTag(Map<Long, ScoredDish> pool, Long userId, Set<Long> nearIds) {
+        if (nearIds.isEmpty()) return;
         Map<Object, Object> profile = redis.opsForHash().entries("user:profile:" + userId);
         if (profile == null || profile.isEmpty()) return;
         profile.entrySet().stream()
-                .sorted((a, b) -> Double.compare(
-                        Double.parseDouble(String.valueOf(b.getValue())),
-                        Double.parseDouble(String.valueOf(a.getValue()))))
+                .map(e -> Map.entry(String.valueOf(e.getKey()), parseDoubleSafe(e.getValue(), Double.NaN)))
+                .filter(e -> Double.isFinite(e.getValue()))
+                .sorted((a, b) -> Double.compare(b.getValue(), a.getValue()))
                 .limit(5)
                 .forEach(e -> {
-                    String tag = String.valueOf(e.getKey());
+                    String tag = e.getKey();
                     if (tag.startsWith("cat:")) return;   // 分类标签走 GEO 路
                     dishMapper.selectList(new QueryWrapper<Dish>()
-                            .eq("status", 1).like("tags", tag).last("limit 10"))
+                            .eq("status", 1)
+                            .in("merchant_id", nearIds)
+                            .like("tags", tag)
+                            .last("limit 10"))
                             .forEach(d -> putPool(pool, d, "TAG", 1.0));
                 });
     }
 
-    private void recallGeo(Map<Long, ScoredDish> pool, Set<Long> nearIds) {
-        if (nearIds.isEmpty()) return;
-        dishMapper.selectList(new QueryWrapper<Dish>()
-                .eq("status", 1).in("merchant_id", nearIds)
-                .orderByDesc("monthly_sales").last("limit 20"))
-                .forEach(d -> putPool(pool, d, "GEO", 1.0));
+    private static double parseDoubleSafe(Object raw, double fallback) {
+        if (raw == null) return fallback;
+        try {
+            double v = Double.parseDouble(String.valueOf(raw).trim());
+            return Double.isFinite(v) ? v : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    /** GEO 路按「距离由近到远」优先召回附近门店菜品，与 HOT 路（按销量优先）差异化分工 */
+    private void recallGeo(Map<Long, ScoredDish> pool, Map<Long, Double> nearDistMap) {
+        if (nearDistMap == null || nearDistMap.isEmpty()) return;
+        List<Map.Entry<Long, Double>> closest = nearDistMap.entrySet().stream()
+                .sorted(Map.Entry.comparingByValue())
+                .limit(8)
+                .collect(Collectors.toList());
+        for (Map.Entry<Long, Double> entry : closest) {
+            Long merchantId = entry.getKey();
+            double distKm = entry.getValue() == null ? 0.0 : entry.getValue();
+            double geoScore = 1.0 / (1.0 + Math.max(0.0, distKm));
+            List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>()
+                    .eq("status", 1)
+                    .eq("merchant_id", merchantId)
+                    .orderByDesc("monthly_sales")
+                    .last("limit 3"));
+            for (Dish d : dishes) {
+                putPool(pool, d, "GEO", geoScore);
+            }
+        }
     }
 
     // ----------------------------------------------------------------
@@ -342,6 +422,19 @@ public class RecommendService {
                 .ge("end_date", today));
         if (campaigns == null || campaigns.isEmpty()) return result;
 
+        Map<Long, BigDecimal> walletBalMap = null;
+        if (walletAccountMapper != null) {
+            walletBalMap = new HashMap<>();
+            List<WalletAccount> wallets = walletAccountMapper.selectList(new QueryWrapper<WalletAccount>()
+                    .eq("owner_type", WalletService.OWNER_MERCHANT)
+                    .in("owner_id", merchantIds));
+            if (wallets != null) {
+                for (WalletAccount w : wallets) {
+                    walletBalMap.put(w.getOwnerId(), w.getBalance() == null ? BigDecimal.ZERO : w.getBalance());
+                }
+            }
+        }
+
         Map<Long, Double> maxBidByMerchant = new HashMap<>();
         double globalMax = 0.0;
         for (BidCampaign c : campaigns) {
@@ -349,6 +442,13 @@ public class RecommendService {
             if (c.getStartDate() != null && c.getStartDate().isAfter(today)) continue;
             if (c.getDailyBudget() != null && c.getTodaySpent() != null
                     && c.getTodaySpent().compareTo(c.getDailyBudget()) >= 0) continue;
+            // 校验商户钱包余额（欠费或余额不足单次点击费时不给竞价加权）
+            if (walletBalMap != null) {
+                BigDecimal bal = walletBalMap.getOrDefault(c.getMerchantId(), BigDecimal.ZERO);
+                if (bal.compareTo(BigDecimal.ZERO) <= 0 || bal.compareTo(c.getBid()) < 0) {
+                    continue;
+                }
+            }
             double b = c.getBid().doubleValue();
             maxBidByMerchant.merge(c.getMerchantId(), b, Math::max);
             if (b > globalMax) globalMax = b;
@@ -360,15 +460,37 @@ public class RecommendService {
         return result;
     }
 
+    /** 使用 Redis Pipeline 一次网络往返批量读取所有候选菜品的 CTR，消除 N 次 hgetall */
+    @SuppressWarnings("unchecked")
     private Map<Long, Double> batchReadCtr(List<Long> dishIds) {
         Map<Long, Double> result = new HashMap<>();
         if (dishIds == null || dishIds.isEmpty()) return result;
+        try {
+            List<Object> piped = redis.executePipelined((org.springframework.data.redis.core.RedisCallback<Object>) conn -> {
+                for (Long did : dishIds) {
+                    conn.hashCommands().hGetAll(("dish:ctr:" + did).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                return null;
+            });
+            if (piped != null && piped.size() == dishIds.size()) {
+                for (int i = 0; i < dishIds.size(); i++) {
+                    Object obj = piped.get(i);
+                    if (!(obj instanceof Map<?, ?> h) || h.isEmpty()) continue;
+                    double clicks = parseDoubleSafe(h.get("click"), 0.0);
+                    double exposes = parseDoubleSafe(h.get("expose"), 0.0);
+                    if (exposes > 0) result.put(dishIds.get(i), clicks / exposes);
+                }
+                return result;
+            }
+        } catch (Exception ignore) {
+            // Pipeline 不可用时降级回逐条读
+        }
         for (Long did : dishIds) {
             try {
                 Map<Object, Object> h = redis.opsForHash().entries("dish:ctr:" + did);
                 if (h == null || h.isEmpty()) continue;
-                double clicks  = Double.parseDouble(String.valueOf(h.getOrDefault("click",  "0")));
-                double exposes = Double.parseDouble(String.valueOf(h.getOrDefault("expose", "0")));
+                double clicks = parseDoubleSafe(h.get("click"), 0.0);
+                double exposes = parseDoubleSafe(h.get("expose"), 0.0);
                 if (exposes > 0) result.put(did, clicks / exposes);
             } catch (Exception ignore) { }
         }
@@ -400,9 +522,6 @@ public class RecommendService {
         ScoredDish sd = pool.get(d.getId());
         if (sd == null) {
             sd = new ScoredDish(d, source, score);
-            Merchant m = merchantMapper.selectById(d.getMerchantId());
-            sd.merchantName   = m == null ? "" : m.getShopName();
-            sd.merchantRating = (m == null || m.getRating() == null) ? 4.5 : m.getRating().doubleValue();
             pool.put(d.getId(), sd);
         } else {
             if (sourceWeight(source) > sourceWeight(sd.source)) sd.source = source;

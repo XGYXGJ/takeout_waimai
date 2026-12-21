@@ -237,13 +237,20 @@ public class AnnouncementService {
     }
 
     private List<PlatformAnnouncement> visibleAnnouncements(String role) {
-        List<PlatformAnnouncement> all = announcementMapper.selectList(new QueryWrapper<PlatformAnnouncement>()
+        String safeRole = (role == null || role.isBlank()) ? "USER" : role.trim().toUpperCase();
+        // 先在 SQL 层按角色条件过滤后再 LIMIT 50，避免其他角色公告占满前 50 条导致漏公告
+        QueryWrapper<PlatformAnnouncement> qw = new QueryWrapper<PlatformAnnouncement>()
                 .eq("status", 1)
+                .and(w -> w.isNull("target_roles")
+                        .or().eq("target_roles", "")
+                        .or().like("target_roles", "ALL")
+                        .or().like("target_roles", safeRole))
                 .orderByDesc("pinned")
                 .orderByDesc("published_at")
                 .orderByDesc("id")
-                .last("limit 50"));
-        return all.stream().filter(a -> matchesRole(a.getTargetRoles(), role)).toList();
+                .last("limit 50");
+        List<PlatformAnnouncement> rows = announcementMapper.selectList(qw);
+        return rows.stream().filter(a -> matchesRole(a.getTargetRoles(), safeRole)).toList();
     }
 
     private boolean matchesRole(String targetRoles, String userRole) {

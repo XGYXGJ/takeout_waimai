@@ -110,7 +110,8 @@ public class JwtUtil {
             Claims c = Jwts.parser().verifyWith(key()).build()
                     .parseSignedClaims(token).getPayload();
             String typ = c.get("typ", String.class);
-            if (expectedType != null && typ != null && !expectedType.equals(typ)) {
+            // 严格校验 typ claim：若期望 access/refresh，缺失或不匹配均直接拒绝
+            if (expectedType != null && !expectedType.equals(typ)) {
                 return null;
             }
             return new String[]{c.getSubject(), c.get("role", String.class)};

@@ -629,6 +629,7 @@ async function quickAdd(
   try {
     await apiCartAdd(dishId, 1);
     cartCount.value += 1;
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     if (mId) {
       rememberShopSource(mId, source);
       trackTrafficEvent({ merchantId: mId, eventType: 'CART_ADD', source, dishId });
@@ -657,8 +658,8 @@ function skipPreference() {
 
 function goSearch() {
   const k = keyword.value.trim();
+  // 搜索历史统一由 Search.vue 的 search() 写入一次，避免首页跳转时双写
   if (k) {
-    apiSaveSearch(k);
     router.push({ path: '/search', query: { keyword: k } });
   } else {
     router.push('/search');

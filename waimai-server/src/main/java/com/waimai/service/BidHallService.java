@@ -46,7 +46,8 @@ public class BidHallService {
     private static final double MAX_AMOUNT = 99999;
 
     private static final String DEFAULT_CITY = "默认城市";
-    private static final Pattern CITY_PATTERN = Pattern.compile("(?:省|自治区)?([\\u4e00-\\u9fa5]{2,6}?市)");
+    /** 匹配地级市名，排除“农贸市场/市区/市民/市内/市政/市集”等误命中 */
+    private static final Pattern CITY_PATTERN = Pattern.compile("(?:省|自治区)?([\\u4e00-\\u9fa5]{2,6}?市)(?![场区民内政集])");
     private static final Set<String> EXCLUDED_ORDER_STATUS = Set.of("PENDING_PAYMENT", "CANCELLED", "REFUNDED");
     private static final DateTimeFormatter MD_FMT = DateTimeFormatter.ofPattern("MM-dd");
 
@@ -62,8 +63,8 @@ public class BidHallService {
     private volatile boolean cityBackfilled = false;
     /** 按 weekKey 维度的互斥锁，防止换周瞬间并发结算撞 uk_week_city_rank */
     private final ConcurrentHashMap<String, Object> weekSettleLocks = new ConcurrentHashMap<>();
-    /** 已确认完成过本周检查的周次缓存，避免每次首页请求重复触发结算检查 */
-    private volatile String checkedCurrentWeekKey = null;
+    /** 按 weekKey:city 维度缓存已确认结算/无需结算的城市，防止单城有数据时跳过其他城市懒结算 */
+    private final Set<String> settledWeekCities = ConcurrentHashMap.newKeySet();
 
     private int currentSlots() {
         return Math.max(1, Math.min(6, sysConfigService.getInt("bid.hall.slots", SLOTS)));
@@ -114,16 +115,22 @@ public class BidHallService {
             if (idx >= 0 && idx + 1 < hit.length()) hit = hit.substring(idx + 1);
             return hit;
         }
-        // 直辖市/简称补齐“市”，排除以“区”“县”“旗”“镇”结尾的行政区划名（避免“海珠区”误转为“海珠区市”）
-        if (!s.endsWith("市")
+        // 纯中文 2~4 字简称才补齐“市”；普通街道地址或区/县/镇等无法识别为城市名的字符串返回 null，交由坐标推算
+        if (s.matches("^[\\u4e00-\\u9fa5]{2,4}$")
+                && !s.endsWith("市")
                 && !s.endsWith("区")
                 && !s.endsWith("县")
                 && !s.endsWith("旗")
                 && !s.endsWith("镇")
-                && s.length() >= 2 && s.length() <= 4) {
+                && !s.endsWith("路")
+                && !s.endsWith("街")
+                && !s.endsWith("道")
+                && !s.endsWith("村")
+                && !s.endsWith("巷")
+                && !s.endsWith("号")) {
             return s + "市";
         }
-        return s;
+        return null;
     }
 
     /** 根据商户地址/坐标提取所属城市 */
@@ -146,6 +153,7 @@ public class BidHallService {
         if (lat >= 29.9 && lat <= 30.6 && lng >= 119.7 && lng <= 120.7) return "杭州市";
         if (lat >= 30.2 && lat <= 31.1 && lng >= 103.5 && lng <= 104.6) return "成都市";
         if (lat >= 30.2 && lat <= 31.1 && lng >= 113.7 && lng <= 114.8) return "武汉市";
+        if (lat >= 21.4 && lat <= 22.7 && lng >= 111.2 && lng <= 112.4) return "阳江市";
         return null;
     }
 
@@ -190,6 +198,15 @@ public class BidHallService {
      *    在按 weekKey 加锁的幂等保护下按城市 Top 3 固化到 hall_winner。
      */
     private void ensureCityAndCurrentWeekReady() {
+        ensureCityAndCurrentWeekReady(null);
+    }
+
+    /**
+     * 平滑迁移：
+     * 1) 进程内仅执行一次：给历史没有填充城市的 hall_offer / hall_winner 补全所属城市；
+     * 2) 按 week_key + city 维度懒结算：避免单城已有当选记录时跳过其他城市的换周结算。
+     */
+    private void ensureCityAndCurrentWeekReady(String targetCity) {
         if (!cityBackfilled) {
             synchronized (this) {
                 if (!cityBackfilled) {
@@ -219,18 +236,46 @@ public class BidHallService {
         }
 
         String curWeek = currentWeekKey();
-        if (!curWeek.equals(checkedCurrentWeekKey)) {
+        String cacheKey = curWeek + ":" + (targetCity == null || targetCity.isBlank() ? "*" : targetCity);
+        if (!settledWeekCities.contains(cacheKey)) {
             Object lock = weekSettleLocks.computeIfAbsent(curWeek, k -> new Object());
             synchronized (lock) {
-                if (!curWeek.equals(checkedCurrentWeekKey)) {
-                    Long curWinnerCnt = winnerMapper.selectCount(new QueryWrapper<HallWinner>().eq("week_key", curWeek));
-                    if (curWinnerCnt == null || curWinnerCnt == 0) {
-                        Long curOfferCnt = offerMapper.selectCount(new QueryWrapper<HallOffer>().eq("week_key", curWeek));
-                        if (curOfferCnt != null && curOfferCnt > 0) {
-                            settleWeek(curWeek);
+                if (!settledWeekCities.contains(cacheKey)) {
+                    if (targetCity != null && !targetCity.isBlank()) {
+                        Long cityWinCnt = winnerMapper.selectCount(new QueryWrapper<HallWinner>()
+                                .eq("week_key", curWeek).eq("city", targetCity));
+                        if (cityWinCnt == null || cityWinCnt == 0) {
+                            Long cityOfferCnt = offerMapper.selectCount(new QueryWrapper<HallOffer>()
+                                    .eq("week_key", curWeek).eq("city", targetCity));
+                            if (cityOfferCnt != null && cityOfferCnt > 0) {
+                                settleWeek(curWeek);
+                            }
                         }
+                        settledWeekCities.add(cacheKey);
+                    } else {
+                        // 无指定城市时，对比本周出价城市集合与已结算城市集合，只要存在漏结城市即触发结算
+                        List<HallOffer> offers = offerMapper.selectList(new QueryWrapper<HallOffer>()
+                                .eq("week_key", curWeek).select("city"));
+                        Set<String> offerCities = offers.stream()
+                                .map(HallOffer::getCity)
+                                .filter(c -> c != null && !c.isBlank())
+                                .collect(Collectors.toSet());
+                        if (!offerCities.isEmpty()) {
+                            List<HallWinner> winners = winnerMapper.selectList(new QueryWrapper<HallWinner>()
+                                    .eq("week_key", curWeek).select("city"));
+                            Set<String> winnerCities = winners.stream()
+                                    .map(HallWinner::getCity)
+                                    .filter(c -> c != null && !c.isBlank())
+                                    .collect(Collectors.toSet());
+                            if (!winnerCities.containsAll(offerCities)) {
+                                settleWeek(curWeek);
+                            }
+                            for (String c : offerCities) {
+                                settledWeekCities.add(curWeek + ":" + c);
+                            }
+                        }
+                        settledWeekCities.add(cacheKey);
                     }
-                    checkedCurrentWeekKey = curWeek;
                 }
             }
         }
@@ -245,9 +290,9 @@ public class BidHallService {
      * - 下周竞选：密封竞价，只展示排名与是否入围前 3，**隐藏其他商户出价金额**。
      */
     public Map<String, Object> merchantView(Long merchantUserId) {
-        ensureCityAndCurrentWeekReady();
         Merchant m = merchantOf(merchantUserId);
         String city = cityOf(m);
+        ensureCityAndCurrentWeekReady(city);
         String curWeek = currentWeekKey();
         String nextWeek = nextWeekKey();
         int slots = currentSlots();
@@ -403,14 +448,17 @@ public class BidHallService {
             serialized = clean.stream().map(String::valueOf).collect(Collectors.joining(","));
         }
 
+        // 显式使用 LambdaUpdateWrapper 写入 null，避免 MyBatis-Plus updateById 忽略 null 导致无法清空自选招牌菜
         if (curWin != null) {
-            curWin.setShowcaseDishIds(serialized);
-            winnerMapper.updateById(curWin);
+            winnerMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<HallWinner>()
+                    .eq(HallWinner::getId, curWin.getId())
+                    .set(HallWinner::getShowcaseDishIds, serialized));
         }
         if (nextOffer != null) {
-            nextOffer.setShowcaseDishIds(serialized);
-            nextOffer.setUpdatedAt(LocalDateTime.now());
-            offerMapper.updateById(nextOffer);
+            offerMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<HallOffer>()
+                    .eq(HallOffer::getId, nextOffer.getId())
+                    .set(HallOffer::getShowcaseDishIds, serialized)
+                    .set(HallOffer::getUpdatedAt, LocalDateTime.now()));
         }
     }
 

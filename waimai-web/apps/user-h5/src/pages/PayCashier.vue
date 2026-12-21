@@ -138,9 +138,11 @@ function clearTimers() {
   if (cdTimer !== null) { clearInterval(cdTimer); cdTimer = null; }
 }
 
-/** 模拟网关回调：幂等，重复触发第二次直接返回成功 */
+/** 模拟网关回调：幂等，入口即清理自动定时器防止手动点击后 3 秒定时重复触发 */
 async function doPay() {
   if (paying.value) return;
+  clearTimers();
+  countdown.value = 0;
   paying.value = true;
   phase.value = 'paying';
   try {

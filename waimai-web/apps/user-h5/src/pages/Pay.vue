@@ -121,6 +121,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import QRCode from 'qrcode';
+import { normalizeCashierUrl } from '@waimai/shared';
 import { apiOrderDetail, apiOrderPay, apiOrderCancel, apiPayStatus, apiPayNotify } from '@/api';
 
 const route = useRoute();
@@ -132,8 +133,9 @@ const order = ref<any>({});
 const initialLoading = ref(true);
 const paying = ref(false);
 const cancelling = ref(false);
-/** 倒计时剩余秒数，由后端 payRemainSeconds 初始化 */
+/** 倒计时剩余秒数，由绝对截止时间戳 deadlineMs 计算，防止弹窗/切后台导致本地递减漂移 */
 const remain = ref(0);
+let deadlineMs = 0;
 /** 正在刷新订单状态（倒计时归零 / 支付被拒后） */
 const checking = ref(false);
 /** 订单已不可支付 */
@@ -171,16 +173,27 @@ function stopTimer() {
   }
 }
 
+function syncDeadlineFromSeconds(seconds: number) {
+  const sec = Math.max(0, Math.floor(Number(seconds) || 0));
+  deadlineMs = Date.now() + sec * 1000;
+  remain.value = sec;
+}
+
 function startTimer() {
   stopTimer();
-  timer = window.setInterval(() => {
-    if (remain.value > 0) remain.value -= 1;
-    if (remain.value <= 0) {
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
+    remain.value = left;
+    if (left <= 0) {
       stopTimer();
       // 本地倒计时归零不代表订单一定被取消了（MQ 可能有微量延迟），以服务端为准
       refreshStatus();
     }
-  }, 1000);
+  };
+  tick();
+  if (remain.value > 0) {
+    timer = window.setInterval(tick, 1000);
+  }
 }
 
 const STATUS_TEXT: Record<string, string> = {
@@ -207,8 +220,8 @@ async function refreshStatus() {
         ? '订单已超时取消（15 分钟内未支付）'
         : (STATUS_TEXT[st] || '订单状态已变更');
     } else if (typeof data?.payRemainSeconds === 'number') {
-      // 服务端还认为可支付：用服务端剩余时间校准本地倒计时
-      remain.value = Math.max(0, Number(data.payRemainSeconds));
+      // 服务端还认为可支付：按服务端剩余秒数重建绝对截止时间戳
+      syncDeadlineFromSeconds(Number(data.payRemainSeconds));
       if (remain.value > 0) startTimer();
     }
   } catch {
@@ -219,20 +232,7 @@ async function refreshStatus() {
 }
 
 function resolveCashierUrl(rawUrl: string): string {
-  if (!rawUrl) return '';
-  try {
-    const parsed = new URL(rawUrl, window.location.origin);
-    const curHost = window.location.hostname;
-    const isLocalCur = curHost === 'localhost' || curHost === '127.0.0.1';
-    const isLocalRaw = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
-    // 公网隧道 / 局域网 IP 访问时，把后端默认的 localhost 收银台地址自动替换为当前访问域名
-    if (!isLocalCur && isLocalRaw) {
-      return `${window.location.origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
-    }
-    return parsed.toString();
-  } catch {
-    return rawUrl;
-  }
+  return normalizeCashierUrl(rawUrl);
 }
 
 async function pay() {
@@ -326,9 +326,8 @@ async function mockPayHere() {
 function closeCashier() {
   showCashier.value = false;
   stopPolling();
-  if (!expired.value && order.value?.status === 'PENDING_PAYMENT') {
-    startTimer();
-  }
+  // 关闭扫码弹窗后立即同步服务端剩余时间与订单状态，避免倒计时暂停后显示失真
+  refreshStatus();
 }
 
 async function cancel() {
@@ -381,9 +380,10 @@ onMounted(async () => {
       invalidText.value = STATUS_TEXT[st] || '订单状态已变更';
       return;
     }
-    remain.value = typeof data?.payRemainSeconds === 'number'
+    const initSec = typeof data?.payRemainSeconds === 'number'
       ? Math.max(0, Number(data.payRemainSeconds))
       : DEFAULT_TIMEOUT_SECONDS;
+    syncDeadlineFromSeconds(initSec);
     if (remain.value > 0) startTimer();
     else refreshStatus();
   } catch (e: any) {

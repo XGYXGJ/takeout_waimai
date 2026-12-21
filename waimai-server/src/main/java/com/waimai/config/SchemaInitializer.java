@@ -261,6 +261,10 @@ public class SchemaInitializer implements CommandLineRunner {
                   KEY idx_account_status (account_id, status, created_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='统一钱包扫码交易单'
                 """);
+
+        // 骑手轨迹归档毫秒水位线（避免 DATETIME 秒级截断导致同秒内重复归档或漏点）
+        ensureColumn("rider_location", "ts_ms",
+                "BIGINT DEFAULT NULL COMMENT '上报毫秒时间戳（归档水位线）'");
     }
 
     private void ensureColumn(String table, String column, String definition) {

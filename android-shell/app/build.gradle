@@ -44,10 +44,11 @@ android {
     buildTypes {
         debug {
             debuggable true
+            manifestPlaceholders = [usesCleartextTraffic: "true"]
         }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            manifestPlaceholders = [usesCleartextTraffic: "false"]
         }
     }
 

@@ -57,6 +57,9 @@ public class ShopTrafficService {
     private final BidLogMapper bidLogMapper;
     private final HallOfferMapper hallOfferMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private HallWinnerMapper hallWinnerMapper;
+
     /* ================= 1. 埋点采集 ================= */
 
     public void track(Long userId, String clientIp, WebDTO.TrafficTrackReq req) {
@@ -542,22 +545,24 @@ public class ShopTrafficService {
             log.debug("bid_log spend query skipped: {}", e.getMessage());
         }
 
-        // 2) 本周竞价大厅出价（hall_offer）
-        BigDecimal hallOffer = BigDecimal.ZERO;
+        // 2) 本周星选实际中标成本（仅统计 hall_winner 中标金额，不计入落选 hall_offer）
+        BigDecimal hallWinnerCost = BigDecimal.ZERO;
         try {
-            String weekKey = currentWeekKey();
-            QueryWrapper<HallOffer> hQw = new QueryWrapper<HallOffer>().eq("week_key", weekKey);
-            if (merchantId != null) hQw.eq("merchant_id", merchantId);
-            for (HallOffer ho : hallOfferMapper.selectList(hQw)) {
-                if (ho.getAmount() != null) hallOffer = hallOffer.add(ho.getAmount());
+            if (hallWinnerMapper != null) {
+                String weekKey = currentWeekKey();
+                QueryWrapper<HallWinner> hQw = new QueryWrapper<HallWinner>().eq("week_key", weekKey);
+                if (merchantId != null) hQw.eq("merchant_id", merchantId);
+                for (HallWinner hw : hallWinnerMapper.selectList(hQw)) {
+                    if (hw.getAmount() != null) hallWinnerCost = hallWinnerCost.add(hw.getAmount());
+                }
             }
         } catch (Exception e) {
-            log.debug("hall_offer query skipped: {}", e.getMessage());
+            log.debug("hall_winner query skipped: {}", e.getMessage());
         }
 
-        // 投流估算成本：CPC 实耗 + 周星选出价按周期折算（最多按整周计）
-        BigDecimal hallCostInPeriod = hallOffer.compareTo(BigDecimal.ZERO) > 0
-                ? hallOffer.multiply(BigDecimal.valueOf(Math.min(days, 7)))
+        // 投流估算成本：CPC 实耗 + 本周实际中标星选费用按周期折算（最多按整周计）
+        BigDecimal hallCostInPeriod = hallWinnerCost.compareTo(BigDecimal.ZERO) > 0
+                ? hallWinnerCost.multiply(BigDecimal.valueOf(Math.min(days, 7)))
                 .divide(BigDecimal.valueOf(7), 2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO;
         BigDecimal totalBidCost = cpcSpend.add(hallCostInPeriod);
@@ -577,7 +582,7 @@ public class ShopTrafficService {
         m.put("paidCtr", calcRate(paidEntUv.size(), paidImpUv.size()));
         m.put("paidPurchaseRate", calcRate(paidBuyerUv.size(), paidEntUv.size()));
         m.put("cpcSpend", scale2(cpcSpend));
-        m.put("hallCurrentOffer", scale2(hallOffer));
+        m.put("hallCurrentOffer", scale2(hallWinnerCost));
         m.put("estimatedCost", scale2(totalBidCost));
         m.put("roi", roi);
         return m;

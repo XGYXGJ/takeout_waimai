@@ -360,7 +360,7 @@ async function submitRecharge() {
       cashierVisible.value = true;
     } else {
       ElMessage.success('充值成功');
-      await load();
+      await Promise.all([loadWallet(), load()]);
     }
   } catch (e: any) {
     ElMessage.error(e?.message || '生成充值扫码单失败');
@@ -370,7 +370,7 @@ async function submitRecharge() {
 }
 
 async function onCashierSuccess() {
-  await load();
+  await Promise.all([loadWallet(), load()]);
 }
 
 async function saveCampaign() {
@@ -481,21 +481,21 @@ onMounted(async () => {
 }
 
 .wallet-card {
-  background: #fff;
+  background: var(--app-bg-surface);
   border-radius: 12px;
   padding: 16px 18px;
-  border: 1px solid #ebeef5;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+  border: 1px solid var(--app-separator);
+  box-shadow: var(--app-shadow-card);
 }
 
 .wallet-card--primary {
-  background: linear-gradient(135deg, #fffaf5 0%, #ffffff 100%);
-  border-color: rgba(255, 106, 0, 0.22);
+  background: linear-gradient(135deg, var(--app-accent-soft) 0%, var(--app-bg-surface) 100%);
+  border-color: rgba(255, 106, 0, 0.28);
 }
 
 .wc-label {
   font-size: 12.5px;
-  color: #909399;
+  color: var(--app-text-secondary);
 }
 
 .wc-val-row {
@@ -509,7 +509,7 @@ onMounted(async () => {
   margin-top: 6px;
   font-size: 26px;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--app-text-primary);
   line-height: 1.2;
 }
 
@@ -518,19 +518,19 @@ onMounted(async () => {
 }
 
 .wc-val--danger {
-  color: #f56c6c;
+  color: var(--el-color-danger);
 }
 
 .wc-val small {
   font-size: 13px;
   font-weight: 500;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .wc-sub {
   margin-top: 6px;
   font-size: 12px;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .wc-actions {
@@ -542,10 +542,10 @@ onMounted(async () => {
 .recharge-summary {
   padding: 12px 14px;
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--app-bg-subtle);
   margin-bottom: 14px;
   font-size: 13.5px;
-  color: #606266;
+  color: var(--app-text-secondary);
 }
 
 .preset-row {
@@ -559,18 +559,18 @@ onMounted(async () => {
   min-width: 70px;
   padding: 9px 10px;
   border-radius: 10px;
-  border: 1px solid #dcdfe6;
-  background: #fff;
+  border: 1px solid var(--app-separator-strong);
+  background: var(--app-bg-surface);
   font-size: 14px;
   font-weight: 600;
-  color: #303133;
+  color: var(--app-text-primary);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .preset-chip.active {
-  border-color: #ff6a00;
-  background: #fff4ec;
-  color: #e65100;
+  border-color: var(--app-accent);
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
 }
 </style>

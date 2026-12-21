@@ -600,7 +600,8 @@ const makeupTrade = ref<any>(null);
 async function onMakeupSuccess() {
   showHandle.value = false;
   await loadTickets();
-  if (currentId.value) await loadMessages();
+  // 全量刷新当前会话消息，确保原工单气泡状态同步更新为已同意/已退款
+  if (currentId.value) await loadMessages(true);
   window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
 }
 

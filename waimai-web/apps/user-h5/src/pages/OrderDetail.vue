@@ -129,7 +129,10 @@
     <section class="actions" v-else-if="order.status === 'DELIVERED' && order.reviewed">
       <van-button round block plain disabled class="act-btn">已完成评价</van-button>
     </section>
-    <section class="actions">
+    <section
+      class="actions"
+      v-if="order.status && order.status !== 'PENDING_PAYMENT' && order.status !== 'CANCELLED'"
+    >
       <van-button round block plain class="act-btn act-btn--contact" :loading="opening" @click="contactMerchant">
         <van-icon name="chat-o" size="16" class="btn-icon" />
         联系商家 / 骑手（售后退款）

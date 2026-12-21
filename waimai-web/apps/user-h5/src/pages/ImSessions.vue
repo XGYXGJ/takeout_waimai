@@ -405,7 +405,7 @@ onMounted(loadAll);
 <style scoped>
 .msg-center {
   min-height: 100vh;
-  background: #ffffff;
+  background: var(--wm-bg-page);
   padding-bottom: 72px;
 }
 
@@ -505,8 +505,8 @@ onMounted(loadAll);
   padding: 13px 14px;
   margin-bottom: 12px;
   border-radius: 16px;
-  background: linear-gradient(135deg, #fff5f2 0%, #fff0e6 100%);
-  border: 0.5px solid rgba(255, 59, 48, 0.14);
+  background: linear-gradient(135deg, var(--wm-primary-50) 0%, var(--wm-amber-bg) 100%);
+  border: 0.5px solid var(--wm-primary-100);
   cursor: pointer;
   transition: transform 0.16s var(--wm-spring);
 }
@@ -569,7 +569,7 @@ onMounted(loadAll);
   gap: 2px;
   padding: 6px 11px;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--wm-bg-card);
   color: var(--wm-primary);
   font-size: 12px;
   font-weight: 600;
@@ -602,11 +602,13 @@ onMounted(loadAll);
 }
 
 .bento-card--blue {
-  background: linear-gradient(180deg, #eef6ff 0%, #f5f9ff 100%);
+  background: linear-gradient(180deg, rgba(36, 104, 242, 0.11) 0%, rgba(36, 104, 242, 0.05) 100%);
+  border: 0.5px solid var(--wm-border);
 }
 
 .bento-card--cream {
-  background: linear-gradient(180deg, #fff8e6 0%, #fffbf0 100%);
+  background: linear-gradient(180deg, var(--wm-amber-bg) 0%, rgba(255, 149, 0, 0.05) 100%);
+  border: 0.5px solid var(--wm-border);
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -614,7 +616,8 @@ onMounted(loadAll);
 }
 
 .bento-card--pink {
-  background: linear-gradient(180deg, #fff1f2 0%, #fff7f7 100%);
+  background: linear-gradient(180deg, var(--wm-primary-50) 0%, rgba(255, 59, 48, 0.04) 100%);
+  border: 0.5px solid var(--wm-border);
   display: flex;
   flex-direction: column;
 }
@@ -663,8 +666,8 @@ onMounted(loadAll);
 }
 
 .bento-sq-icon--orange {
-  background: #fff3e6;
-  color: #ff7a00;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber);
 }
 
 .bento-cream-sub {
@@ -756,7 +759,7 @@ onMounted(loadAll);
 }
 
 .closed-group {
-  background: #fafafa;
+  background: var(--wm-bg-fill);
   border-radius: 12px;
   padding: 2px 8px;
   margin-bottom: 6px;

@@ -160,8 +160,8 @@ public class ImService {
      */
     public Map<String, Object> messages(Long sessionId, Long sinceId, String side, Long operatorId) {
         ImSession s = requireSession(sessionId);
-        checkOwner(s, side, operatorId);
         syncRider(s);
+        checkOwner(s, side, operatorId);
         QueryWrapper<ImMessage> q = new QueryWrapper<ImMessage>().eq("session_id", s.getId());
         if (sinceId != null && sinceId > 0) q.gt("id", sinceId);
         q.orderByAsc("id").last("limit 500");
@@ -185,9 +185,9 @@ public class ImService {
      */
     public Map<String, Object> send(Long sessionId, String side, Long operatorId, WebDTO.ImSendReq req) {
         ImSession s = requireSession(sessionId);
+        syncRider(s);
         checkOwner(s, side, operatorId);
         ensureChatOpen(s);
-        syncRider(s);
         if (req == null) throw new BizException("请求参数不能为空");
 
         String type = req.getMsgType() == null || req.getMsgType().isBlank()

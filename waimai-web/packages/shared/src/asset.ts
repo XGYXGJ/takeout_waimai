@@ -123,6 +123,48 @@ export function resolveAssetUrl(url?: string | null): string {
   return `${localPrefix}/${trimmed.replace(/^\/+/, '')}`;
 }
 
+/**
+ * 为 CSS background-image 提供带本地兜底的多层 url() 值：
+ * 浏览器会按顺序绘制多层背景，当线上 OSS 主图加载失败时自动回退显示本地 /uploads 兜底图。
+ */
+export function bgImageCssValue(url?: string | null): string {
+  const primary = resolveAssetUrl(url);
+  if (!primary) return '';
+  const fallback = buildLocalFallbackUrl(primary);
+  const esc = (u: string) => u.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  if (fallback && fallback !== primary) {
+    return `url("${esc(primary)}"), url("${esc(fallback)}")`;
+  }
+  return `url("${esc(primary)}")`;
+}
+
+/** 生成含本地兜底的 CSS 背景图内联样式对象 */
+export function bgImageStyle(url?: string | null): Record<string, string> {
+  const bg = bgImageCssValue(url);
+  return bg ? { backgroundImage: bg } : {};
+}
+
+/**
+ * 收银台二维码地址归一化：
+ * 当用户通过局域网 IP / 公网隧道访问前端、而后端返回 localhost/127.0.0.1 地址时，
+ * 自动重写为当前访问的 window.location.origin，保证另一台手机扫码可达。
+ */
+export function normalizeCashierUrl(rawUrl?: string | null): string {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(String(rawUrl), window.location.origin);
+    const curHost = window.location.hostname;
+    const isLocalCur = curHost === 'localhost' || curHost === '127.0.0.1';
+    const isLocalRaw = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (!isLocalCur && isLocalRaw) {
+      return `${window.location.origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+    return parsed.toString();
+  } catch {
+    return String(rawUrl);
+  }
+}
+
 function normalizePrefix(p: string): string {
   let out = p.trim().replace(/^\/+/, '');
   if (out && !out.endsWith('/')) out += '/';

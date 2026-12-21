@@ -161,18 +161,32 @@ function fmtNum(v: any) {
 async function load() {
   loading.value = true
   try {
-    const s: any = await get('/recommend/stats')
-    stats.value = s || {}
-
-    const src: any = await get('/admin/recommend/source-stats')
-    sourceData.value = Array.isArray(src) ? src : (src?.data || [])
-
-    const fn: any = await get('/admin/recommend/funnel')
-    funnelData.value = fn || {}
-
+    const [statsRes, srcRes, funnelRes] = await Promise.allSettled([
+      get('/recommend/stats'),
+      get('/admin/recommend/source-stats'),
+      get('/admin/recommend/funnel'),
+    ])
+    const failed: string[] = []
+    if (statsRes.status === 'fulfilled') {
+      stats.value = (statsRes.value as any) || {}
+    } else {
+      failed.push('运行指标')
+    }
+    if (srcRes.status === 'fulfilled') {
+      const src: any = srcRes.value
+      sourceData.value = Array.isArray(src) ? src : (src?.data || [])
+    } else {
+      failed.push('召回来源分布')
+    }
+    if (funnelRes.status === 'fulfilled') {
+      funnelData.value = (funnelRes.value as any) || {}
+    } else {
+      failed.push('转化漏斗')
+    }
+    if (failed.length) {
+      ElMessage.warning(`部分推荐监控数据加载失败：${failed.join('、')}`)
+    }
     refreshedAt.value = new Date().toLocaleTimeString('zh-CN')
-  } catch (e) {
-    console.error('加载推荐监控数据失败', e)
   } finally {
     loading.value = false
   }

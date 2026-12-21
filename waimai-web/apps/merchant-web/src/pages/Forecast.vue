@@ -92,7 +92,13 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import * as echarts from 'echarts';
 import { ElMessage } from 'element-plus';
+import { subscribeTheme } from '@waimai/shared';
 import { apiForecast } from '@/api';
+
+let unsubTheme: (() => void) | null = null;
+function isDarkMode() {
+  return document.documentElement.dataset.theme === 'dark' || document.documentElement.classList.contains('dark');
+}
 
 const items = ref<any[]>([]);
 const loading = ref(false);
@@ -153,20 +159,38 @@ function renderMainChart() {
     }
     forecastSeries.push(Number(item.forecast || 0));
 
+    const dark = isDarkMode();
+    const axisColor = dark ? 'rgba(255, 255, 255, 0.16)' : '#e5e5ea';
+    const splitColor = dark ? 'rgba(255, 255, 255, 0.08)' : '#f2f2f7';
+    const labelColor = dark ? '#a1a1aa' : '#6e6e73';
+    const tipBg = dark ? 'rgba(28, 28, 30, 0.94)' : 'rgba(255, 255, 255, 0.96)';
+    const tipBorder = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(60, 60, 67, 0.12)';
+    const tipText = dark ? '#f5f5f7' : '#1d1d1f';
+
     mainChart.setOption({
-      tooltip: { trigger: 'axis' },
-      legend: { data: ['历史实际销量', '明日预测'], top: 0, right: 8 },
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: tipBg,
+        borderColor: tipBorder,
+        textStyle: { color: tipText },
+      },
+      legend: {
+        data: ['历史实际销量', '明日预测'],
+        top: 0,
+        right: 8,
+        textStyle: { color: labelColor },
+      },
       grid: { top: 34, right: 20, bottom: 26, left: 42 },
       xAxis: {
         type: 'category',
         data: dates,
-        axisLine: { lineStyle: { color: '#e5e5ea' } },
-        axisLabel: { color: '#6e6e73', fontSize: 11 },
+        axisLine: { lineStyle: { color: axisColor } },
+        axisLabel: { color: labelColor, fontSize: 11 },
       },
       yAxis: {
         type: 'value',
-        splitLine: { lineStyle: { color: '#f2f2f7' } },
-        axisLabel: { color: '#6e6e73', fontSize: 11 },
+        splitLine: { lineStyle: { color: splitColor } },
+        axisLabel: { color: labelColor, fontSize: 11 },
       },
       series: [
         {
@@ -245,6 +269,9 @@ function onResize() {
 
 onMounted(async () => {
   window.addEventListener('resize', onResize);
+  unsubTheme = subscribeTheme(() => {
+    renderMainChart();
+  });
   loading.value = true;
   try {
     const data: any = await apiForecast();
@@ -261,6 +288,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('resize', onResize);
+  unsubTheme?.();
   mainChart?.dispose();
   sparkCharts.forEach((c) => c.dispose());
 });

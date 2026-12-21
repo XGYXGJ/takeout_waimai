@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { hasValidSession, clearAuth } from '@waimai/shared';
+import { hasRoleSession, clearAuth } from '@waimai/shared';
 
 const routes = [
   { path: '/login', component: () => import('@/pages/Login.vue') },
@@ -42,9 +42,8 @@ const publicPaths = ['/login', '/coupon-hall'];
 router.beforeEach((to) => {
   // /pay/cashier/** 是模拟网关的收银台页（手机扫码后匿名访问），/coupon-hall 允许先逛再领
   if (publicPaths.includes(to.path) || to.path.startsWith('/pay/cashier')) return true;
-  // 只判断 access token 会在 2 小时后把 7/30 天的 refresh token 一并 clearAuth() 销毁，
-  // 静默续期就永远没机会执行 → 这里改用「会话是否仍可用」
-  if (!hasValidSession()) {
+  // 按角色校验会话（USER），与其他三端路由守卫保持一致
+  if (!hasRoleSession('USER')) {
     clearAuth();
     return { path: '/login', query: { redirect: to.fullPath } };
   }

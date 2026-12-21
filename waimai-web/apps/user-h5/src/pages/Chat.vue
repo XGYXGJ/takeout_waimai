@@ -356,12 +356,22 @@ async function send() {
   }
 }
 
-async function onToolAction(payload: { toolName: string; args: Record<string, any>; confirmed: boolean }) {
-  if (sending.value) return;
+async function onToolAction(payload: {
+  toolName: string;
+  args: Record<string, any>;
+  confirmed: boolean;
+  onDone?: (ok: boolean) => void;
+}) {
+  if (sending.value) {
+    payload.onDone?.(false);
+    return;
+  }
   sending.value = true;
+  let succeeded = false;
   try {
     const res = await apiAiToolExecute(payload.toolName, payload.args, payload.confirmed);
     if (res.errorCode === 'REQUIRES_CONFIRMATION') {
+      succeeded = true;
       messages.value.push({
         role: 'assistant',
         content: '该操作需要您的二次确认：',
@@ -375,6 +385,7 @@ async function onToolAction(payload: { toolName: string; args: Record<string, an
         ],
       });
     } else if (res.success) {
+      succeeded = true;
       messages.value.push({
         role: 'assistant',
         content: res.message || '操作已完成',
@@ -391,12 +402,14 @@ async function onToolAction(payload: { toolName: string; args: Record<string, an
   } catch (e: any) {
     showToast(e?.message || '操作失败');
   } finally {
+    payload.onDone?.(succeeded);
     sending.value = false;
     await scrollToBottom();
   }
 }
 
 async function approveConfirmation(pc: ConfirmationItem) {
+  if (pc.loading || pc.resolved) return;
   pc.loading = true;
   try {
     const res = await apiAiToolExecute(pc.toolName, pc.args, true);

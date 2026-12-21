@@ -88,8 +88,21 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
                     send(session, Map.of("type", "ERROR", "msg", "仅骑手允许上报实时位置"));
                     return;
                 }
-                double lng = node.path("lng").asDouble();
-                double lat = node.path("lat").asDouble();
+                JsonNode lngNode = node.get("lng");
+                JsonNode latNode = node.get("lat");
+                if (lngNode == null || latNode == null || !lngNode.isNumber() || !latNode.isNumber()) {
+                    send(session, Map.of("type", "ERROR", "msg", "定位坐标格式非法"));
+                    return;
+                }
+                double lng = lngNode.asDouble();
+                double lat = latNode.asDouble();
+                if (!Double.isFinite(lng) || !Double.isFinite(lat)
+                        || lng < -180.0 || lng > 180.0
+                        || lat < -90.0 || lat > 90.0
+                        || (Math.abs(lng) < 1e-6 && Math.abs(lat) < 1e-6)) {
+                    send(session, Map.of("type", "ERROR", "msg", "定位坐标超出合法范围"));
+                    return;
+                }
                 long rawOrderId = node.path("orderId").asLong(0);
                 Long orderId = rawOrderId > 0 ? rawOrderId : null;
                 // 带有效 orderId 时校验归属；大厅未接单（orderId==null）放行上报自身位置

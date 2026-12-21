@@ -29,11 +29,13 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -111,15 +113,20 @@ public class RiderService {
      * 两个 tab 渲染出完全相同的内容 —— 在途单出现在历史里、已送达单出现在进行中里。
      */
     public List<Map<String, Object>> myHistory(Long riderId) {
-        return deliveries(riderId, List.of("DELIVERED"));
+        return deliveries(riderId, List.of("DELIVERED"), false);
     }
 
     private List<Map<String, Object>> deliveries(Long riderId, List<String> statuses) {
+        return deliveries(riderId, statuses, true);
+    }
+
+    private List<Map<String, Object>> deliveries(Long riderId, List<String> statuses, boolean needLiveOrigin) {
         List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
                 .eq("rider_id", riderId)
                 .in("status", statuses)
                 .orderByDesc("updated_at").last("limit 50"));
-        return brief(list, riderPointByRiderId(riderId), true);
+        double[] origin = needLiveOrigin ? riderPointByRiderId(riderId) : null;
+        return brief(list, origin, true);
     }
 
     /**
@@ -146,7 +153,23 @@ public class RiderService {
         if (r.getAuditStatus() == null || r.getAuditStatus() != 1) {
             throw new BizException(ResultCode.FORBIDDEN, "骑手资质尚未审核通过，暂不可抢单");
         }
+        if (r.getWorkStatus() == null || r.getWorkStatus() == WORK_REST) {
+            throw new BizException(ResultCode.FORBIDDEN, "当前处于休息状态，请先上线后再抢单");
+        }
         Long riderId = r.getId();
+        Orders preOrder = ordersMapper.selectById(orderId);
+        if (preOrder != null && preOrder.getMerchantId() != null) {
+            Merchant preMerchant = merchantMapper.selectById(preOrder.getMerchantId());
+            double[] origin = riderPointByRiderId(riderId);
+            if (origin != null && preMerchant != null && preMerchant.getLng() != null && preMerchant.getLat() != null) {
+                double km = GeoUtil.distanceKm(origin[0], origin[1],
+                        preMerchant.getLng().doubleValue(), preMerchant.getLat().doubleValue());
+                if (km > MAX_GRAB_RADIUS_KM) {
+                    throw new BizException(ResultCode.PARAM_ERROR,
+                            String.format("超出接单范围（距商家 %.1fkm，上限 %.0fkm），无法跨区抢单", km, MAX_GRAB_RADIUS_KM));
+                }
+            }
+        }
         orderService.grabOrder(orderId, riderId);
         refreshWorkStatus(riderId);
         // 商家从此也能看到骑手位置（接单即登记，之后每次广播都会推给它）
@@ -210,23 +233,27 @@ public class RiderService {
         }
     }
 
-    /** 取餐：仍是配送中；归档一次轨迹并立即广播位置 */
+    /** 取餐：先归档取餐前轨迹再写入 pickupTime，避免 pickupTime=now 截断取餐前轨迹点 */
     public void pickup(Long userId, Long orderId) {
         Long riderId = riderIdOf(userId);
+        Orders order = ordersMapper.selectById(orderId);
+        if (order == null || !Objects.equals(order.getRiderId(), riderId)) {
+            throw new BizException(ResultCode.FORBIDDEN, "无权操作该订单");
+        }
+        trackService.archive(riderId, orderId);
         orderService.pickup(orderId, riderId);
         refreshWorkStatus(riderId);
-        trackService.archive(riderId, orderId);
         announceLocation(userId, orderId);
     }
 
-    /** 送达：归档完整轨迹并立即广播最终位置；同时释放该订单的位置观察登记 */
+    /** 送达：归档完整轨迹并先广播最终位置，最后再释放该订单的位置观察登记 */
     public void deliver(Long userId, Long orderId) {
         Long riderId = riderIdOf(userId);
         orderService.deliver(orderId, riderId);
         refreshWorkStatus(riderId);
         trackService.archive(riderId, orderId);
-        wsPusher.unwatchOrder(orderId);
         announceLocation(userId, orderId);
+        wsPusher.unwatchOrder(orderId);
     }
 
     /**
@@ -340,12 +367,13 @@ public class RiderService {
     private List<Map<String, Object>> brief(List<Orders> list, double[] origin, boolean includeCustomerInfo) {
         if (list.isEmpty()) return List.of();
 
-        // 商家信息批量取，避免逐单 selectById 的 N+1
-        Map<Long, Merchant> merchants = list.stream()
+        // 商家信息一次性 selectBatchIds 批量取，消除逐单 selectById 的 N+1
+        Set<Long> merchantIds = list.stream()
                 .map(Orders::getMerchantId)
                 .filter(Objects::nonNull)
-                .distinct()
-                .map(merchantMapper::selectById)
+                .collect(Collectors.toSet());
+        Map<Long, Merchant> merchants = merchantIds.isEmpty() ? Collections.emptyMap()
+                : merchantMapper.selectBatchIds(merchantIds).stream()
                 .filter(Objects::nonNull)
                 .collect(Collectors.toMap(Merchant::getId, Function.identity(), (a, b) -> a));
 
@@ -413,7 +441,9 @@ public class RiderService {
         vo.put("deliveryFee", o.getDeliveryFee());   // 该单配送费（用户实付的那部分）
         vo.put("riderIncome", o.getRiderIncome());   // 该单骑手实收 = 配送费 × (1 − 骑手抽成)
         BigDecimal deliveryKm = o.getDistanceKm();
-        BigDecimal pickupKm = pickupDistance(origin, m);
+        // 仅待接单/待取餐阶段使用实时定位计算到店距离；已取餐/已送达订单直接使用落库配送里程，避免里程随实时位置漂移
+        boolean beforePickup = "ACCEPTED".equals(o.getStatus()) || "WAITING_PICKUP".equals(o.getStatus());
+        BigDecimal pickupKm = beforePickup ? pickupDistance(origin, m) : null;
         BigDecimal totalKm;
         if (pickupKm != null && deliveryKm != null) {
             totalKm = pickupKm.add(deliveryKm).setScale(2, RoundingMode.HALF_UP);
@@ -421,8 +451,8 @@ public class RiderService {
             totalKm = deliveryKm != null ? deliveryKm : pickupKm;
         }
         vo.put("distanceKm", deliveryKm);            // 商家 → 收货地址（下单时快照）
-        vo.put("pickupDistanceKm", pickupKm);        // 骑手当前位置 → 商家（实时算）
-        vo.put("totalDistanceKm", totalKm);          // 全程配送里程 = 骑手→商家 + 商家→收货地址
+        vo.put("pickupDistanceKm", pickupKm);        // 骑手当前位置 → 商家（仅取餐前实时算）
+        vo.put("totalDistanceKm", totalKm);          // 配送里程（取餐前=到店+配送；送达历史=落库里程）
         vo.put("pickupTime", o.getPickupTime());     // 历史页要显示送达/取餐时间
         vo.put("deliveredTime", o.getDeliveredTime());
         vo.put("createdAt", o.getCreatedAt());

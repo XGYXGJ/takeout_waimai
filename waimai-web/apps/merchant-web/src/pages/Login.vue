@@ -78,7 +78,7 @@
 import { ref, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { setAuth, clearAuth, apiCaptcha, buildBrandLogoSvg, consumeRedirect } from '@waimai/shared';
+import { setAuth, clearAuth, apiCaptcha, buildBrandLogoSvg, consumeRedirect, sanitizeRedirect } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
 
 const brandLogoSvg = buildBrandLogoSvg('merchant', 64);
@@ -149,7 +149,7 @@ async function login() {
     }
     setAuth(res.accessToken, res.refreshToken);
     ElMessage.success('登录成功');
-    router.replace((route.query.redirect as string) || consumeRedirect() || '/');
+    router.replace(sanitizeRedirect((route.query.redirect as string) || consumeRedirect()));
   } catch (e: any) {
     ElMessage.error(e?.message || '登录失败');
     await refreshCaptcha();
@@ -208,10 +208,10 @@ async function register() {
   max-width: 400px;
   padding: 36px 32px 30px;
   border-radius: 22px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
-  border: 1px solid var(--app-separator);
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
   box-shadow: var(--app-shadow-float);
 }
 

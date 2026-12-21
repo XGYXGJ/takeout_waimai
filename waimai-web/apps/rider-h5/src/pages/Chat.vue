@@ -15,8 +15,8 @@
     <van-notice-bar
       v-if="session && session.chatOpen === false"
       left-icon="warning-o"
-      color="#ed6a0c"
-      background="#fffbe8"
+      color="var(--rider-amber-text)"
+      background="var(--rider-amber-50)"
       :text="session.chatCloseReason || '沟通已关闭：订单送达后 15 天内可反馈问题，超时请联系客服'"
     />
 
@@ -306,7 +306,7 @@ onMounted(async () => {
   ws = new WsClient();
   ws.connect();
   ws.on('IM_MESSAGE', (msg) => {
-    if (msg.sessionId === session.value?.id) load(true);
+    if (String(msg.sessionId) === String(session.value?.id)) load(true);
   });
   timer = window.setInterval(() => load(true), 5000);
 });
@@ -432,8 +432,9 @@ onUnmounted(() => {
 }
 
 .card {
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--rider-bg-card);
   color: var(--rider-text-1);
+  border: 0.5px solid var(--rider-border);
   border-radius: 10px;
   padding: 8px 10px;
   min-width: 150px;

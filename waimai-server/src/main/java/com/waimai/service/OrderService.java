@@ -912,11 +912,17 @@ public class OrderService {
                                 .eq("id", oi.getDishId()));
             }
         }
+        // 原子累加骑手今日接单数
+        if (riderId != null) {
+            riderMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Rider>()
+                            .setSql("today_orders = IFNULL(today_orders, 0) + 1")
+                            .eq("id", riderId));
+        }
         // 订单送达自动将商家经营收入与骑手配送收入结算入统一钱包（幂等防重）
         if (walletService != null) {
             walletService.settleOrderIncome(order);
         }
-        wsPusher.unwatchOrder(orderId);
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "DELIVERING", "DELIVERED");
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已送达",
                 "订单 " + order.getOrderNo() + " 已送达，欢迎评价");

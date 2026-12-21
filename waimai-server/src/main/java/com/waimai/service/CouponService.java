@@ -96,7 +96,7 @@ public class CouponService {
 
     @org.springframework.transaction.annotation.Transactional
     public void receive(Long userId, Long couponId) {
-        // 同用户同券短锁：防止并发连点绕过限领次数
+        // 同用户同券短锁：防止并发连点绕过限领次数；锁在事务提交后再释放，避免脏读绕过限领
         String lockKey = "coupon:claim:lock:" + couponId + ":" + userId;
         Boolean locked = Boolean.TRUE;
         try {
@@ -104,6 +104,17 @@ public class CouponService {
         } catch (Exception ignored) { }
         if (Boolean.FALSE.equals(locked)) {
             throw new BizException("领取中，请勿重复点击");
+        }
+        boolean deferredUnlock = false;
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            deferredUnlock = true;
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCompletion(int status) {
+                            releaseClaimLock(lockKey);
+                        }
+                    });
         }
         try {
             Coupon c = couponMapper.selectById(couponId);
@@ -137,10 +148,16 @@ public class CouponService {
             uc.setStatus(0);
             userCouponMapper.insert(uc);
         } finally {
-            try {
-                redis.delete(lockKey);
-            } catch (Exception ignored) { }
+            if (!deferredUnlock) {
+                releaseClaimLock(lockKey);
+            }
         }
+    }
+
+    private void releaseClaimLock(String lockKey) {
+        try {
+            redis.delete(lockKey);
+        } catch (Exception ignored) { }
     }
 
     public Map<String, Object> myCoupons(Long userId, Integer status) {
@@ -185,15 +202,15 @@ public class CouponService {
         BigDecimal amount = dishAmount == null ? BigDecimal.ZERO : dishAmount;
         LocalDateTime now = LocalDateTime.now();
 
-        // 一次查出该用户名下所有券，区分「已领未用」和「累计领过几张」
+        // 一次查出该用户名下所有券，按模板保留全部「已领且未用」实例（支持同模板多张券）
         List<UserCoupon> mineAll = userCouponMapper.selectList(
-                new QueryWrapper<UserCoupon>().eq("user_id", userId));
-        Map<Long, UserCoupon> usableMine = new java.util.HashMap<>();   // 已领且未用
-        Map<Long, Integer> ownedCount = new java.util.HashMap<>();      // 累计领取数（不限状态）
+                new QueryWrapper<UserCoupon>().eq("user_id", userId).orderByAsc("id"));
+        Map<Long, List<UserCoupon>> usableMine = new java.util.HashMap<>();   // 已领且未用（保留多张实例）
+        Map<Long, Integer> ownedCount = new java.util.HashMap<>();            // 累计领取数（不限状态）
         for (UserCoupon uc : mineAll) {
             ownedCount.merge(uc.getCouponId(), 1, Integer::sum);
             if (uc.getStatus() != null && uc.getStatus() == 0) {
-                usableMine.putIfAbsent(uc.getCouponId(), uc);
+                usableMine.computeIfAbsent(uc.getCouponId(), k -> new ArrayList<>()).add(uc);
             }
         }
 
@@ -212,22 +229,27 @@ public class CouponService {
             boolean soldOut = c.getTotalCount() != null && c.getTotalCount() > 0
                     && c.getReceivedCount() != null && c.getReceivedCount() >= c.getTotalCount();
 
-            Map<String, Object> m = toVo(c);
-            m.put("discountedAmount", discount);
-            m.put("usable", true);
-
-            UserCoupon mine = usableMine.get(c.getId());
-            if (mine != null) {
-                m.put("userCouponId", mine.getId());
-                m.put("received", true);
+            List<UserCoupon> mineList = usableMine.get(c.getId());
+            if (mineList != null && !mineList.isEmpty()) {
+                for (UserCoupon mine : mineList) {
+                    Map<String, Object> m = toVo(c);
+                    m.put("discountedAmount", discount);
+                    m.put("usable", true);
+                    m.put("userCouponId", mine.getId());
+                    m.put("received", true);
+                    result.add(m);
+                }
             } else {
                 int got = ownedCount.getOrDefault(c.getId(), 0);
                 boolean reachLimit = c.getPerUserLimit() != null && got >= c.getPerUserLimit();
                 if (soldOut || reachLimit) continue; // 领不到，不展示，免得点了报错
+                Map<String, Object> m = toVo(c);
+                m.put("discountedAmount", discount);
+                m.put("usable", true);
                 m.put("userCouponId", null);
                 m.put("received", false);
+                result.add(m);
             }
-            result.add(m);
         }
         // 优惠多的排前面，前端默认展示最优的一张
         result.sort((a, b) -> ((BigDecimal) b.get("discountedAmount"))
@@ -358,12 +380,14 @@ public class CouponService {
 
     public void revertCoupon(Long userCouponId) {
         if (userCouponId == null) return;
-        UserCoupon uc = userCouponMapper.selectById(userCouponId);
-        if (uc == null || uc.getStatus() != 1) return;
-        uc.setStatus(0);
-        uc.setUsedAt(null);
-        uc.setOrderId(null);
-        userCouponMapper.updateById(uc);
+        // 显式使用 LambdaUpdateWrapper 清空 used_at 与 order_id，避免 updateById 忽略 null
+        userCouponMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<UserCoupon>()
+                        .eq(UserCoupon::getId, userCouponId)
+                        .eq(UserCoupon::getStatus, 1)
+                        .set(UserCoupon::getStatus, 0)
+                        .set(UserCoupon::getUsedAt, null)
+                        .set(UserCoupon::getOrderId, null));
     }
 
     private Map<String, Object> toVo(Coupon c) {

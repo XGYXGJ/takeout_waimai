@@ -297,6 +297,12 @@ public class AdminService {
             recentOrders.add(row);
         }
 
+        LocalDateTime todayStart = LocalDate.now().atStartOfDay();
+        long todayDelivered = allOrders.stream()
+                .filter(o -> "DELIVERED".equals(o.getStatus())
+                        && o.getDeliveredTime() != null && !o.getDeliveredTime().isBefore(todayStart))
+                .count();
+
         Map<String, Object> riderInfo = new LinkedHashMap<>();
         riderInfo.put("id", r.getId());
         riderInfo.put("userId", r.getUserId());
@@ -309,7 +315,7 @@ public class AdminService {
         riderInfo.put("activeCities", area.get("activeCities"));
         riderInfo.put("auditStatus", r.getAuditStatus());
         riderInfo.put("workStatus", r.getWorkStatus());
-        riderInfo.put("todayOrders", r.getTodayOrders());
+        riderInfo.put("todayOrders", todayDelivered);
         riderInfo.put("accountStatus", u != null ? u.getStatus() : 1);
         riderInfo.put("lastActiveAt", lastActiveAt);
         riderInfo.put("createdAt", r.getCreatedAt());
@@ -335,7 +341,7 @@ public class AdminService {
         stats.put("totalDelivered", delivered);
         stats.put("activeOrders", active);
         stats.put("cancelledOrders", cancelled);
-        stats.put("todayOrders", r.getTodayOrders() == null ? 0 : r.getTodayOrders());
+        stats.put("todayOrders", todayDelivered);
         stats.put("totalIncome", totalIncome.setScale(2, RoundingMode.HALF_UP));
         stats.put("avgIncomePerOrder", avgIncome);
         stats.put("totalDistanceKm", totalKm.setScale(1, RoundingMode.HALF_UP));
@@ -487,9 +493,11 @@ public class AdminService {
             allRows.sort((a, b) -> Long.compare(((Number) b.get("validOrderCount")).longValue(), ((Number) a.get("validOrderCount")).longValue()));
         }
 
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
         int total = allRows.size();
-        int from = Math.min((page - 1) * size, total);
-        int to = Math.min(from + size, total);
+        int from = Math.min((safePage - 1) * safeSize, total);
+        int to = Math.min(from + safeSize, total);
         return Map.of("total", total, "records", allRows.subList(from, to));
     }
 
@@ -792,8 +800,10 @@ public class AdminService {
         }
         qw.orderByDesc("created_at");
 
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
         long total = ordersMapper.selectCount(qw);
-        List<Orders> list = ordersMapper.selectList(qw.last("limit " + ((page - 1) * size) + "," + size));
+        List<Orders> list = ordersMapper.selectList(qw.last("limit " + ((safePage - 1) * safeSize) + "," + safeSize));
 
         Set<Long> mIds = list.stream().map(Orders::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet());
         Set<Long> uIds = list.stream().map(Orders::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
@@ -975,7 +985,8 @@ public class AdminService {
     public void refund(Long orderId) {
         Orders o = ordersMapper.selectById(orderId);
         if (o == null) throw new BizException("订单不存在");
-        orderService.refundOrder(orderId, "ADMIN", "ADMIN", "平台退款", false);
+        // 平台管理员强退允许对已送达（DELIVERED）订单发起强制退款
+        orderService.refundOrder(orderId, "ADMIN", "ADMIN", "平台退款", true);
         operationLogService.record("REFUND_ORDER", "ORDER", orderId,
                 "平台退款 " + o.getOrderNo() + "，金额 " + o.getPayAmount());
     }
@@ -1049,8 +1060,36 @@ public class AdminService {
     public void deleteReview(Long id) {
         Review r = reviewMapper.selectById(id);
         reviewMapper.deleteById(id);
+        if (r != null && r.getMerchantId() != null) {
+            recalcMerchantRating(r.getMerchantId());
+        }
         operationLogService.record("DELETE_REVIEW", "REVIEW", id,
                 r == null ? "删除评价" : "删除违规评价（评分 " + r.getRating() + "）");
+    }
+
+    /** 删评后重算商家平均评分（保留 1 位小数，无剩余评价回落 5.0） */
+    private void recalcMerchantRating(Long merchantId) {
+        List<Review> remain = reviewMapper.selectList(new QueryWrapper<Review>()
+                .eq("merchant_id", merchantId).select("rating"));
+        BigDecimal avg;
+        if (remain == null || remain.isEmpty()) {
+            avg = BigDecimal.valueOf(5.0).setScale(1, RoundingMode.HALF_UP);
+        } else {
+            double sum = 0.0;
+            int cnt = 0;
+            for (Review rv : remain) {
+                if (rv.getRating() != null) {
+                    sum += rv.getRating();
+                    cnt++;
+                }
+            }
+            avg = cnt > 0
+                    ? BigDecimal.valueOf(sum / cnt).setScale(1, RoundingMode.HALF_UP)
+                    : BigDecimal.valueOf(5.0).setScale(1, RoundingMode.HALF_UP);
+        }
+        merchantMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Merchant>()
+                .eq(Merchant::getId, merchantId)
+                .set(Merchant::getRating, avg));
     }
 
     /* ---------- 竞价审核 ---------- */
@@ -1100,7 +1139,8 @@ public class AdminService {
     public Map<String, Object> dashboard() {
         LocalDate today = LocalDate.now();
         LocalDateTime dayStart = today.atStartOfDay();
-        LocalDateTime weekStart = today.minusDays(7).atStartOfDay();
+        // 与 incomeOverview() 统一近 7 天窗口口径：含今日在内共 7 天（today - 6d）
+        LocalDateTime weekStart = today.minusDays(6).atStartOfDay();
         LocalDateTime monthStart = today.withDayOfMonth(1).atStartOfDay();
 
         // GMV（按 payAmount 统计已支付/已完成订单）

@@ -103,7 +103,7 @@
         </div>
         <div class="kpi-card">
           <div class="kpi-label">异常 / 取消单</div>
-          <div class="kpi-value tabular-nums" :style="{ color: (stats.cancelledOrders || 0) > 0 ? '#e6a23c' : '#303133' }">
+          <div class="kpi-value tabular-nums" :style="{ color: (stats.cancelledOrders || 0) > 0 ? '#e6a23c' : 'var(--app-text-primary)' }">
             {{ stats.cancelledOrders ?? 0 }} <small>单</small>
           </div>
           <div class="kpi-sub">含取消与退款订单</div>
@@ -375,12 +375,12 @@ onMounted(load);
 .head-crumb {
   font-size: 15px;
   font-weight: 700;
-  color: #303133;
+  color: var(--app-text-primary);
 }
 
 .head-id {
   font-size: 12.5px;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .head-actions {
@@ -425,13 +425,13 @@ onMounted(load);
   margin: 0;
   font-size: 20px;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--app-text-primary);
 }
 
 .hero-meta {
   margin-top: 8px;
   font-size: 13px;
-  color: #606266;
+  color: var(--app-text-secondary);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -439,7 +439,7 @@ onMounted(load);
 }
 
 .sep {
-  color: #dcdfe6;
+  color: var(--app-separator-strong);
 }
 
 .city-tags {
@@ -452,7 +452,7 @@ onMounted(load);
 
 .city-label {
   font-size: 12.5px;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .kpi-grid {
@@ -462,35 +462,35 @@ onMounted(load);
 }
 
 .kpi-card {
-  background: #fff;
+  background: var(--app-bg-surface);
   border-radius: 12px;
   padding: 16px;
-  border: 1px solid #ebeef5;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+  border: 1px solid var(--app-separator);
+  box-shadow: var(--app-shadow-card);
 }
 
 .kpi-label {
   font-size: 12.5px;
-  color: #909399;
+  color: var(--app-text-secondary);
 }
 
 .kpi-value {
   margin-top: 8px;
   font-size: 24px;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--app-text-primary);
 }
 
 .kpi-value small {
   font-size: 13px;
   font-weight: 500;
-  color: #606266;
+  color: var(--app-text-secondary);
 }
 
 .kpi-sub {
   margin-top: 6px;
   font-size: 12px;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .info-grid {
@@ -508,11 +508,11 @@ onMounted(load);
 .card-title {
   font-weight: 600;
   font-size: 14.5px;
-  color: #303133;
+  color: var(--app-text-primary);
 }
 
 .muted-text {
-  color: #909399;
+  color: var(--app-text-tertiary);
   font-size: 12.5px;
 }
 </style>

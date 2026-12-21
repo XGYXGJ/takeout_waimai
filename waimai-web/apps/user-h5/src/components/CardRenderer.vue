@@ -234,7 +234,12 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: 'tool-action', payload: { toolName: string; args: Record<string, any>; confirmed: boolean }): void;
+  (e: 'tool-action', payload: {
+    toolName: string;
+    args: Record<string, any>;
+    confirmed: boolean;
+    onDone?: (ok: boolean) => void;
+  }): void;
 }>();
 
 const router = useRouter();
@@ -320,19 +325,22 @@ function openDish(dish: any) {
 }
 
 function submitRefund() {
-  if (!refundReason.value || formSubmitted.value) return;
+  if (!refundReason.value || formSubmitted.value || submitting.value) return;
   submitting.value = true;
   formSubmitted.value = true;
   emit('tool-action', {
     toolName: 'apply_refund',
     args: { orderId: d.value.orderId, reason: refundReason.value },
     confirmed: true,
+    onDone: (ok: boolean) => {
+      submitting.value = false;
+      if (!ok) formSubmitted.value = false;
+    },
   });
-  setTimeout(() => { submitting.value = false; }, 600);
 }
 
 function submitAddress() {
-  if (formSubmitted.value) return;
+  if (formSubmitted.value || submitting.value) return;
   const phone = addrForm.phone.trim();
   if (!addrForm.contact.trim() || !phone || !addrForm.detail.trim()) {
     showToast('请完整填写收货信息');
@@ -355,8 +363,11 @@ function submitAddress() {
       },
     },
     confirmed: true,
+    onDone: (ok: boolean) => {
+      submitting.value = false;
+      if (!ok) formSubmitted.value = false;
+    },
   });
-  setTimeout(() => { submitting.value = false; }, 600);
 }
 </script>
 

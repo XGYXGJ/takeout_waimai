@@ -330,6 +330,6 @@ onMounted(load);
   cursor: pointer;
 }
 :deep(.clickable-row:hover td) {
-  background: #f5f7fa !important;
+  background: var(--app-bg-subtle) !important;
 }
 </style>

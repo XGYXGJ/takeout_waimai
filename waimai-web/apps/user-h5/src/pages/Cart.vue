@@ -558,6 +558,7 @@ async function onQtyChange(item: any, v: number) {
   setQty(k, qty);
   try {
     await apiCartUpdate(item.dishId, qty, item.specText);
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     await refreshAfterCartChange();
   } catch (e: any) {
     setQty(k, old);
@@ -845,6 +846,7 @@ async function submit() {
     }
     // idempotent=true 说明这一单其实之前已经提交过（连点/弱网重试命中幂等），
     // 不重复提示「下单成功」，直接带去支付页。
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     showToast(order?.idempotent ? '该订单已提交，正在跳转' : '下单成功');
     router.replace(`/pay/${orderId}`);
   } catch (e: any) {
@@ -886,6 +888,7 @@ async function onGroupItemQtyChange(it: any, v: number) {
   if (qty === Number(it.quantity || 0)) return;
   try {
     await apiCartUpdate(Number(it.dishId), qty, (it as any).specText);
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     const all: any = await apiCartList();
     cartGroups.value = all?.groups || [];
     // 若删减后只剩 0 或 1 家店，重新走 load() 确保结算页预览和地址状态完整初始化
@@ -910,6 +913,7 @@ async function confirmClearGroup(g: CartMerchantGroup) {
   }
   try {
     await apiCartClear(g.merchantId);
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     showToast(`已清空「${g.merchantName || '该商家'}」`);
     await load();
   } catch (e: any) {
@@ -930,6 +934,7 @@ async function confirmClearAll() {
   }
   try {
     await apiCartClear();
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     cartGroups.value = [];
     items.value = [];
     qtyMap.value = {};
@@ -958,6 +963,7 @@ async function confirmClear() {
   }
   try {
     await apiCartClear(merchantId.value ?? undefined);
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     cartGroups.value = cartGroups.value.filter((g) => Number(g.merchantId) !== Number(merchantId.value));
     items.value = [];
     qtyMap.value = {};
@@ -1008,12 +1014,21 @@ async function fetchPreview() {
 
 async function load() {
   loading.value = true;
-  // 切换店铺/视图时重置结算状态，避免上一家店的优惠券/幂等令牌串台
+  // 切换店铺/视图时重置结算状态与坐标/费用快照，避免上一家店的地址/范围/优惠券串台
   items.value = [];
   qtyMap.value = {};
   usableCoupons.value = [];
   selectedCoupon.value = null;
   couponOptOut.value = false;
+  selectedAddress.value = null;
+  merchantLng.value = null;
+  merchantLat.value = null;
+  distanceKm.value = null;
+  radiusKm.value = 0;
+  inRange.value = true;
+  rangeTip.value = '';
+  deliveryFee.value = 0;
+  packageFee.value = 0;
   remark.value = '';
   dishAmount.value = 0;
   clientToken.value = newToken();

@@ -52,12 +52,14 @@ function renderInline(escapedLine: string): string {
     return `\u0000CODE${idx}\u0000`;
   });
 
-  // 安全链接：仅放行 http/https 与站内相对路径
+  // 安全链接：仅放行 http(s) 外链与单斜杠站内路径（明确拒绝 // 协议相对 URL 与 javascript: 等危险 scheme）
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+(?:\([^)]*\))?)\)/g, (_m, label, url) => {
-    const safeUrl = url.replace(/&amp;/g, '&');
-    if (/^(https?:\/\/|\/)/i.test(safeUrl)) {
-      const target = /^https?:\/\//i.test(safeUrl) ? ' target="_blank" rel="noopener noreferrer"' : '';
-      return `<a class="md-link" href="${escapeHtml(safeUrl)}"${target}>${label}</a>`;
+    const safeUrl = url.replace(/&amp;/g, '&').trim();
+    if (/^https?:\/\//i.test(safeUrl)) {
+      return `<a class="md-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    }
+    if (/^\/(?!\/)/.test(safeUrl)) {
+      return `<a class="md-link" href="${escapeHtml(safeUrl)}">${label}</a>`;
     }
     return label;
   });

@@ -380,7 +380,7 @@ async function search() {
   }
   const loc = getSavedLocation();
   try {
-    const m: any = await apiMerchantList({ keyword: k, sortType: sortType.value, lng: loc?.lng, lat: loc?.lat });
+    const m: any = await apiMerchantList({ keyword: k, sort: sortType.value, lng: loc?.lng, lat: loc?.lat });
     if (seq !== searchSeq) return;
     merchants.value = m?.records || [];
     trackImpressions(

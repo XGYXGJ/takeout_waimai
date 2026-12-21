@@ -7,6 +7,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -80,6 +81,18 @@ public class GlobalExceptionHandler {
         log.warn("not found: {}", e.getMessage());
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(R.fail(ResultCode.NOT_FOUND, "资源不存在"));
+    }
+
+    /** 405：HTTP 方法不支持（例如对 POST 接口发起 GET 请求） */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<R<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        log.warn("method not supported: {} {}", e.getMethod(), e.getMessage());
+        String supported = e.getSupportedMethods() == null ? "" : String.join("/", e.getSupportedMethods());
+        String msg = supported.isEmpty()
+                ? "不支持的请求方法：" + e.getMethod()
+                : "不支持的请求方法：" + e.getMethod() + "（仅支持 " + supported + "）";
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(R.fail(HttpStatus.METHOD_NOT_ALLOWED.value(), msg));
     }
 
     @ExceptionHandler(Exception.class)

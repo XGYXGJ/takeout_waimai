@@ -718,18 +718,19 @@ public class AiService {
     public Map<String, Object> dailyRecommend(Long userId, Double lng, Double lat) {
         String lngKey = lng != null ? String.format(Locale.ROOT, "%.2f", lng) : "0";
         String latKey = lat != null ? String.format(Locale.ROOT, "%.2f", lat) : "0";
+        // 登录用户缓存 2 小时，匿名用户走 10 分钟短时通用缓存降低未登录首页冷启动耗时
         String cacheKey = userId != null
-                ? "ai:daily:" + userId + ":" + LocalDate.now() + ":" + timeSlot()
-                  + ":" + lngKey + ":" + latKey
-                : null;
-        if (cacheKey != null) {
+                ? "ai:daily:" + userId + ":" + LocalDate.now() + ":" + timeSlot() + ":" + lngKey + ":" + latKey
+                : "ai:daily:anon:" + LocalDate.now() + ":" + timeSlot() + ":" + lngKey + ":" + latKey;
+        java.time.Duration cacheTtl = userId != null
+                ? java.time.Duration.ofHours(2)
+                : java.time.Duration.ofMinutes(10);
+        try {
             String cached = redis.opsForValue().get(cacheKey);
             if (cached != null) {
-                try {
-                    return objectMapper.readValue(cached, Map.class);
-                } catch (Exception ignore) { }
+                return objectMapper.readValue(cached, Map.class);
             }
-        }
+        } catch (Exception ignore) { }
 
         List<Map<String, Object>> candidates = recommendService.dailyRecommend(userId, lng, lat);
 
@@ -790,13 +791,11 @@ public class AiService {
         Map<String, Object> result = new HashMap<>();
         result.put("items", candidates);
         result.put("degraded", degraded);
-        if (cacheKey != null) {
-            try {
-                redis.opsForValue().set(cacheKey,
-                        objectMapper.writeValueAsString(result),
-                        java.time.Duration.ofHours(2));
-            } catch (Exception ignore) { }
-        }
+        try {
+            redis.opsForValue().set(cacheKey,
+                    objectMapper.writeValueAsString(result),
+                    cacheTtl);
+        } catch (Exception ignore) { }
         return result;
     }
 
@@ -843,10 +842,20 @@ public class AiService {
         redis.opsForHash().putAll(key, profile);
         redis.expire(key, java.time.Duration.ofDays(7));
 
-        // 立即失效该用户的每日推荐缓存，确保冷启动选完口味后下一次请求即时生效
+        // 立即失效该用户的每日推荐缓存（使用非阻塞 SCAN 替代 redis.keys，避免大实例阻塞主线程）
         try {
-            Set<String> stale = redis.keys("ai:daily:" + userId + ":*");
-            if (stale != null && !stale.isEmpty()) {
+            org.springframework.data.redis.core.ScanOptions opts =
+                    org.springframework.data.redis.core.ScanOptions.scanOptions()
+                            .match("ai:daily:" + userId + ":*")
+                            .count(100)
+                            .build();
+            List<String> stale = new ArrayList<>();
+            try (org.springframework.data.redis.core.Cursor<String> cursor = redis.scan(opts)) {
+                while (cursor != null && cursor.hasNext()) {
+                    stale.add(cursor.next());
+                }
+            }
+            if (!stale.isEmpty()) {
                 redis.delete(stale);
             }
         } catch (Exception ignored) { }

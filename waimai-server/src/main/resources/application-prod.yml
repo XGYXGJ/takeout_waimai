@@ -34,3 +34,7 @@ waimai:
   ai-tool:
     # 生产环境必须通过环境变量提供，未设置则启动失败
     internal-key: ${AI_TOOL_INTERNAL_KEY}
+  pay:
+    # 生产环境默认禁用模拟支付回调；演示环境如需开启请同时配置内部回调密钥
+    mock-notify-enabled: ${WAIMAI_MOCK_PAY_ENABLED:false}
+    mock-notify-secret: ${WAIMAI_MOCK_PAY_SECRET:}

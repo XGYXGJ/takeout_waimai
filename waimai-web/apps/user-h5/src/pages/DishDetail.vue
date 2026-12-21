@@ -221,11 +221,11 @@
     <!-- 菜品多规格选择弹窗 -->
     <van-popup v-model:show="specPopupVisible" position="bottom" round :style="{ padding: '18px 16px 24px' }">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;">
-        <strong style="font-size:16px;">{{ dish.name }}</strong>
+        <strong style="font-size:16px;color:var(--wm-text-1);">{{ dish.name }}</strong>
         <span style="font-size:18px;font-weight:700;color:var(--wm-primary);">¥{{ specComputedPrice.toFixed(2) }}</span>
       </div>
       <div v-for="(grp, gIdx) in specGroups" :key="gIdx" style="margin-bottom:14px;">
-        <div style="font-size:13px;color:#666;margin-bottom:8px;">{{ grp.name }}</div>
+        <div style="font-size:13px;color:var(--wm-text-3);margin-bottom:8px;">{{ grp.name }}</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">
           <button
             v-for="(opt, oIdx) in grp.options"
@@ -236,9 +236,9 @@
               padding: '6px 14px',
               borderRadius: '999px',
               fontSize: '13px',
-              border: specSelected[grp.name]?.label === opt.label ? '1px solid var(--wm-primary)' : '1px solid #e5e7eb',
-              background: specSelected[grp.name]?.label === opt.label ? 'rgba(255, 87, 34, 0.1)' : '#f8f9fa',
-              color: specSelected[grp.name]?.label === opt.label ? 'var(--wm-primary)' : '#333',
+              border: specSelected[grp.name]?.label === opt.label ? '1px solid var(--wm-primary)' : '1px solid var(--wm-border)',
+              background: specSelected[grp.name]?.label === opt.label ? 'var(--wm-primary-50)' : 'var(--wm-bg-fill)',
+              color: specSelected[grp.name]?.label === opt.label ? 'var(--wm-primary)' : 'var(--wm-text-1)',
               cursor: 'pointer',
             }"
           >
@@ -423,6 +423,7 @@ async function confirmAddSpec() {
   try {
     await apiCartAdd(dishId, 1, specText);
     await loadCart();
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     specPopupVisible.value = false;
     showToast(`已加入：${dish.value.name}（${specText}）`);
   } catch (e: any) {
@@ -473,6 +474,7 @@ async function changeQty(qty: number) {
   try {
     await apiCartUpdate(dishId, Math.max(0, qty));
     await loadCart();
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
   } catch (e: any) {
     showToast(e?.message || '操作失败');
   }
@@ -520,7 +522,7 @@ onMounted(async () => {
   max-width: 780px;
   margin: 0 auto;
   height: 280px;
-  background: linear-gradient(145deg, #fff1eb 0%, #ffe2d5 100%);
+  background: var(--wm-bg-fill);
   overflow: hidden;
 }
 

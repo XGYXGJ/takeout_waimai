@@ -203,13 +203,20 @@ function onAnnUnreadChange(count: number) {
 
 let ws: WsClient | null = null;
 let pollTimer: number | null = null;
+let sharedAudioCtx: AudioContext | null = null;
 
-/** 轻柔提示音（受浏览器自动播放策略限制时静默跳过） */
+/** 轻柔提示音（复用单例 AudioContext 避免反复创建导致浏览器硬件槽位耗尽） */
 function playChime() {
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    const ctx = sharedAudioCtx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';

@@ -326,12 +326,13 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import * as echarts from 'echarts';
 import { ElMessage } from 'element-plus';
 import { apiTrafficOverview } from '@/api';
 
 const route = useRoute();
+const router = useRouter();
 const days = ref(7);
 const initialMid = route.query.merchantId ? Number(route.query.merchantId) : undefined;
 const selectedMerchantId = ref<number | undefined>(
@@ -388,11 +389,15 @@ function funnelWidth(uv: number, idx: number) {
 
 function selectShop(id: number) {
   selectedMerchantId.value = id;
+  router.replace({ query: { ...route.query, merchantId: String(id) } });
   load();
 }
 
 function clearShop() {
   selectedMerchantId.value = undefined;
+  const nextQuery = { ...route.query };
+  delete nextQuery.merchantId;
+  router.replace({ query: nextQuery });
   load();
 }
 

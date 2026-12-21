@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
@@ -58,6 +59,8 @@ public class AuthService {
     private final SysConfigService sysConfigService;
     private final StringRedisTemplate redis;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+    /** Redis 异常时的进程内防爆破降级计数器（带过期时间），防止故障期间直接放行暴力破解 */
+    private final ConcurrentHashMap<String, long[]> localLoginFails = new ConcurrentHashMap<>();
 
     @Transactional
     public Map<String, Object> register(WebDTO.RegisterReq req) {
@@ -417,8 +420,9 @@ public class AuthService {
             expected = redis.opsForValue().get(key);
             redis.delete(key); // 一次性消费，防重放
         } catch (Exception e) {
-            log.warn("读取 Redis 验证码失败（降级放行）: {}", e.getMessage());
-            return;
+            // Fail-Closed：验证码存储异常时禁止直接放行，防止绕过人机校验
+            log.error("读取 Redis 验证码失败，拒绝放行: {}", e.getMessage());
+            throw new BizException(ResultCode.SYSTEM_ERROR, "验证码服务暂不可用，请稍后重试");
         }
         if (expected == null || !expected.equalsIgnoreCase(captchaCode.trim())) {
             throw new BizException(ResultCode.PARAM_ERROR, "图形验证码错误或已过期");
@@ -426,31 +430,60 @@ public class AuthService {
     }
 
     private int getLoginFailCount(String phone) {
+        if (phone == null || phone.isBlank()) return 0;
         try {
             String v = redis.opsForValue().get(PREFIX_LOGIN_FAIL + phone);
-            return v == null ? 0 : Integer.parseInt(v);
+            int redisCnt = v == null ? 0 : Integer.parseInt(v);
+            return Math.max(redisCnt, getLocalFailCount(phone));
         } catch (Exception e) {
-            return 0;
+            log.warn("读取 Redis 登录失败计数失败，切换本地限流计数: {}", e.getMessage());
+            return getLocalFailCount(phone);
         }
     }
 
     private int incrLoginFailCount(String phone) {
+        int localCnt = incrLocalFailCount(phone);
         try {
             String key = PREFIX_LOGIN_FAIL + phone;
             Long n = redis.opsForValue().increment(key);
             redis.expire(key, LOGIN_FAIL_TTL);
-            return n == null ? 1 : n.intValue();
+            return Math.max(localCnt, n == null ? 1 : n.intValue());
         } catch (Exception e) {
-            return 1;
+            log.warn("写入 Redis 登录失败计数失败，已由本地计数器接管: {}", e.getMessage());
+            return localCnt;
         }
     }
 
     private void clearLoginFailCount(String phone) {
         if (phone == null || phone.isBlank()) return;
+        localLoginFails.remove(phone);
         try {
             redis.delete(PREFIX_LOGIN_FAIL + phone);
         } catch (Exception ignored) {
         }
+    }
+
+    private int getLocalFailCount(String phone) {
+        long[] entry = localLoginFails.get(phone);
+        if (entry == null) return 0;
+        if (System.currentTimeMillis() > entry[1]) {
+            localLoginFails.remove(phone, entry);
+            return 0;
+        }
+        return (int) entry[0];
+    }
+
+    private int incrLocalFailCount(String phone) {
+        if (phone == null || phone.isBlank()) return 1;
+        long now = System.currentTimeMillis();
+        long expireAt = now + LOGIN_FAIL_TTL.toMillis();
+        long[] updated = localLoginFails.compute(phone, (k, prev) -> {
+            if (prev == null || now > prev[1]) {
+                return new long[]{1L, expireAt};
+            }
+            return new long[]{prev[0] + 1L, expireAt};
+        });
+        return (int) updated[0];
     }
 
     public Map<String, Object> me(Long userId) {

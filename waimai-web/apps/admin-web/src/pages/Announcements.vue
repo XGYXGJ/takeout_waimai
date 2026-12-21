@@ -45,7 +45,7 @@
             <div style="display: flex; align-items: center; gap: 6px">
               <el-tag v-if="row.pinned === 1" size="small" type="danger" effect="dark">置顶</el-tag>
               <el-tag size="small" :type="levelMeta(row.level).tagType">{{ levelMeta(row.level).label }}</el-tag>
-              <span style="font-weight: 600; color: #303133">{{ row.title }}</span>
+              <span style="font-weight: 600; color: var(--app-text-primary)">{{ row.title }}</span>
             </div>
           </template>
         </el-table-column>
@@ -341,13 +341,13 @@ onMounted(load);
 .title {
   font-size: 15.5px;
   font-weight: 700;
-  color: #303133;
+  color: var(--app-text-primary);
 }
 
 .sub {
   margin-left: 10px;
   font-size: 12.5px;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .filter-bar {

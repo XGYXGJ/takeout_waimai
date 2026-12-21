@@ -242,6 +242,25 @@ function getAppBasePath(): string {
   return raw.endsWith('/') ? raw : `${raw}/`;
 }
 
+/**
+ * 校验并净化登录回跳路径，防止开放重定向与 /login 死循环：
+ * - 必须以单斜杠 "/" 开头，拒绝 "//" 协议相对 URL、"/\"、外部协议与控制字符；
+ * - 拒绝跳回 /login 本身（含带 query/hash 变体）。
+ */
+export function sanitizeRedirect(raw?: string | null, fallback = '/'): string {
+  if (!raw || typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return fallback;
+  }
+  if (/[\r\n\t\0]/.test(trimmed)) return fallback;
+  const pathOnly = trimmed.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
+  if (pathOnly === '/login' || pathOnly.endsWith('/login')) {
+    return fallback;
+  }
+  return trimmed;
+}
+
 function redirectToLogin() {
   const base = getAppBasePath();
   const loginPath = `${base}login`;

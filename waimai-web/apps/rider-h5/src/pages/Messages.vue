@@ -283,7 +283,7 @@ onUnmounted(() => {
 <style scoped>
 .rider-msg-page {
   min-height: 100vh;
-  background: #ffffff;
+  background: var(--rider-bg-page);
   padding-bottom: calc(74px + env(safe-area-inset-bottom));
 }
 
@@ -378,11 +378,13 @@ onUnmounted(() => {
 }
 
 .rm-card--mint {
-  background: linear-gradient(180deg, #ecf9f1 0%, #f5fcf8 100%);
+  background: linear-gradient(180deg, var(--rider-primary-50) 0%, rgba(36, 180, 90, 0.05) 100%);
+  border: 0.5px solid var(--rider-border);
 }
 
 .rm-card--amber {
-  background: linear-gradient(180deg, #fff6e6 0%, #fffbf2 100%);
+  background: linear-gradient(180deg, var(--rider-amber-50) 0%, rgba(255, 149, 0, 0.05) 100%);
+  border: 0.5px solid var(--rider-border);
 }
 
 .rm-card-head {
@@ -447,7 +449,7 @@ onUnmounted(() => {
 }
 
 .closed-group {
-  background: #fafafa;
+  background: var(--rider-bg-fill);
   border-radius: 12px;
   padding: 2px 8px;
   margin-bottom: 6px;

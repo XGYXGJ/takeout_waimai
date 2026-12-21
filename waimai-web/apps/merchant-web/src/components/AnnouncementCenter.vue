@@ -340,7 +340,7 @@ onUnmounted(() => {
   margin: 0;
   font-size: 18px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--app-text-primary);
   line-height: 1.4;
 }
 
@@ -349,14 +349,14 @@ onUnmounted(() => {
   overflow-y: auto;
   padding: 14px 16px;
   border-radius: 12px;
-  background: #f8f9fb;
-  border: 1px solid #eceef2;
+  background: var(--app-bg-subtle);
+  border: 1px solid var(--app-separator);
 }
 
 .ann-popup-content {
   font-size: 14px;
   line-height: 1.8;
-  color: #303133;
+  color: var(--app-text-primary);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -368,13 +368,13 @@ onUnmounted(() => {
   padding: 8px 12px;
   border-radius: 8px;
   font-size: 12px;
-  background: #fff7ed;
-  color: #c2410c;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
 }
 
 .ann-read-status--done {
-  background: #f0fdf4;
-  color: #15803d;
+  background: rgba(36, 180, 90, 0.14);
+  color: var(--el-color-success);
 }
 
 .ann-dismiss-row {
@@ -386,7 +386,7 @@ onUnmounted(() => {
 
 .ann-dismiss-tip {
   font-size: 12px;
-  color: #909399;
+  color: var(--app-text-tertiary);
   padding-left: 24px;
 }
 
@@ -414,20 +414,20 @@ onUnmounted(() => {
 .inbox-card {
   padding: 14px 16px;
   border-radius: 12px;
-  border: 1px solid #ebeef5;
-  background: #fff;
+  border: 1px solid var(--app-separator);
+  background: var(--app-bg-surface);
   cursor: pointer;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .inbox-card:hover {
-  border-color: #f97316;
-  box-shadow: 0 4px 12px rgba(249, 115, 22, 0.08);
+  border-color: var(--app-accent);
+  box-shadow: 0 4px 12px rgba(255, 106, 0, 0.12);
 }
 
 .inbox-card--unread {
-  background: #fffaf5;
-  border-color: #fed7aa;
+  background: color-mix(in srgb, var(--app-bg-surface) 88%, var(--app-accent) 12%);
+  border-color: rgba(255, 106, 0, 0.35);
 }
 
 .inbox-card-head {
@@ -449,26 +449,26 @@ onUnmounted(() => {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #ff3b30;
+  background: var(--el-color-danger);
   flex-shrink: 0;
 }
 
 .inbox-card-title {
   font-size: 14px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--app-text-primary);
 }
 
 .inbox-card-time {
   font-size: 11px;
-  color: #909399;
+  color: var(--app-text-tertiary);
   white-space: nowrap;
 }
 
 .inbox-card-body {
   font-size: 13px;
   line-height: 1.7;
-  color: #4b5563;
+  color: var(--app-text-secondary);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -489,11 +489,11 @@ onUnmounted(() => {
 }
 
 .inbox-read-tag {
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .inbox-toggle-link {
-  color: #f97316;
+  color: var(--app-accent);
   font-weight: 500;
 }
 </style>

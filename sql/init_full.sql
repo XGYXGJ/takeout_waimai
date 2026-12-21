@@ -554,9 +554,11 @@ CREATE TABLE IF NOT EXISTS `rider_location` (
   `order_id` bigint DEFAULT NULL,
   `lng` decimal(10,6) NOT NULL,
   `lat` decimal(10,6) NOT NULL,
-  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `ts_ms` bigint DEFAULT NULL COMMENT '上报毫秒时间戳（归档水位线）',
+  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
-  KEY `idx_rider_time` (`rider_id`,`created_at`)
+  KEY `idx_rider_time` (`rider_id`,`created_at`),
+  KEY `idx_rider_order_ts` (`rider_id`,`order_id`,`ts_ms`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='骑手轨迹归档';
 
 -- ----------------------------

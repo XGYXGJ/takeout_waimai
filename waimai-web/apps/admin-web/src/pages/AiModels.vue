@@ -247,6 +247,7 @@ async function openCatalog() {
   catalogKeyword.value = '';
   try {
     const data: any = await apiAiModelCatalog({
+      id: form.value.id,
       provider: form.value.provider,
       baseUrl: form.value.baseUrl,
       apiKey: form.value.apiKey,
@@ -475,6 +476,6 @@ onMounted(load);
   font-size: 13px;
 }
 .catalog-item:hover {
-  background: #f5f7fa;
+  background: var(--app-bg-subtle);
 }
 </style>

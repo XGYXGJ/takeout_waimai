@@ -1,6 +1,6 @@
 <template>
   <div class="rwallet-page">
-    <van-nav-bar title="我的钱包" left-arrow @click-left="router.back()">
+    <van-nav-bar title="我的钱包">
       <template #right>
         <van-icon name="replay" size="18" @click="refreshAll" />
       </template>
@@ -177,7 +177,7 @@
         <div class="cashier-tip">
           {{ activeTrade.bizType === 'WALLET_WITHDRAW' ? '请用手机扫码确认收款提现' : '请用手机扫码完成充值支付' }}
         </div>
-        <div class="cashier-url">{{ activeTrade.payUrl }}</div>
+        <div class="cashier-url">{{ resolvedPayUrl }}</div>
         <van-divider hairline>没有第二台设备？</van-divider>
         <van-button
           round
@@ -210,6 +210,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import QRCode from 'qrcode';
+import { normalizeCashierUrl } from '@waimai/shared';
 import {
   apiRiderWallet,
   apiRiderWalletLedgers,
@@ -349,14 +350,17 @@ function stopPolling() {
   }
 }
 
+const resolvedPayUrl = computed(() => normalizeCashierUrl(activeTrade.value?.payUrl));
+
 async function openCashier(trade: any) {
   stopPolling();
   activeTrade.value = trade;
   qrDataUrl.value = '';
   showCashier.value = true;
-  if (trade?.payUrl) {
+  const targetUrl = normalizeCashierUrl(trade?.payUrl);
+  if (targetUrl) {
     try {
-      qrDataUrl.value = await QRCode.toDataURL(trade.payUrl, { width: 200, margin: 1 });
+      qrDataUrl.value = await QRCode.toDataURL(targetUrl, { width: 200, margin: 1 });
     } catch {
       qrDataUrl.value = '';
     }
@@ -431,7 +435,13 @@ onUnmounted(stopPolling);
 .rwallet-page {
   min-height: 100vh;
   background: var(--rider-bg-page, #f5f6f8);
-  padding-bottom: 24px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .rwallet-page {
+    padding-bottom: 28px;
+  }
 }
 
 .hero-card {
@@ -513,14 +523,14 @@ onUnmounted(stopPolling);
   margin: 0 12px 12px;
   padding: 12px 14px;
   border-radius: 14px;
-  background: #fffaf0;
-  border: 1px solid #fde68a;
+  background: var(--rider-amber-50);
+  border: 1px solid rgba(255, 149, 0, 0.32);
 }
 
 .pending-head {
   font-size: 12px;
   font-weight: 600;
-  color: #92400e;
+  color: var(--rider-amber-text);
   margin-bottom: 8px;
 }
 
@@ -540,14 +550,15 @@ onUnmounted(stopPolling);
 
 .pending-amt {
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--rider-text-1);
 }
 
 .ledger-section {
   margin: 0 12px;
   padding: 14px;
   border-radius: 16px;
-  background: #fff;
+  background: var(--rider-bg-card);
+  border: 0.5px solid var(--rider-border);
 }
 
 .ledger-head {
@@ -560,7 +571,7 @@ onUnmounted(stopPolling);
 .ledger-title {
   font-size: 15px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--rider-text-1);
 }
 
 .filter-pills {
@@ -570,15 +581,15 @@ onUnmounted(stopPolling);
 
 .fpill {
   border: none;
-  background: #f2f3f5;
-  color: #646566;
+  background: var(--rider-bg-fill);
+  color: var(--rider-text-2);
   font-size: 11px;
   padding: 4px 10px;
   border-radius: 999px;
 }
 
 .fpill.active {
-  background: var(--rider-primary, #00b894);
+  background: var(--rider-primary);
   color: #fff;
   font-weight: 600;
 }
@@ -590,7 +601,7 @@ onUnmounted(stopPolling);
 
 .ledger-row {
   padding: 11px 0;
-  border-bottom: 1px solid #f2f3f5;
+  border-bottom: 1px solid var(--rider-hairline);
 }
 
 .ledger-row:last-child {
@@ -606,7 +617,7 @@ onUnmounted(stopPolling);
 .ledger-biz {
   font-size: 14px;
   font-weight: 600;
-  color: #1d1d1f;
+  color: var(--rider-text-1);
 }
 
 .ledger-amt {
@@ -615,17 +626,17 @@ onUnmounted(stopPolling);
 }
 
 .amt-in {
-  color: #008b6e;
+  color: var(--rider-primary);
 }
 
 .amt-out {
-  color: #dc2626;
+  color: var(--rider-danger);
 }
 
 .ledger-remark {
   margin-top: 4px;
   font-size: 12px;
-  color: #646566;
+  color: var(--rider-text-2);
 }
 
 .ledger-foot {
@@ -633,19 +644,20 @@ onUnmounted(stopPolling);
   display: flex;
   justify-content: space-between;
   font-size: 11px;
-  color: #969799;
+  color: var(--rider-text-3);
 }
 
 .sheet-title {
   font-size: 16px;
   font-weight: 700;
+  color: var(--rider-text-1);
   text-align: center;
   margin-bottom: 6px;
 }
 
 .sheet-sub {
   font-size: 12px;
-  color: #646566;
+  color: var(--rider-text-3);
   text-align: center;
   margin-bottom: 12px;
 }
@@ -653,7 +665,7 @@ onUnmounted(stopPolling);
 .sheet-tip {
   margin-top: 8px;
   font-size: 12px;
-  color: #969799;
+  color: var(--rider-text-3);
   line-height: 1.5;
 }
 
@@ -665,18 +677,18 @@ onUnmounted(stopPolling);
 }
 
 .pchip {
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--rider-border);
+  background: var(--rider-bg-fill);
   border-radius: 999px;
   padding: 6px 14px;
   font-size: 13px;
-  color: #323233;
+  color: var(--rider-text-1);
 }
 
 .pchip.active {
-  border-color: var(--rider-primary, #00b894);
-  background: #e6f7f3;
-  color: #008b6e;
+  border-color: var(--rider-primary);
+  background: var(--rider-primary-50);
+  color: var(--rider-primary);
   font-weight: 700;
 }
 
@@ -685,6 +697,7 @@ onUnmounted(stopPolling);
   display: flex;
   flex-direction: column;
   align-items: center;
+  color: var(--rider-text-1);
 }
 
 .cashier-head {
@@ -697,19 +710,20 @@ onUnmounted(stopPolling);
 .cashier-title {
   font-size: 16px;
   font-weight: 700;
+  color: var(--rider-text-1);
 }
 
 .cashier-amount {
   margin-top: 10px;
   font-size: 30px;
   font-weight: 800;
-  color: #008b6e;
+  color: var(--rider-primary);
 }
 
 .cashier-extra {
   margin-top: 4px;
   font-size: 12px;
-  color: #646566;
+  color: var(--rider-text-3);
 }
 
 .cashier-qr-wrap {
@@ -717,7 +731,8 @@ onUnmounted(stopPolling);
   width: 210px;
   height: 210px;
   border-radius: 12px;
-  border: 1px solid #ebedf0;
+  background: #ffffff;
+  border: 1px solid var(--rider-border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -730,18 +745,18 @@ onUnmounted(stopPolling);
 
 .cashier-loading {
   font-size: 12px;
-  color: #969799;
+  color: #666;
 }
 
 .cashier-tip {
   font-size: 12px;
-  color: #646566;
+  color: var(--rider-text-2);
 }
 
 .cashier-url {
   margin-top: 4px;
   font-size: 11px;
-  color: #969799;
+  color: var(--rider-text-3);
   word-break: break-all;
   text-align: center;
 }

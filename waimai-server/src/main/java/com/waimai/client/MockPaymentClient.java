@@ -5,6 +5,7 @@ import com.waimai.entity.Payment;
 import com.waimai.service.SysConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -31,6 +32,9 @@ public class MockPaymentClient implements PaymentClient {
     private final SysConfigService sysConfigService;
     private final OrderNoUtil orderNoUtil;
 
+    @Value("${waimai.pay.mock-notify-enabled:true}")
+    private boolean mockNotifyEnabled = true;
+
     @Override
     public String precreate(Payment payment) {
         return "MOCK" + orderNoUtil.next();
@@ -41,9 +45,13 @@ public class MockPaymentClient implements PaymentClient {
         return cashierUrl(tradeNo);
     }
 
-    /** 模拟网关验签：按 pay.mock.delay_ms 模拟处理延时，并按 pay.mock.fail_rate 概率失败 */
+    /** 模拟网关验签：受生产开关门控保护，并按 pay.mock.delay_ms / fail_rate 模拟处理 */
     @Override
     public boolean verifyNotify(String tradeNo, String sign) {
+        if (!mockNotifyEnabled) {
+            log.warn("[MockPay] 生产环境已禁用模拟支付验签，已拒绝 tradeNo={}", tradeNo);
+            return false;
+        }
         int delayMs = Math.max(0, Math.min(5000, sysConfigService.getInt("pay.mock.delay_ms", 0)));
         if (delayMs > 0) {
             try {

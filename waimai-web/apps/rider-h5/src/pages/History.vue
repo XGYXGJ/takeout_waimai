@@ -1,6 +1,6 @@
 <template>
   <div class="history">
-    <van-nav-bar title="历史订单">
+    <van-nav-bar title="历史订单" left-arrow @click-left="router.back()">
       <template #right>
         <van-icon name="replay" size="18" @click="load" />
       </template>

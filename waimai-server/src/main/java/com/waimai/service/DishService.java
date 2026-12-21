@@ -2,6 +2,7 @@ package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.waimai.common.exception.BizException;
+import com.waimai.common.result.ResultCode;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.Dish;
 import com.waimai.entity.DishCategory;
@@ -76,6 +77,9 @@ public class DishService {
     }
 
     public void save(Long merchantUserId, WebDTO.DishReq req) {
+        if (req == null) {
+            throw new BizException(ResultCode.PARAM_ERROR, "菜品参数不能为空");
+        }
         Long merchantId = merchantService.merchantOfUser(merchantUserId).getId();
         boolean isNew = req.getId() == null;
         Dish existing = isNew ? null : dishMapper.selectById(req.getId());

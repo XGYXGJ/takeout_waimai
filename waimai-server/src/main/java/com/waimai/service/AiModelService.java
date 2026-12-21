@@ -144,11 +144,11 @@ public class AiModelService {
         return llmGateway.testModel(target);
     }
 
-    /** 拉取该服务商当前可用的模型名列表（zen 免费池会轮换，OpenAI 端点只认自己有的名字） */
+    /** 拉取该服务商当前可用的模型名列表（支持传 id 时从库中回查脱敏密钥） */
     public Map<String, Object> catalog(WebDTO.AiModelSaveReq req) {
         String provider = req == null ? "zen" : blankToNull(req.getProvider());
         String baseUrl = req == null ? null : blankToNull(req.getBaseUrl());
-        String apiKey = req == null ? null : blankToNull(req.getApiKey());
+        String apiKey = req == null ? null : resolveApiKey(req);
         return llmGateway.fetchCatalog(provider, baseUrl, apiKey);
     }
 
@@ -213,12 +213,16 @@ public class AiModelService {
     }
 
     /**
-     * 测试时用的密钥：表单留空表示「沿用已保存的密钥」。
+     * 测试/拉取模型目录时用的密钥：表单留空或回传脱敏占位符 "******" 表示「沿用已保存的密钥」。
      * 列表接口返回的 apiKey 是脱敏值，管理端编辑弹窗里也拿不到明文，
-     * 若直接透传空值，编辑一个配好 Key 的模型点「测试连接」必然报「未填写 API Key」。
+     * 若直接透传空值或 "******"，编辑一个配好 Key 的模型点「测试连接/拉取目录」必然鉴权失败。
      */
     private String resolveApiKey(WebDTO.AiModelSaveReq req) {
-        if (!isBlank(req.getApiKey())) return req.getApiKey().trim();
+        if (req == null) return null;
+        String raw = req.getApiKey();
+        if (!isBlank(raw) && !"******".equals(raw.trim())) {
+            return raw.trim();
+        }
         if (req.getId() == null) return null;
         AiModel exist = mapper.selectById(req.getId());
         return exist == null ? null : exist.getApiKey();

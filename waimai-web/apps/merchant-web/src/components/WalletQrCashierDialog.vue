@@ -43,7 +43,7 @@
           <div v-else class="qr-loading">二维码生成中…</div>
         </div>
         <div class="qr-tip">{{ scanTip }}</div>
-        <div class="qr-url-box">{{ trade.payUrl }}</div>
+        <div class="qr-url-box">{{ resolvedPayUrl }}</div>
 
         <el-divider>没有第二台设备？</el-divider>
         <el-button
@@ -80,6 +80,7 @@ import { ref, computed, watch, onUnmounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { CircleCheckFilled, WarningFilled } from '@element-plus/icons-vue';
 import QRCode from 'qrcode';
+import { normalizeCashierUrl } from '@waimai/shared';
 import { apiPayTradeStatus, apiPayMockNotify, apiMerchantWalletCancelTrade } from '@/api';
 
 const props = defineProps<{
@@ -174,15 +175,18 @@ async function pollStatus() {
   }
 }
 
+const resolvedPayUrl = computed(() => normalizeCashierUrl(props.trade?.payUrl));
+
 async function initCashier() {
   stopPolling();
   qrDataUrl.value = '';
   if (!props.visible || !props.trade?.tradeNo) return;
   tradeStatus.value = String(props.trade.status || 'CREATED');
   failReason.value = props.trade.failReason || '';
-  if (props.trade.payUrl) {
+  const targetUrl = normalizeCashierUrl(props.trade.payUrl);
+  if (targetUrl) {
     try {
-      qrDataUrl.value = await QRCode.toDataURL(props.trade.payUrl, { width: 210, margin: 1 });
+      qrDataUrl.value = await QRCode.toDataURL(targetUrl, { width: 210, margin: 1 });
     } catch {
       qrDataUrl.value = '';
     }

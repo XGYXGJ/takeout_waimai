@@ -16,8 +16,33 @@ let pending: Promise<boolean> | null = null;
  * 必须硬刷新才能恢复。所以失败路径要把 pending 清掉。
  */
 export function loadAmap(plugins: string[] = []): Promise<boolean> {
-  if ((window as any).AMap) return Promise.resolve(true);
-  if (pending) return pending;
+  const existing = (window as any).AMap;
+  if (existing) {
+    if (!plugins.length || typeof existing.plugin !== 'function') {
+      return Promise.resolve(true);
+    }
+    // window.AMap 已存在时通过 AMap.plugin 补载新页面请求的额外插件
+    return new Promise<boolean>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = window.setTimeout(finish, 8000);
+      try {
+        existing.plugin(plugins, finish);
+      } catch {
+        finish();
+      }
+    });
+  }
+  if (pending) {
+    return plugins.length
+      ? pending.then((ok) => (ok ? loadAmap(plugins) : false))
+      : pending;
+  }
   const task = (async () => {
     try {
       const cfg: any = await get('/common/config/map').catch(() => null);

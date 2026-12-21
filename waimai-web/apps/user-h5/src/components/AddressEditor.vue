@@ -49,7 +49,13 @@
         <p class="block-sub">用于骑手导航</p>
         <div ref="mapEl" class="map" v-show="amapReady"></div>
         <div class="map-tip" v-if="!amapReady">{{ mapTip }}</div>
-        <van-field v-model="addrKeyword" label="地址搜索" placeholder="输入地址自动定位，如：XX市XX区XX路" clearable>
+        <van-field
+          v-model="addrKeyword"
+          label="地址搜索"
+          placeholder="输入地址自动定位，如：XX市XX区XX路"
+          clearable
+          @keydown.enter.prevent="searchAddr"
+        >
           <template #button>
             <van-button size="small" type="primary" color="var(--wm-primary)" :loading="searching" @click="searchAddr">搜索</van-button>
           </template>

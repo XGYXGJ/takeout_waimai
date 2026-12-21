@@ -198,19 +198,19 @@
         <div
           v-for="(it, idx) in cartRecords"
           :key="`${it.dishId}-${it.specText || ''}-${idx}`"
-          style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:0.5px solid #eee;"
+          style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:0.5px solid var(--wm-hairline);"
         >
           <div style="flex:1;min-width:0;">
-            <div style="font-size:14px;font-weight:500;">{{ it.dishName }}</div>
-            <div v-if="it.specText" style="font-size:12px;color:#ff6034;margin-top:2px;">{{ it.specText }}</div>
-            <div style="font-size:13px;font-weight:600;color:#333;margin-top:2px;">¥{{ Number(it.price || 0).toFixed(2) }}</div>
+            <div style="font-size:14px;font-weight:500;color:var(--wm-text-1);">{{ it.dishName }}</div>
+            <div v-if="it.specText" style="font-size:12px;color:var(--wm-primary);margin-top:2px;">{{ it.specText }}</div>
+            <div style="font-size:13px;font-weight:600;color:var(--wm-text-1);margin-top:2px;">¥{{ Number(it.price || 0).toFixed(2) }}</div>
           </div>
           <van-stepper
             theme="round"
             button-size="22"
             :model-value="Number(it.quantity || 0)"
             :min="0"
-            :max="MAX_QTY"
+            :max="maxQtyByDishId(it.dishId)"
             @change="(v: any) => changeCartRecordQty(it, Number(v))"
           />
         </div>
@@ -219,17 +219,17 @@
 
     <!-- 进店领券 Sheet -->
     <van-popup v-model:show="couponSheetVisible" position="bottom" round :style="{ padding: '16px 16px 24px', maxHeight: '60vh' }">
-      <div style="font-size:16px;font-weight:700;text-align:center;margin-bottom:12px;">本店专属优惠券</div>
-      <div v-if="!shopCoupons.length" style="text-align:center;color:#999;padding:24px 0;">暂无可领优惠券</div>
+      <div style="font-size:16px;font-weight:700;text-align:center;margin-bottom:12px;color:var(--wm-text-1);">本店专属优惠券</div>
+      <div v-if="!shopCoupons.length" style="text-align:center;color:var(--wm-text-3);padding:24px 0;">暂无可领优惠券</div>
       <div v-else style="display:flex;flex-direction:column;gap:10px;max-height:44vh;overflow-y:auto;">
         <div
           v-for="c in shopCoupons"
           :key="c.couponId || c.id"
-          style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:12px;background:#fff7f3;border:1px solid rgba(255,96,52,0.18);"
+          style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:12px;background:var(--wm-primary-50);border:1px solid var(--wm-primary-100);"
         >
           <div>
             <div style="font-size:15px;font-weight:700;color:var(--wm-primary);">{{ couponTagText(c) }}</div>
-            <div style="font-size:12px;color:#666;margin-top:3px;">{{ c.name || '店铺通用券' }}</div>
+            <div style="font-size:12px;color:var(--wm-text-3);margin-top:3px;">{{ c.name || '店铺通用券' }}</div>
           </div>
           <van-button
             size="small"
@@ -251,11 +251,11 @@
     <van-popup v-model:show="specPopupVisible" position="bottom" round :style="{ padding: '18px 16px 24px' }">
       <div v-if="specDish">
         <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;">
-          <strong style="font-size:16px;">{{ specDish.name }}</strong>
+          <strong style="font-size:16px;color:var(--wm-text-1);">{{ specDish.name }}</strong>
           <span style="font-size:18px;font-weight:700;color:var(--wm-primary);">¥{{ specComputedPrice.toFixed(2) }}</span>
         </div>
         <div v-for="(grp, gIdx) in activeSpecGroups" :key="gIdx" style="margin-bottom:14px;">
-          <div style="font-size:13px;color:#666;margin-bottom:8px;">{{ grp.name }}</div>
+          <div style="font-size:13px;color:var(--wm-text-3);margin-bottom:8px;">{{ grp.name }}</div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
             <button
               v-for="(opt, oIdx) in grp.options"
@@ -266,9 +266,9 @@
                 padding: '6px 14px',
                 borderRadius: '999px',
                 fontSize: '13px',
-                border: specSelected[grp.name]?.label === opt.label ? '1px solid var(--wm-primary)' : '1px solid #e5e7eb',
-                background: specSelected[grp.name]?.label === opt.label ? 'rgba(255, 87, 34, 0.1)' : '#f8f9fa',
-                color: specSelected[grp.name]?.label === opt.label ? 'var(--wm-primary)' : '#333',
+                border: specSelected[grp.name]?.label === opt.label ? '1px solid var(--wm-primary)' : '1px solid var(--wm-border)',
+                background: specSelected[grp.name]?.label === opt.label ? 'var(--wm-primary-50)' : 'var(--wm-bg-fill)',
+                color: specSelected[grp.name]?.label === opt.label ? 'var(--wm-primary)' : 'var(--wm-text-1)',
                 cursor: 'pointer',
               }"
             >
@@ -482,6 +482,7 @@ async function confirmAddSpec() {
   try {
     await apiCartAdd(specDish.value.id, 1, specText);
     await loadCart();
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     trackTrafficEvent({ merchantId, eventType: 'CART_ADD', source: entrySource, dishId: specDish.value.id });
     specPopupVisible.value = false;
     showToast(`已加入：${specDish.value.name}（${specText}）`);
@@ -534,6 +535,12 @@ function maxQty(d: Dish) {
   return Math.min(stock, MAX_QTY);
 }
 
+/** 购物车抽屉按 dishId 查询真实菜品库存上限 */
+function maxQtyByDishId(dishId: any) {
+  const hit = dishes.value.find((d) => Number(d.id) === Number(dishId));
+  return hit ? maxQty(hit) : MAX_QTY;
+}
+
 const totalQty = computed(() => Object.values(cartMap.value).reduce((a, b) => a + b, 0));
 // 优先按后端购物车明细（含多规格加价）计算总价，避免规格加价未计入导致起送差额偏高
 const totalAmount = computed(() => {
@@ -568,6 +575,7 @@ async function changeQty(d: Dish, v: number) {
   try {
     await apiCartUpdate(d.id, qty);
     await loadCart();
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     if (qty > old) {
       trackTrafficEvent({ merchantId, eventType: 'CART_ADD', source: entrySource, dishId: d.id });
     }
@@ -595,8 +603,11 @@ function goCart() {
 
 async function changeCartRecordQty(it: any, v: number) {
   try {
-    await apiCartUpdate(Number(it.dishId), Math.max(0, Number(v) || 0), it.specText || undefined);
+    const cap = maxQtyByDishId(it.dishId);
+    const nextQty = Math.max(0, Math.min(Number(v) || 0, cap));
+    await apiCartUpdate(Number(it.dishId), nextQty, it.specText || undefined);
     await loadCart();
+    window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     if (totalQty.value <= 0) cartSheetVisible.value = false;
   } catch (e: any) {
     showToast(e?.message || '操作失败');
@@ -620,6 +631,7 @@ async function clearShopCart() {
   }
   cartSheetVisible.value = false;
   await loadCart();
+  window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
   showToast('已清空本店购物车');
 }
 

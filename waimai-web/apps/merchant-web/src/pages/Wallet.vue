@@ -242,13 +242,14 @@
           <div class="withdraw-input-row">
             <el-input-number
               v-model="withdrawAmount"
-              :min="Number(overview.minWithdrawAmount || 1)"
+              :min="canWithdraw ? Number(overview.minWithdrawAmount || 1) : 0"
               :max="maxWithdrawNow"
+              :disabled="!canWithdraw"
               :precision="2"
               :step="10"
               style="flex: 1;"
             />
-            <el-button link type="primary" @click="withdrawAmount = maxWithdrawNow">全部提现</el-button>
+            <el-button link type="primary" :disabled="!canWithdraw" @click="withdrawAmount = maxWithdrawNow">全部提现</el-button>
           </div>
         </el-form-item>
         <el-form-item label="预计到账">
@@ -263,7 +264,7 @@
       </div>
       <template #footer>
         <el-button @click="withdrawVisible = false">取消</el-button>
-        <el-button type="success" :loading="submitting" @click="submitWithdraw">生成提现二维码</el-button>
+        <el-button type="success" :disabled="!canWithdraw" :loading="submitting" @click="submitWithdraw">生成提现二维码</el-button>
       </template>
     </el-dialog>
 
@@ -360,6 +361,8 @@ const maxWithdrawNow = computed(() => {
   const rem = Math.max(0, Number(overview.value.todayWithdrawRemain || 0));
   return Number(Math.min(bal, rem).toFixed(2));
 });
+
+const canWithdraw = computed(() => maxWithdrawNow.value >= Number(overview.value.minWithdrawAmount || 1));
 
 const withdrawFeePreview = computed(() => {
   const rate = Number(overview.value.withdrawFeeRate || 0);
@@ -523,36 +526,36 @@ onMounted(refreshAll);
 }
 
 .kpi-card {
-  background: #fff;
+  background: var(--app-bg-surface);
   border-radius: 14px;
   padding: 18px 20px;
-  border: 1px solid #eef0f4;
+  border: 1px solid var(--app-separator);
   height: 100%;
 }
 
 .kpi-card--primary {
-  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
-  border-color: #fed7aa;
+  background: linear-gradient(135deg, var(--app-accent-soft) 0%, var(--app-bg-surface) 100%);
+  border-color: rgba(255, 106, 0, 0.3);
 }
 
 .kpi-label {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--app-text-secondary);
 }
 
 .kpi-val {
   margin-top: 8px;
   font-size: 26px;
   font-weight: 800;
-  color: #111827;
+  color: var(--app-text-primary);
 }
 
 .kpi-val--green {
-  color: #15803d;
+  color: var(--el-color-success);
 }
 
 .kpi-val--danger {
-  color: #dc2626;
+  color: var(--el-color-danger);
 }
 
 .kpi-val--sm {
@@ -563,7 +566,7 @@ onMounted(refreshAll);
 .kpi-sub {
   margin-top: 6px;
   font-size: 12px;
-  color: #86868b;
+  color: var(--app-text-tertiary);
 }
 
 .action-card,
@@ -589,19 +592,19 @@ onMounted(refreshAll);
 
 .rule-hint {
   font-size: 12px;
-  color: #86868b;
+  color: var(--app-text-tertiary);
 }
 
 .pending-trades {
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px dashed #e5e7eb;
+  border-top: 1px dashed var(--app-separator-strong);
 }
 
 .pending-title {
   font-size: 12px;
   font-weight: 600;
-  color: #9a3412;
+  color: var(--app-accent);
   margin-bottom: 8px;
 }
 
@@ -617,8 +620,8 @@ onMounted(refreshAll);
   justify-content: space-between;
   padding: 8px 12px;
   border-radius: 10px;
-  background: #fffaf5;
-  border: 1px solid #fed7aa;
+  background: var(--app-accent-soft);
+  border: 1px solid rgba(255, 106, 0, 0.28);
 }
 
 .pending-info {
@@ -629,7 +632,7 @@ onMounted(refreshAll);
 
 .pending-no {
   font-size: 12px;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .filter-bar {
@@ -641,12 +644,12 @@ onMounted(refreshAll);
 }
 
 .amt-in {
-  color: #15803d;
+  color: var(--el-color-success);
   font-weight: 700;
 }
 
 .amt-out {
-  color: #dc2626;
+  color: var(--el-color-danger);
   font-weight: 700;
 }
 
@@ -667,7 +670,8 @@ onMounted(refreshAll);
   justify-content: space-between;
   padding: 10px 14px;
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--app-bg-subtle);
+  color: var(--app-text-primary);
   font-size: 13px;
 }
 
@@ -680,13 +684,13 @@ onMounted(refreshAll);
 
 .dialog-tip {
   font-size: 12px;
-  color: #86868b;
+  color: var(--app-text-tertiary);
   line-height: 1.6;
   margin-top: 8px;
 }
 
 .muted-text {
   font-size: 12px;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 </style>

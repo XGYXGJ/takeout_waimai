@@ -77,9 +77,10 @@ public class ReviewService {
 
     /** 商家详情页评价：返回汇总评分 + 评价列表 */
     public Map<String, Object> merchantReviews(Long merchantId, int limit) {
+        int safeLimit = Math.min(Math.max(1, limit), 100);
         List<Review> list = reviewMapper.selectList(new QueryWrapper<Review>()
                 .eq("merchant_id", merchantId)
-                .orderByDesc("created_at").last("limit " + limit));
+                .orderByDesc("created_at").last("limit " + safeLimit));
         // 汇总：平均分、总数、好评率
         List<Review> all = reviewMapper.selectList(new QueryWrapper<Review>().eq("merchant_id", merchantId));
         double avg = all.isEmpty() ? 0
@@ -113,9 +114,10 @@ public class ReviewService {
 
     /** 管理端：负面评价待处理列表 */
     public List<Review> negativeReviews(int limit) {
+        int safeLimit = Math.min(Math.max(1, limit), 100);
         return reviewMapper.selectList(new QueryWrapper<Review>()
                 .eq("sentiment", "NEG")
                 .isNull("reply")
-                .orderByDesc("created_at").last("limit " + limit));
+                .orderByDesc("created_at").last("limit " + safeLimit));
     }
 }

@@ -164,7 +164,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 16px 10px;
-  border-bottom: 1px solid #f0f0f2;
+  border-bottom: 1px solid var(--wm-hairline);
 }
 
 .uann-title-group {
@@ -176,14 +176,14 @@ onMounted(() => {
 .uann-title {
   font-size: 17px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--wm-text-1);
 }
 
 .uann-badge {
   font-size: 11px;
   font-weight: 600;
-  color: #ff3b30;
-  background: #fff1f0;
+  color: var(--wm-primary);
+  background: var(--wm-primary-50);
   padding: 2px 8px;
   border-radius: 999px;
 }
@@ -195,7 +195,7 @@ onMounted(() => {
 }
 
 .uann-close {
-  color: #646566;
+  color: var(--wm-text-3);
   cursor: pointer;
 }
 
@@ -203,13 +203,13 @@ onMounted(() => {
   display: flex;
   gap: 8px;
   padding: 10px 16px;
-  background: #f7f8fa;
+  background: var(--wm-bg-page);
 }
 
 .uann-tab {
-  border: none;
-  background: #fff;
-  color: #646566;
+  border: 0.5px solid var(--wm-border);
+  background: var(--wm-bg-card);
+  color: var(--wm-text-2);
   font-size: 12px;
   font-weight: 600;
   padding: 6px 14px;
@@ -218,7 +218,8 @@ onMounted(() => {
 }
 
 .uann-tab.active {
-  background: var(--wm-primary, #ff6a00);
+  background: var(--wm-primary);
+  border-color: transparent;
   color: #fff;
 }
 
@@ -229,19 +230,19 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #f7f8fa;
+  background: var(--wm-bg-page);
 }
 
 .uann-card {
-  background: #fff;
+  background: var(--wm-bg-card);
   border-radius: 12px;
   padding: 12px 14px;
-  border: 1px solid #eef0f3;
+  border: 1px solid var(--wm-border);
 }
 
 .uann-card--unread {
-  background: #fffaf5;
-  border-color: #fed7aa;
+  background: color-mix(in srgb, var(--wm-bg-card) 88%, var(--wm-amber) 12%);
+  border-color: rgba(255, 149, 0, 0.35);
 }
 
 .uann-card-top {
@@ -261,25 +262,25 @@ onMounted(() => {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #ff3b30;
+  background: var(--wm-primary);
 }
 
 .uann-time {
   font-size: 11px;
-  color: #969799;
+  color: var(--wm-text-3);
 }
 
 .uann-card-title {
   font-size: 14px;
   font-weight: 700;
-  color: #1d1d1f;
+  color: var(--wm-text-1);
   margin-bottom: 6px;
 }
 
 .uann-card-body {
   font-size: 13px;
   line-height: 1.65;
-  color: #4b5563;
+  color: var(--wm-text-2);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -297,11 +298,11 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   font-size: 11px;
-  color: #969799;
+  color: var(--wm-text-3);
 }
 
 .uann-expand {
-  color: var(--wm-primary, #ff6a00);
+  color: var(--wm-primary);
   font-weight: 600;
 }
 </style>

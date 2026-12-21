@@ -22,10 +22,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * 搜索关键词推广：
@@ -288,21 +286,37 @@ public class BidService {
                 .eq("status", 1)
                 .le("start_date", today)
                 .ge("end_date", today));
-        List<Map<String, Object>> result = new ArrayList<>();
+        if (list.isEmpty()) return List.of();
+
+        // 先按关键词粗筛，再批量查商户，消除循环内 merchantMapper.selectById N+1
+        List<BidCampaign> matched = new ArrayList<>();
+        Set<Long> merchantIds = new HashSet<>();
         for (BidCampaign c : list) {
             String ck = c.getKeyword() == null ? "" : c.getKeyword().trim();
             if (ck.isEmpty() || !(ck.equalsIgnoreCase(kw) || kw.contains(ck) || ck.contains(kw))) continue;
-            Merchant m = merchantMapper.selectById(c.getMerchantId());
+            matched.add(c);
+            if (c.getMerchantId() != null) merchantIds.add(c.getMerchantId());
+        }
+        if (matched.isEmpty()) return List.of();
+
+        Map<Long, Merchant> merchantMap = merchantIds.isEmpty() ? Collections.emptyMap()
+                : merchantMapper.selectBatchIds(merchantIds).stream()
+                .collect(Collectors.toMap(Merchant::getId, x -> x, (a, b) -> a));
+        Map<Long, BigDecimal> balanceCache = new HashMap<>();
+
+        List<Map<String, Object>> candidates = new ArrayList<>();
+        for (BidCampaign c : matched) {
+            Merchant m = merchantMap.get(c.getMerchantId());
             if (m == null || m.getAuditStatus() == null || m.getAuditStatus() != 1
                     || m.getOpenStatus() == null || m.getOpenStatus() != 1) continue;
-            // 商户统一钱包余额不足以支付单次点击时自动停止展示
-            BigDecimal balance;
-            if (walletService != null) {
-                com.waimai.entity.WalletAccount acc = walletService.getOrCreateMerchantWallet(m.getId());
-                balance = acc.getBalance() == null ? BigDecimal.ZERO : acc.getBalance();
-            } else {
-                balance = m.getAdBalance() == null ? BigDecimal.ZERO : m.getAdBalance();
-            }
+            // 商户统一钱包余额不足以支付单次点击时自动停止展示（同商户复用本轮缓存）
+            BigDecimal balance = balanceCache.computeIfAbsent(m.getId(), mid -> {
+                if (walletService != null) {
+                    com.waimai.entity.WalletAccount acc = walletService.getOrCreateMerchantWallet(mid);
+                    return acc.getBalance() == null ? BigDecimal.ZERO : acc.getBalance();
+                }
+                return m.getAdBalance() == null ? BigDecimal.ZERO : m.getAdBalance();
+            });
             if (balance.compareTo(unitBid) < 0) continue;
             // 用户带坐标时仅展示配送范围内的广告商家
             if (lng != null && lat != null && m.getLng() != null && m.getLat() != null) {
@@ -323,10 +337,20 @@ public class BidService {
             m2.put("merchantId", c.getMerchantId());
             m2.put("bid", unitBid);
             m2.put("ecpm", ecpm);
-            result.add(m2);
+            candidates.add(m2);
         }
-        result.sort((a, b) -> Double.compare((Double) b.get("ecpm"), (Double) a.get("ecpm")));
-        return result.size() > maxAds ? new ArrayList<>(result.subList(0, maxAds)) : result;
+        candidates.sort((a, b) -> Double.compare((Double) b.get("ecpm"), (Double) a.get("ecpm")));
+        // 按 merchantId 去重，防止同一商家多条计划霸占全部搜索广告位
+        List<Map<String, Object>> result = new ArrayList<>(maxAds);
+        Set<Long> seenMerchants = new HashSet<>();
+        for (Map<String, Object> item : candidates) {
+            Long mid = ((Number) item.get("merchantId")).longValue();
+            if (seenMerchants.add(mid)) {
+                result.add(item);
+                if (result.size() >= maxAds) break;
+            }
+        }
+        return result;
     }
 
     /** 记录一次广告曝光/点击（计费）。点击时按平台统一单价原子扣减商家推广余额与日预算。 */

@@ -308,7 +308,7 @@ onMounted(load);
   display: flex;
   align-items: center;
   gap: 10px;
-  background: linear-gradient(135deg, #f0fdf4 0%, #ffffff 100%);
+  background: linear-gradient(135deg, var(--rider-primary-50) 0%, var(--rider-bg-card) 100%);
   border-radius: 16px;
   border: 0.5px solid rgba(36, 180, 90, 0.25);
   box-shadow: var(--rider-shadow-1);
@@ -576,7 +576,7 @@ onMounted(load);
   margin-top: 9px;
   padding: 9px 11px;
   border-radius: 12px;
-  background: #fffaf0;
+  background: var(--rider-amber-50);
   border: 0.5px solid rgba(255, 149, 0, 0.3);
   cursor: pointer;
 }

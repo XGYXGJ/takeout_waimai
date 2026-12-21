@@ -22,5 +22,7 @@ public class RiderLocation {
 
     private BigDecimal lat;
 
+    private Long tsMs;
+
     private LocalDateTime createdAt;
 }

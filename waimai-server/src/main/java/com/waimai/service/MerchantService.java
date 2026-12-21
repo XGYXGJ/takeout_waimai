@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -77,6 +78,7 @@ public class MerchantService {
               .between("lat", lat - dLat, lat + dLat);
         }
         List<Merchant> all = merchantMapper.selectList(qw);
+        Map<Integer, String> catNameMap = loadCategoryNameMap();
 
         // 计算距离与排序
         List<Map<String, Object>> natural = new ArrayList<>();
@@ -84,7 +86,7 @@ public class MerchantService {
         for (Merchant m : all) {
             // 超出配送范围的商家：首页/列表都不展示（服务端统一把关，前端不用再判）
             if (!inDeliveryRange(m, lng, lat)) continue;
-            Map<String, Object> vo = toVo(m, lng, lat);
+            Map<String, Object> vo = toVo(m, lng, lat, catNameMap);
             double quality = 0.6 * GeoUtil.normalize(m.getMonthlySales(), 0, maxSales)
                     + 0.4 * (m.getRating().doubleValue() / 5.0);
             double decay = lng == null || lat == null ? 1.0
@@ -102,16 +104,23 @@ public class MerchantService {
         else if ("distance".equals(sortType)) natural.sort(Comparator.comparingDouble(a -> ((Number) a.get("distanceKm")).doubleValue()));
         else natural.sort((a, b) -> Double.compare(((Number) b.get("score")).doubleValue(), ((Number) a.get("score")).doubleValue()));
 
-        // 竞价广告位：仅关键词搜索
+        // 竞价广告位：仅关键词搜索（批量查商户避免 N+1）
         List<Map<String, Object>> ads = new ArrayList<>();
         if (keyword != null && !keyword.isBlank()) {
-            for (Map<String, Object> ad : bidService.adsForKeyword(keyword, lng, lat, UserContextUserId())) {
+            List<Map<String, Object>> rawAds = bidService.adsForKeyword(keyword, lng, lat, UserContextUserId());
+            Set<Long> adMids = rawAds.stream()
+                    .map(a -> ((Number) a.get("merchantId")).longValue())
+                    .collect(Collectors.toSet());
+            Map<Long, Merchant> adMerchantMap = adMids.isEmpty() ? Collections.emptyMap()
+                    : merchantMapper.selectBatchIds(adMids).stream()
+                    .collect(Collectors.toMap(Merchant::getId, x -> x, (a, b) -> a));
+            for (Map<String, Object> ad : rawAds) {
                 Long mid = ((Number) ad.get("merchantId")).longValue();
-                Merchant am = merchantMapper.selectById(mid);
+                Merchant am = adMerchantMap.get(mid);
                 if (am == null) continue;
                 // 广告位同样受配送范围约束：超出范围强行展示会导致点进去也下不了单
                 if (!inDeliveryRange(am, lng, lat)) continue;
-                Map<String, Object> vo = toVo(am, lng, lat);
+                Map<String, Object> vo = toVo(am, lng, lat, catNameMap);
                 vo.put("isAd", true);
                 vo.put("adCampaignId", ad.get("campaignId"));
                 vo.put("bid", ad.get("bid"));
@@ -138,10 +147,12 @@ public class MerchantService {
             }
         }
 
-        // 分页
+        // 分页（边界钳制，防止 page<=0 或 size<=0 导致负下标 / 除零异常）
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
         int total = merged.size();
-        int from = Math.min((page - 1) * size, total);
-        int to = Math.min(from + size, total);
+        int from = Math.min((safePage - 1) * safeSize, total);
+        int to = Math.min(from + safeSize, total);
         List<Map<String, Object>> pageRecords = new ArrayList<>(merged.subList(from, to));
 
         // 记录本页竞价广告曝光（clicked=0，不扣费，仅用于曝光留痕与统计）
@@ -156,7 +167,7 @@ public class MerchantService {
             }
         }
         attachFeedExtras(pageRecords, keyword);
-        return Map.of("records", pageRecords, "total", total, "pages", (total + size - 1) / size);
+        return Map.of("records", pageRecords, "total", total, "pages", (total + safeSize - 1) / safeSize);
     }
 
     /**
@@ -342,11 +353,13 @@ public class MerchantService {
             if (req.getDeliveryFee() < 0) throw new BizException("配送费不能为负数");
             m.setDeliveryFee(BigDecimal.valueOf(req.getDeliveryFee()));
         }
-        // 配送范围：<=0 视为「清空」，回落到平台默认值
+        // 配送范围：<=0 视为「清空」，回落到平台默认值（MyBatis-Plus updateById 默认忽略 null，需显式清空）
+        boolean clearDeliveryRadius = false;
         if (req.getDeliveryRadiusKm() != null) {
             double r = req.getDeliveryRadiusKm();
             if (r <= 0) {
                 m.setDeliveryRadiusKm(null);
+                clearDeliveryRadius = true;
             } else if (r < PricingService.MIN_RADIUS_KM || r > PricingService.MAX_RADIUS_KM) {
                 throw new BizException("配送范围需在 " + PricingService.MIN_RADIUS_KM
                         + " ~ " + PricingService.MAX_RADIUS_KM + " km 之间");
@@ -366,6 +379,11 @@ public class MerchantService {
             m.setOpenStatus(req.getOpenStatus());
         }
         merchantMapper.updateById(m);
+        if (clearDeliveryRadius) {
+            merchantMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Merchant>()
+                    .eq(Merchant::getId, m.getId())
+                    .set(Merchant::getDeliveryRadiusKm, null));
+        }
     }
 
     public Map<String, Object> dashboard(Long merchantUserId) {
@@ -424,13 +442,33 @@ public class MerchantService {
         return m;
     }
 
+    private Map<Integer, String> loadCategoryNameMap() {
+        List<MerchantCategory> cats = categoryMapper.selectList(null);
+        if (cats == null || cats.isEmpty()) return Collections.emptyMap();
+        Map<Integer, String> map = new HashMap<>(cats.size());
+        for (MerchantCategory c : cats) {
+            if (c.getId() != null) map.put(c.getId(), c.getName() == null ? "" : c.getName());
+        }
+        return map;
+    }
+
     private Map<String, Object> toVo(Merchant m, Double lng, Double lat) {
+        return toVo(m, lng, lat, null);
+    }
+
+    private Map<String, Object> toVo(Merchant m, Double lng, Double lat, Map<Integer, String> catNameMap) {
         Map<String, Object> vo = new LinkedHashMap<>();
         vo.put("id", m.getId());
         vo.put("shopName", m.getShopName());
         vo.put("categoryId", m.getCategoryId());
-        MerchantCategory cat = categoryMapper.selectById(m.getCategoryId());
-        vo.put("categoryName", cat == null ? "" : cat.getName());
+        String catName;
+        if (catNameMap != null) {
+            catName = m.getCategoryId() == null ? "" : catNameMap.getOrDefault(m.getCategoryId(), "");
+        } else {
+            MerchantCategory cat = m.getCategoryId() == null ? null : categoryMapper.selectById(m.getCategoryId());
+            catName = cat == null ? "" : cat.getName();
+        }
+        vo.put("categoryName", catName);
         vo.put("logo", m.getLogo());
         vo.put("cover", m.getCover());
         vo.put("notice", m.getNotice());
