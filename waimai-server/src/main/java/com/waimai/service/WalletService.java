@@ -757,11 +757,13 @@ public class WalletService {
 
     private BigDecimal todayWithdrawSum(Long accountId) {
         LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
+        // 使用 FOR UPDATE 当前读，避免 REPEATABLE READ 下读到 REQUIRES_NEW 关闭超时单前的旧 MVCC 快照
         List<WalletTrade> list = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
                 .eq("account_id", accountId)
                 .eq("biz_type", BIZ_WALLET_WITHDRAW)
                 .in("status", "CREATED", "SUCCESS")
-                .ge("created_at", startOfDay));
+                .ge("created_at", startOfDay)
+                .last("FOR UPDATE"));
         BigDecimal sum = BigDecimal.ZERO;
         for (WalletTrade t : list) {
             sum = sum.add(safe(t.getAmount()));

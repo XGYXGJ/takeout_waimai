@@ -648,11 +648,12 @@ async function loadCart() {
   }
   const next: Record<number, number> = {};
   const validRecords: any[] = [];
+  const staleCleanups: Promise<any>[] = [];
   for (const r of records) {
     const dishId = Number(r.dishId);
     // 仅当店铺详情成功加载后再执行下架菜品清理，严禁弱网失败时误清空整店购物车
     if (detailLoaded && !dishes.value.some((d) => d.id === dishId)) {
-      apiCartUpdate(dishId, 0, r.specText || undefined).catch(() => {}); // 菜品已下架，带 specText 清出购物车
+      staleCleanups.push(apiCartUpdate(dishId, 0, r.specText || undefined).catch(() => {})); // 菜品已下架，带 specText 清出购物车
       continue;
     }
     next[dishId] = (next[dishId] || 0) + Number(r.quantity || 0);
@@ -660,6 +661,11 @@ async function loadCart() {
   }
   cartMap.value = next;
   cartRecords.value = validRecords;
+  if (staleCleanups.length) {
+    Promise.allSettled(staleCleanups).then(() => {
+      window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
+    });
+  }
 }
 
 async function load() {

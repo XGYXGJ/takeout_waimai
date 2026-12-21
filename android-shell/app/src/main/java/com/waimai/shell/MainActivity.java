@@ -544,10 +544,14 @@ public class MainActivity extends Activity {
         if ("localhost".equals(lower) || "127.0.0.1".equals(lower) || "10.0.2.2".equals(lower)) {
             return true;
         }
-        if (lower.endsWith(".trycloudflare.com") || lower.startsWith("192.168.") || lower.startsWith("10.")) {
+        // 严格校验 RFC1918 私网 IPv4（四段 0-255 数字），防止 10.evil.com / 192.168.evil.com 等域名绕过
+        String octet = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+        if (lower.matches("^10\\." + octet + "\\." + octet + "\\." + octet + "$")
+                || lower.matches("^192\\.168\\." + octet + "\\." + octet + "$")
+                || lower.matches("^172\\.(?:1[6-9]|2\\d|3[0-1])\\." + octet + "\\." + octet + "$")) {
             return true;
         }
-        if (lower.matches("^172\\.(1[6-9]|2\\d|3[0-1])\\..*")) {
+        if (lower.length() > ".trycloudflare.com".length() && lower.endsWith(".trycloudflare.com")) {
             return true;
         }
         Uri defUri = Uri.parse(BuildConfig.DEFAULT_URL);

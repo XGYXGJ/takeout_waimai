@@ -232,7 +232,8 @@ public class SchemaInitializer implements CommandLineRunner {
                 """);
         ensureColumn("wallet_ledger", "idempotent_key",
                 "VARCHAR(128) DEFAULT NULL COMMENT '幂等防重键（AD_CLICK等可重复流水留NULL）'");
-        // 建唯一索引前幂等回填存量 ORDER_INCOME 流水的幂等键，防止老订单被重复结算
+        // 建唯一索引前幂等回填存量 ORDER_INCOME 流水的幂等键，防止老订单被重复结算；
+        // 仅回填组内尚无任何已设置 idempotent_key 记录的分组，避免服务重启时历史重复脏行撞唯一键
         jdbcTemplate.execute("""
                 UPDATE wallet_ledger wl
                 JOIN (
@@ -240,6 +241,7 @@ public class SchemaInitializer implements CommandLineRunner {
                   FROM wallet_ledger
                   WHERE biz_type = 'ORDER_INCOME' AND ref_id IS NOT NULL
                   GROUP BY owner_type, owner_id, ref_id
+                  HAVING SUM(CASE WHEN idempotent_key IS NOT NULL THEN 1 ELSE 0 END) = 0
                 ) uniq ON wl.id = uniq.min_id
                 SET wl.idempotent_key = CONCAT('ORDER_INCOME:', wl.owner_type, ':', wl.owner_id, ':', wl.ref_id)
                 WHERE wl.idempotent_key IS NULL
@@ -277,6 +279,7 @@ public class SchemaInitializer implements CommandLineRunner {
         // 骑手轨迹归档毫秒水位线（避免 DATETIME 秒级截断导致同秒内重复归档或漏点）
         ensureColumn("rider_location", "ts_ms",
                 "BIGINT DEFAULT NULL COMMENT '上报毫秒时间戳（归档水位线）'");
+        ensureIndex("rider_location", "idx_rider_order_ts", "rider_id, order_id, ts_ms");
     }
 
     private void ensureColumn(String table, String column, String definition) {
@@ -300,6 +303,20 @@ public class SchemaInitializer implements CommandLineRunner {
             }
         } catch (Exception e) {
             log.warn("[SchemaInitializer] 唯一索引 {}({}) 创建跳过: {}", table, indexName, e.getMessage());
+        }
+    }
+
+    private void ensureIndex(String table, String indexName, String columns) {
+        try {
+            Integer exists = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM information_schema.STATISTICS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?
+                    """, Integer.class, table, indexName);
+            if (exists == null || exists == 0) {
+                jdbcTemplate.execute("ALTER TABLE " + table + " ADD KEY " + indexName + " (" + columns + ")");
+            }
+        } catch (Exception e) {
+            log.warn("[SchemaInitializer] 索引 {}({}) 创建跳过: {}", table, indexName, e.getMessage());
         }
     }
 }

@@ -44,6 +44,7 @@ public class ScheduleJobs {
     private final DishSalesDailyMapper dishSalesDailyMapper;
     private final OrderItemMapper orderItemMapper;
     private final OrdersMapper ordersMapper;
+    private final RiderMapper riderMapper;
     private final BidCampaignMapper bidCampaignMapper;
     private final UserCouponMapper userCouponMapper;
     private final CouponMapper couponMapper;
@@ -198,6 +199,19 @@ public class ScheduleJobs {
                             .set("today_spent", java.math.BigDecimal.ZERO)
                             .gt("today_spent", java.math.BigDecimal.ZERO));
             log.info("[job] bid budget reset done, campaigns={}", rows);
+        });
+    }
+
+    /* ---------- 骑手今日单量清零（每日 0:00） ---------- */
+
+    @Scheduled(cron = "0 0 0 * * ?")
+    public void resetRiderTodayOrders() {
+        runWithLock("reset_rider_today_orders", 120, () -> {
+            int rows = riderMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Rider>()
+                            .set("today_orders", 0)
+                            .gt("today_orders", 0));
+            log.info("[job] rider today orders reset done, riders={}", rows);
         });
     }
 

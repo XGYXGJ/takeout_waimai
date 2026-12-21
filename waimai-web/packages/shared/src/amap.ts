@@ -24,17 +24,17 @@ export function loadAmap(plugins: string[] = []): Promise<boolean> {
     // window.AMap 已存在时通过 AMap.plugin 补载新页面请求的额外插件
     return new Promise<boolean>((resolve) => {
       let done = false;
-      const finish = () => {
+      const finish = (ok: boolean) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        resolve(true);
+        resolve(ok);
       };
-      const timer = window.setTimeout(finish, 8000);
+      const timer = window.setTimeout(() => finish(false), 8000);
       try {
-        existing.plugin(plugins, finish);
+        existing.plugin(plugins, () => finish(true));
       } catch {
-        finish();
+        finish(false);
       }
     });
   }

@@ -27,13 +27,15 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        String[] patterns = Arrays.stream((allowedOriginPatterns == null ? "*" : allowedOriginPatterns).split(","))
+        String[] patterns = Arrays.stream((allowedOriginPatterns == null ? "" : allowedOriginPatterns).split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toArray(String[]::new);
-        if (patterns.length == 0) patterns = new String[]{"*"};
-        registry.addHandler(waimaiWsHandler, "/ws")
-                .addInterceptors(handshakeInterceptor)
-                .setAllowedOriginPatterns(patterns);
+        var registration = registry.addHandler(waimaiWsHandler, "/ws")
+                .addInterceptors(handshakeInterceptor);
+        // 显式配置了允许来源时才放行对应 Origin Pattern；留空（如 prod 默认未设 WAIMAI_WS_ALLOWED_ORIGINS）时仅允许同源，不回退为 *
+        if (patterns.length > 0) {
+            registration.setAllowedOriginPatterns(patterns);
+        }
     }
 }

@@ -142,11 +142,13 @@ public class AdminService {
             }
 
             long delivered = 0;
+            long todayDelivered = 0;
             long active = 0;
             BigDecimal income = BigDecimal.ZERO;
             BigDecimal totalKm = BigDecimal.ZERO;
             long durationSumMin = 0;
             long durationCnt = 0;
+            LocalDateTime todayStart = LocalDate.now().atStartOfDay();
             LocalDateTime lastActiveAt = latestLoc != null ? latestLoc.getCreatedAt() : null;
 
             for (Orders o : rOrders) {
@@ -154,6 +156,9 @@ public class AdminService {
                 if (ot != null && (lastActiveAt == null || ot.isAfter(lastActiveAt))) lastActiveAt = ot;
                 if ("DELIVERED".equals(o.getStatus())) {
                     delivered++;
+                    if (o.getDeliveredTime() != null && !o.getDeliveredTime().isBefore(todayStart)) {
+                        todayDelivered++;
+                    }
                     if (o.getRiderIncome() != null) income = income.add(o.getRiderIncome());
                     if (o.getDistanceKm() != null) totalKm = totalKm.add(o.getDistanceKm());
                     Long mins = deliveryDurationMinutes(o);
@@ -176,7 +181,7 @@ public class AdminService {
             vo.put("serviceArea", serviceArea);
             vo.put("auditStatus", r.getAuditStatus());
             vo.put("workStatus", r.getWorkStatus());
-            vo.put("todayOrders", r.getTodayOrders());
+            vo.put("todayOrders", todayDelivered);
             vo.put("activeOrders", active);
             vo.put("totalDelivered", delivered);
             vo.put("totalOrders", rOrders.size());

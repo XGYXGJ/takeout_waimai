@@ -274,7 +274,7 @@ class P1BusinessAndSecurityFixTest {
     void scheduleJobSkipsWhenDistributedLockHeldByAnotherNode() {
         ScheduleJobs jobs = new ScheduleJobs(
                 userBehaviorMapper, dishMapper, dishSalesDailyMapper, orderItemMapper,
-                ordersMapper, bidCampaignMapper, userCouponMapper, couponMapper,
+                ordersMapper, riderMapper, bidCampaignMapper, userCouponMapper, couponMapper,
                 redis, orderService, trackService, bidHallService, wsPusher,
                 behaviorStatsService, sysConfigService);
 
@@ -284,5 +284,23 @@ class P1BusinessAndSecurityFixTest {
 
         jobs.resetBidBudget();
         verify(bidCampaignMapper, never()).update(any(), any());
+    }
+
+    @Test
+    @DisplayName("收尾补丁: 零点定时任务带分布式锁清零骑手今日单量")
+    void resetRiderTodayOrdersUsesDistributedLockAndResetsNonZeroRows() {
+        ScheduleJobs jobs = new ScheduleJobs(
+                userBehaviorMapper, dishMapper, dishSalesDailyMapper, orderItemMapper,
+                ordersMapper, riderMapper, bidCampaignMapper, userCouponMapper, couponMapper,
+                redis, orderService, trackService, bidHallService, wsPusher,
+                behaviorStatsService, sysConfigService);
+
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.setIfAbsent(eq("waimai:job:lock:reset_rider_today_orders"), anyString(), any(Duration.class)))
+                .thenReturn(Boolean.TRUE);
+        when(riderMapper.update(isNull(), any())).thenReturn(3);
+
+        jobs.resetRiderTodayOrders();
+        verify(riderMapper, times(1)).update(isNull(), any());
     }
 }

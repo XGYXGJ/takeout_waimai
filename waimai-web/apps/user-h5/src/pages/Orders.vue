@@ -407,6 +407,7 @@ async function reorder(o: any) {
       }
     }
     if (added > 0) {
+      window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
       showToast(added === items.length ? '已加入购物车' : `已加购 ${added}/${items.length} 道可售菜品`);
       router.push({ path: '/cart', query: { merchantId: String(o.merchantId) } });
     } else {
