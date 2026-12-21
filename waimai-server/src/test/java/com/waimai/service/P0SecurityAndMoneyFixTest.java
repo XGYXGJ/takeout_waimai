@@ -13,6 +13,7 @@ import com.waimai.entity.Orders;
 import com.waimai.entity.Payment;
 import com.waimai.entity.WalletAccount;
 import com.waimai.entity.WalletLedger;
+import com.waimai.entity.WalletTrade;
 import com.waimai.gateway.PaymentGatewayImpl;
 import com.waimai.mapper.*;
 import com.waimai.websocket.WsPusher;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -283,5 +285,113 @@ class P0SecurityAndMoneyFixTest {
         // 3) 5 分钟内重复点击 -> 拦截不重复扣费
         controller.adClick(101L, 1, req);
         verify(bidService, times(1)).log(101L, null, 1, 1);
+    }
+
+    @Test
+    @DisplayName("P0-7 补丁: createWithdrawTrade 必须先 expireStaleTrades 再 lockAccount，避免 REQUIRES_NEW 同行自死锁")
+    void createWithdrawTradeExpiresStaleBeforeLockingAccount() {
+        WalletAccount acc = new WalletAccount();
+        acc.setId(601L);
+        acc.setOwnerType("MERCHANT");
+        acc.setOwnerId(20L);
+        acc.setBalance(new BigDecimal("500.00"));
+        acc.setFrozenBalance(BigDecimal.ZERO);
+
+        WalletTrade stale = new WalletTrade();
+        stale.setId(701L);
+        stale.setAccountId(601L);
+        stale.setBizType(WalletService.BIZ_WALLET_WITHDRAW);
+        stale.setAmount(new BigDecimal("50.00"));
+        stale.setStatus("CREATED");
+
+        WalletService selfProxy = mock(WalletService.class);
+        when(selfProvider.getIfAvailable()).thenReturn(selfProxy);
+        when(walletAccountMapper.selectOne(any(QueryWrapper.class))).thenReturn(acc);
+        when(walletAccountMapper.selectById(601L)).thenReturn(acc);
+        when(walletAccountMapper.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
+        when(walletTradeMapper.selectList(any(QueryWrapper.class)))
+                .thenReturn(List.of(stale))
+                .thenReturn(List.of());
+        when(orderNoUtil.next()).thenReturn("202612210001");
+        when(paymentClient.payUrl(anyString())).thenReturn("http://localhost:5173/pay/cashier/WT202612210001");
+
+        walletService.createWithdrawTrade("MERCHANT", 20L, 200L, new BigDecimal("100.00"));
+
+        // 严格顺序：getOrCreateAccount(selectOne #1) -> expireStaleTrades(selectList + closeExpiredTradeTx) -> lockAccount(selectOne #2)
+        InOrder order = inOrder(walletAccountMapper, walletTradeMapper, selfProxy);
+        order.verify(walletAccountMapper).selectOne(any(QueryWrapper.class));
+        order.verify(walletTradeMapper).selectList(any(QueryWrapper.class));
+        order.verify(selfProxy).closeExpiredTradeTx(stale);
+        order.verify(walletAccountMapper).selectOne(any(QueryWrapper.class));
+    }
+
+    @Test
+    @DisplayName("P0-7 补丁: overview/recentTrades 无事务只读路径不再调用 lockAccount")
+    void readOnlyWalletQueriesDoNotLockAccount() {
+        WalletAccount acc = new WalletAccount();
+        acc.setId(603L);
+        acc.setOwnerType("MERCHANT");
+        acc.setOwnerId(22L);
+        acc.setBalance(new BigDecimal("200.00"));
+        acc.setFrozenBalance(BigDecimal.ZERO);
+
+        when(walletAccountMapper.selectOne(any(QueryWrapper.class))).thenReturn(acc);
+        when(walletAccountMapper.selectById(603L)).thenReturn(acc);
+        when(walletTradeMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of());
+
+        walletService.overview("MERCHANT", 22L, 202L);
+        // overview 仅 getOrCreateAccount 调用 1 次 selectOne，不触发额外的 lockAccount
+        verify(walletAccountMapper, times(1)).selectOne(any(QueryWrapper.class));
+
+        clearInvocations(walletAccountMapper);
+        walletService.recentTrades("MERCHANT", 22L, 202L, 10);
+        verify(walletAccountMapper, times(1)).selectOne(any(QueryWrapper.class));
+    }
+
+    @Test
+    @DisplayName("P0-5 补丁: BIZ_REFUND_MAKEUP 先锁工单再锁钱包防 AB-BA 死锁，不可退时将扫码金额按 RECHARGE 退回钱包")
+    void refundMakeupLocksTicketBeforeAccountAndRefundsToWalletWhenNotRefundable() {
+        WalletTrade trade = new WalletTrade();
+        trade.setId(801L);
+        trade.setTradeNo("WT801");
+        trade.setAccountId(602L);
+        trade.setOwnerType("MERCHANT");
+        trade.setOwnerId(21L);
+        trade.setUserId(201L);
+        trade.setBizType(WalletService.BIZ_REFUND_MAKEUP);
+        trade.setAmount(new BigDecimal("18.50"));
+        trade.setActualAmount(new BigDecimal("30.00"));
+        trade.setWalletDeductAmount(new BigDecimal("11.50"));
+        trade.setRefId(9001L);
+        trade.setRefNo("ORD9001");
+        trade.setStatus("CREATED");
+
+        WalletAccount acc = new WalletAccount();
+        acc.setId(602L);
+        acc.setOwnerType("MERCHANT");
+        acc.setOwnerId(21L);
+        acc.setBalance(new BigDecimal("11.50"));
+
+        when(walletTradeMapper.selectOne(any(QueryWrapper.class))).thenReturn(trade);
+        when(paymentClient.verifyNotify("WT801", null)).thenReturn(true);
+        when(walletTradeMapper.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
+        when(imServiceProvider.getObject()).thenReturn(imService);
+        when(imService.lockAndCheckTicketRefundable(9001L)).thenReturn(false);
+        when(walletAccountMapper.selectOne(any(QueryWrapper.class))).thenReturn(acc);
+
+        walletService.handleNotify("WT801");
+
+        // 1) 严格先锁工单再锁钱包账户（与 ImService.handleTicket 锁序一致，消除 AB-BA 死锁）
+        InOrder order = inOrder(imService, walletAccountMapper);
+        order.verify(imService).lockAndCheckTicketRefundable(9001L);
+        order.verify(walletAccountMapper).selectOne(any(QueryWrapper.class));
+
+        // 2) 工单终态或订单不可退时不扣退款金，将 18.50 按 RECHARGE 退回钱包并保持交易 SUCCESS
+        verify(imService, never()).completeApprovedTicketAfterMakeup(any(), any(), any(), any());
+        ArgumentCaptor<WalletLedger> ledgerCaptor = ArgumentCaptor.forClass(WalletLedger.class);
+        verify(walletLedgerMapper, times(1)).insert(ledgerCaptor.capture());
+        assertEquals("RECHARGE", ledgerCaptor.getValue().getBizType());
+        assertEquals("IN", ledgerCaptor.getValue().getDirection());
+        assertEquals(new BigDecimal("18.50"), ledgerCaptor.getValue().getAmount());
     }
 }

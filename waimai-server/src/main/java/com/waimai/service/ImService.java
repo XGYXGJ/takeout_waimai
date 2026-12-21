@@ -548,6 +548,28 @@ public class ImService {
         return finalizeTicket(t, action, reply);
     }
 
+    /**
+     * 供钱包补差回调在锁定 wallet_account 之前先锁定 im_ticket，
+     * 与 handleTicket() 保持统一的加锁顺序（im_ticket -> wallet_account）以彻底避免 AB-BA 死锁；
+     * 同时校验工单是否仍处于非终态且（若为退款工单）关联订单仍可退款。
+     */
+    public boolean lockAndCheckTicketRefundable(Long ticketId) {
+        if (ticketId == null) return false;
+        ImTicket t = ticketMapper.selectOne(new QueryWrapper<ImTicket>()
+                .eq("id", ticketId)
+                .last("FOR UPDATE"));
+        if (t == null || Set.of("APPROVED", "REJECTED", "CLOSED").contains(t.getStatus())) {
+            return false;
+        }
+        if ("REFUND".equals(t.getType()) && t.getOrderId() != null) {
+            Orders ord = ordersMapper.selectById(t.getOrderId());
+            if (ord == null || Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** 供钱包补差回调在扣款前判断工单是否仍处于可审批的非终态 */
     public boolean isTicketTerminal(Long ticketId) {
         if (ticketId == null) return true;

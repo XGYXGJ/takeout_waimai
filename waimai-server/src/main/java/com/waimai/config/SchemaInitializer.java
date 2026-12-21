@@ -232,6 +232,18 @@ public class SchemaInitializer implements CommandLineRunner {
                 """);
         ensureColumn("wallet_ledger", "idempotent_key",
                 "VARCHAR(128) DEFAULT NULL COMMENT '幂等防重键（AD_CLICK等可重复流水留NULL）'");
+        // 建唯一索引前幂等回填存量 ORDER_INCOME 流水的幂等键，防止老订单被重复结算
+        jdbcTemplate.execute("""
+                UPDATE wallet_ledger wl
+                JOIN (
+                  SELECT MIN(id) AS min_id
+                  FROM wallet_ledger
+                  WHERE biz_type = 'ORDER_INCOME' AND ref_id IS NOT NULL
+                  GROUP BY owner_type, owner_id, ref_id
+                ) uniq ON wl.id = uniq.min_id
+                SET wl.idempotent_key = CONCAT('ORDER_INCOME:', wl.owner_type, ':', wl.owner_id, ':', wl.ref_id)
+                WHERE wl.idempotent_key IS NULL
+                """);
         ensureUniqueIndex("wallet_ledger", "uk_wallet_ledger_idem", "idempotent_key");
 
         jdbcTemplate.execute("""

@@ -126,10 +126,7 @@ public class WalletService {
     /* ==================== 钱包概览 & 流水查询 ==================== */
 
     public Map<String, Object> overview(String ownerType, Long ownerId, Long userId) {
-        WalletAccount accRef = getOrCreateAccount(ownerType, ownerId, userId);
-        // 悲观行锁串行化同账户并发提现，彻底杜绝单日提现限额 TOCTOU 竞态
-        WalletAccount acc = lockAccount(accRef.getId());
-        if (acc == null) acc = accRef;
+        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
         expireStaleTrades(acc.getId());
         acc = accountMapper.selectById(acc.getId());
 
@@ -195,10 +192,7 @@ public class WalletService {
     }
 
     public List<Map<String, Object>> recentTrades(String ownerType, Long ownerId, Long userId, int limit) {
-        WalletAccount accRef = getOrCreateAccount(ownerType, ownerId, userId);
-        // 悲观行锁串行化同账户并发提现，彻底杜绝单日提现限额 TOCTOU 竞态
-        WalletAccount acc = lockAccount(accRef.getId());
-        if (acc == null) acc = accRef;
+        WalletAccount acc = getOrCreateAccount(ownerType, ownerId, userId);
         expireStaleTrades(acc.getId());
         int n = Math.max(1, Math.min(50, limit));
         return tradeMapper.selectList(new QueryWrapper<WalletTrade>()
@@ -424,10 +418,11 @@ public class WalletService {
         }
 
         WalletAccount accRef = getOrCreateAccount(ownerType, ownerId, userId);
-        // 悲观行锁串行化同账户并发提现，彻底杜绝单日提现限额 TOCTOU 竞态
+        // 先在未持 wallet_account 行锁时用 REQUIRES_NEW 释放超时提现单，避免与外层事务形成同行自死锁
+        expireStaleTrades(accRef.getId());
+        // 再加悲观行锁串行化同账户并发提现，彻底杜绝单日提现限额 TOCTOU 竞态
         WalletAccount acc = lockAccount(accRef.getId());
         if (acc == null) acc = accRef;
-        expireStaleTrades(acc.getId());
 
         BigDecimal dailyLimit = getConfigDecimal("wallet.withdraw.daily_limit", new BigDecimal("5000.00"), new BigDecimal("1.00"));
         BigDecimal todaySum = todayWithdrawSum(acc.getId());
@@ -602,10 +597,65 @@ public class WalletService {
             return;
         }
 
-        WalletAccount acc = lockAccount(trade.getAccountId());
-        if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
         String biz = trade.getBizType();
         BigDecimal amt = safe(trade.getAmount());
+
+        if (BIZ_REFUND_MAKEUP.equals(biz)) {
+            ImService imService = imServiceProvider.getObject();
+            // 统一锁序：先锁 im_ticket 再锁 wallet_account，与 ImService.handleTicket() 保持一致，杜绝 AB-BA 死锁
+            boolean ticketRefundable = imService.lockAndCheckTicketRefundable(trade.getRefId());
+            WalletAccount acc = lockAccount(trade.getAccountId());
+            if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
+            BigDecimal before = safe(acc.getBalance());
+            BigDecimal mid = before.add(amt);
+
+            // 若扫码期间原售后工单已终态或关联订单已不可退款，严禁扣除退款金：将商家已付金额按 RECHARGE 退回钱包并保持交易 SUCCESS
+            if (!ticketRefundable) {
+                accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                        .setSql("balance = balance + " + amt.toPlainString()
+                                + ", total_recharge = total_recharge + " + amt.toPlainString())
+                        .eq("id", acc.getId()));
+                insertLedger(acc, "RECHARGE", "IN", amt, before, mid, trade.getId(), trade.getTradeNo(),
+                        "原售后工单已关闭或订单不可退款，扫码补缴金额已退回钱包余额", "RECHARGE:" + trade.getId());
+                syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), mid);
+                if (trade.getUserId() != null && trade.getUserId() > 0) {
+                    notificationService.notify(trade.getUserId(), "WALLET", "补缴金额已退回钱包",
+                            "原售后工单已处理或订单已不可退款，您扫码支付的 ¥" + amt.toPlainString() + " 已自动退回钱包可用余额。");
+                }
+                log.warn("[WalletTrade] 工单已终态或订单不可退款，补缴金额已退回商家钱包 tradeNo={} ticketId={}",
+                        tradeNo, trade.getRefId());
+                return;
+            }
+
+            // 差额补缴：先把扫码补缴金额记为 RECHARGE 入账，再统一把整笔退款额（walletPart + makeupAmt）记为 REFUND_DEDUCT 扣出；
+            // 若后续 completeApprovedTicketAfterMakeup/refundOrder 抛任何异常，整个事务回滚，严禁吞钱。
+            BigDecimal totalRefund = safe(trade.getActualAmount());
+            BigDecimal after = mid.subtract(totalRefund);
+
+            accountMapper.update(null, new UpdateWrapper<WalletAccount>()
+                    .setSql("balance = balance + " + amt.toPlainString() + " - " + totalRefund.toPlainString()
+                            + ", total_recharge = total_recharge + " + amt.toPlainString()
+                            + ", total_expense = total_expense + " + totalRefund.toPlainString())
+                    .eq("id", acc.getId()));
+
+            insertLedger(acc, "RECHARGE", "IN", amt, before, mid, trade.getId(), trade.getTradeNo(),
+                    "售后退款差额扫码补缴（订单 " + (trade.getRefNo() == null ? "" : trade.getRefNo()) + "）",
+                    "RECHARGE:" + trade.getId());
+            insertLedger(acc, "REFUND_DEDUCT", "OUT", totalRefund, mid, after, trade.getRefId(), trade.getRefNo(),
+                    "售后工单同意退款/赔付扣款（钱包 ¥" + safe(trade.getWalletDeductAmount()).toPlainString()
+                            + " + 扫码补缴 ¥" + amt.toPlainString() + "）",
+                    "REFUND_DEDUCT_TICKET:" + acc.getOwnerId() + ":" + trade.getRefId());
+            syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), after);
+
+            // 回调完结售后工单审批与订单退款（本事务已持有 im_ticket 行锁，异常直接回滚）
+            imService.completeApprovedTicketAfterMakeup(
+                    trade.getRefId(), trade.getUserId(), trade.getExtraNote(), trade.getTradeNo());
+            log.info("[WalletTrade] 售后差额补缴成功并已自动完成退款 tradeNo={} ticketId={}", tradeNo, trade.getRefId());
+            return;
+        }
+
+        WalletAccount acc = lockAccount(trade.getAccountId());
+        if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
 
         if (BIZ_WALLET_RECHARGE.equals(biz) || BIZ_AD_RECHARGE.equals(biz) || BIZ_DEBT_REPAY.equals(biz)) {
             BigDecimal before = safe(acc.getBalance());
@@ -648,52 +698,6 @@ public class WalletService {
             }
             log.info("[WalletTrade] 扫码提现成功 tradeNo={} owner={}:{} amount={}",
                     tradeNo, acc.getOwnerType(), acc.getOwnerId(), amt);
-
-        } else if (BIZ_REFUND_MAKEUP.equals(biz)) {
-            ImService imService = imServiceProvider.getObject();
-            BigDecimal before = safe(acc.getBalance());
-            BigDecimal mid = before.add(amt);
-            // 若扫码期间原售后工单已被驳回/关闭，严禁扣除退款金：仅将补缴金额作为普通充值退回商家钱包
-            if (imService.isTicketTerminal(trade.getRefId())) {
-                accountMapper.update(null, new UpdateWrapper<WalletAccount>()
-                        .setSql("balance = balance + " + amt.toPlainString()
-                                + ", total_recharge = total_recharge + " + amt.toPlainString())
-                        .eq("id", acc.getId()));
-                insertLedger(acc, "RECHARGE", "IN", amt, before, mid, trade.getId(), trade.getTradeNo(),
-                        "原售后工单已关闭，扫码补缴金额已退回钱包余额", "RECHARGE:" + trade.getId());
-                syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), mid);
-                if (trade.getUserId() != null && trade.getUserId() > 0) {
-                    notificationService.notify(trade.getUserId(), "WALLET", "补缴金额已退回钱包",
-                            "原售后工单已处理或关闭，您扫码支付的 ¥" + amt.toPlainString() + " 已自动退回钱包可用余额。");
-                }
-                log.warn("[WalletTrade] 原工单已终态，补缴金额已退回商家钱包 tradeNo={} ticketId={}", tradeNo, trade.getRefId());
-                return;
-            }
-
-            // 差额补缴：先把扫码补缴金额记为 RECHARGE 入账，再统一把整笔退款额（walletPart + makeupAmt）记为 REFUND_DEDUCT 扣出；
-            // 若后续 completeApprovedTicketAfterMakeup/refundOrder 抛任何异常，整个事务回滚，严禁吞钱。
-            BigDecimal totalRefund = safe(trade.getActualAmount());
-            BigDecimal after = mid.subtract(totalRefund);
-
-            accountMapper.update(null, new UpdateWrapper<WalletAccount>()
-                    .setSql("balance = balance + " + amt.toPlainString() + " - " + totalRefund.toPlainString()
-                            + ", total_recharge = total_recharge + " + amt.toPlainString()
-                            + ", total_expense = total_expense + " + totalRefund.toPlainString())
-                    .eq("id", acc.getId()));
-
-            insertLedger(acc, "RECHARGE", "IN", amt, before, mid, trade.getId(), trade.getTradeNo(),
-                    "售后退款差额扫码补缴（订单 " + (trade.getRefNo() == null ? "" : trade.getRefNo()) + "）",
-                    "RECHARGE:" + trade.getId());
-            insertLedger(acc, "REFUND_DEDUCT", "OUT", totalRefund, mid, after, trade.getRefId(), trade.getRefNo(),
-                    "售后工单同意退款/赔付扣款（钱包 ¥" + safe(trade.getWalletDeductAmount()).toPlainString()
-                            + " + 扫码补缴 ¥" + amt.toPlainString() + "）",
-                    "REFUND_DEDUCT_TICKET:" + acc.getOwnerId() + ":" + trade.getRefId());
-            syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), after);
-
-            // 回调完结售后工单审批与订单退款（异常直接向上抛出触发事务回滚）
-            imService.completeApprovedTicketAfterMakeup(
-                    trade.getRefId(), trade.getUserId(), trade.getExtraNote(), trade.getTradeNo());
-            log.info("[WalletTrade] 售后差额补缴成功并已自动完成退款 tradeNo={} ticketId={}", tradeNo, trade.getRefId());
         }
     }
 
