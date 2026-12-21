@@ -28,8 +28,8 @@ waimai:
     # 本地 Ollama 兜底地址（模型池配置在 MySQL ai_model 表中管理）
     ollama-base-url: ${OLLAMA_BASE_URL:http://127.0.0.1:11434}
   ai-tool:
-    # AI 服务调用 /api/ai-tools/** 时必须携带请求头 X-Internal-Key（生产环境务必用环境变量覆盖）
-    internal-key: ${AI_TOOL_INTERNAL_KEY:dev-ai-tool-key-123}
+    # 内部 HTTP 工具接口密钥（默认留空即 fail-closed 拒绝外部 HTTP 调用；进程内 AiService 直接调 Bean 不受影响）
+    internal-key: ${AI_TOOL_INTERNAL_KEY:}
   upload:
     dir: ./uploads
   storage:

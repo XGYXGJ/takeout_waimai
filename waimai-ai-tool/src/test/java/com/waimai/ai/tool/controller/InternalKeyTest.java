@@ -43,4 +43,17 @@ class InternalKeyTest {
         mockMvc.perform(get("/api/ai-tools/list").header("X-Internal-Key", "test-secret"))
             .andExpect(status().isOk());
     }
+
+    @Test
+    void emptyConfiguredKeyIsFailClosed() throws Exception {
+        com.waimai.ai.tool.config.InternalKeyInterceptor interceptor =
+                new com.waimai.ai.tool.config.InternalKeyInterceptor("");
+        org.springframework.mock.web.MockHttpServletRequest req =
+                new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/ai-tools/list");
+        org.springframework.mock.web.MockHttpServletResponse resp =
+                new org.springframework.mock.web.MockHttpServletResponse();
+        boolean allowed = interceptor.preHandle(req, resp, new Object());
+        org.junit.jupiter.api.Assertions.assertFalse(allowed);
+        org.junit.jupiter.api.Assertions.assertEquals(401, resp.getStatus());
+    }
 }

@@ -80,9 +80,21 @@ public class ShopTrafficService {
             items.add(single);
         }
 
+        // 批量校验商家存在性，过滤非法/伪造 merchantId 污染流量漏斗
+        Set<Long> reqMids = items.stream()
+                .filter(it -> it != null && it.getMerchantId() != null && it.getMerchantId() > 0)
+                .map(WebDTO.TrafficEventItem::getMerchantId)
+                .collect(Collectors.toSet());
+        if (reqMids.isEmpty()) return;
+        Set<Long> validMids = merchantMapper.selectBatchIds(reqMids).stream()
+                .filter(Objects::nonNull)
+                .map(Merchant::getId)
+                .collect(Collectors.toSet());
+        if (validMids.isEmpty()) return;
+
         LocalDateTime now = LocalDateTime.now();
         for (WebDTO.TrafficEventItem item : items) {
-            if (item == null || item.getMerchantId() == null || item.getMerchantId() <= 0) continue;
+            if (item == null || item.getMerchantId() == null || !validMids.contains(item.getMerchantId())) continue;
             String evType = normalizeEventType(item.getEventType());
             if ("ORDER".equals(evType)) continue; // 下单转化由服务端 OrderService 权威写入
             ShopTrafficEvent ev = new ShopTrafficEvent();
@@ -91,7 +103,8 @@ public class ShopTrafficService {
             ev.setVisitorKey(visitorKey);
             ev.setEventType(evType);
             ev.setSource(normalizeSource(item.getSource()));
-            ev.setDishId(item.getDishId());
+            Long dishId = item.getDishId();
+            ev.setDishId(dishId != null && dishId > 0 ? dishId : null);
             ev.setCreatedAt(now);
             trafficMapper.insert(ev);
         }
@@ -686,7 +699,9 @@ public class ShopTrafficService {
         if (userId != null) return "u:" + userId;
         if (clientKey != null && !clientKey.isBlank()) {
             String trimmed = clientKey.trim();
-            return trimmed.length() > 60 ? trimmed.substring(0, 60) : trimmed;
+            // 匿名访客标识统一加 anon: 前缀，防止伪造 u:{userId} 污染已登录用户归因与 UV
+            String prefixed = trimmed.startsWith("anon:") ? trimmed : ("anon:" + trimmed);
+            return prefixed.length() > 60 ? prefixed.substring(0, 60) : prefixed;
         }
         return "ip:" + (clientIp != null ? clientIp : "anon");
     }

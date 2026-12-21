@@ -27,9 +27,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * 工具 API 控制器测试
  */
-@SpringBootTest
+@SpringBootTest(properties = "waimai.ai-tool.internal-key=test-controller-key")
 @AutoConfigureMockMvc
 class ToolControllerTest {
+
+    private static final String TEST_KEY = "test-controller-key";
 
     @MockBean
     private ToolCallLogMapper logMapper;
@@ -39,7 +41,7 @@ class ToolControllerTest {
 
     @Test
     void testListTools() throws Exception {
-        mockMvc.perform(get("/api/ai-tools/list"))
+        mockMvc.perform(get("/api/ai-tools/list").header("X-Internal-Key", TEST_KEY))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.total", isA(Integer.class)))
             .andExpect(jsonPath("$.tools", isA(List.class)));
@@ -47,7 +49,7 @@ class ToolControllerTest {
 
     @Test
     void testOpenAIFunctions() throws Exception {
-        mockMvc.perform(get("/api/ai-tools/openai-functions"))
+        mockMvc.perform(get("/api/ai-tools/openai-functions").header("X-Internal-Key", TEST_KEY))
             .andExpect(status().isOk())
             .andExpect(content().contentType(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$", isA(List.class)));
@@ -55,7 +57,7 @@ class ToolControllerTest {
 
     @Test
     void testGetToolInfo() throws Exception {
-        mockMvc.perform(get("/api/ai-tools/test_tool"))
+        mockMvc.perform(get("/api/ai-tools/test_tool").header("X-Internal-Key", TEST_KEY))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.name").exists())
             .andExpect(jsonPath("$.description").exists());
@@ -63,7 +65,7 @@ class ToolControllerTest {
 
     @Test
     void testGetStats() throws Exception {
-        mockMvc.perform(get("/api/ai-tools/stats"))
+        mockMvc.perform(get("/api/ai-tools/stats").header("X-Internal-Key", TEST_KEY))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.totalTools", isA(Integer.class)))
             .andExpect(jsonPath("$.toolNames", isA(List.class)));
@@ -78,6 +80,7 @@ class ToolControllerTest {
         request.put("sessionId", "sess_test");
 
         mockMvc.perform(post("/api/ai-tools/execute")
+            .header("X-Internal-Key", TEST_KEY)
             .contentType(MediaType.APPLICATION_JSON)
             .content(asJsonString(request)))
             .andExpect(status().isOk())

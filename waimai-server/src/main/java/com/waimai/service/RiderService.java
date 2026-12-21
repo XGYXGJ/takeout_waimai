@@ -69,6 +69,12 @@ public class RiderService {
     /** 抢单大厅最大接单半径（km）：骑手已上报定位时过滤掉超距/跨城订单，避免阳江骑手刷到广州/北京单 */
     public static final double MAX_GRAB_RADIUS_KM = 15.0;
 
+    /** 单骑手同时允许的最大在途单数上限（默认 5 单，可通过 sys_config rider.max_in_flight_orders 调整） */
+    public static final int DEFAULT_MAX_IN_FLIGHT_ORDERS = 5;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SysConfigService sysConfigService;
+
     /** 根据登录 userId 获取 rider 表主键 id */
     public Long riderIdOf(Long userId) {
         Rider r = riderMapper.selectOne(new QueryWrapper<Rider>().eq("user_id", userId));
@@ -136,6 +142,13 @@ public class RiderService {
      * 归属 —— 否则任何骑手都能把坐标写到别人订单的追踪视图里。
      */
     public void reportLocation(Long userId, double lng, double lat, Long orderId) {
+        if (!TrackService.isValidCoord(lng, lat)) {
+            throw new BizException(ResultCode.PARAM_ERROR, "定位坐标非法");
+        }
+        Rider r = riderOf(userId);
+        if (!Integer.valueOf(1).equals(r.getAuditStatus())) {
+            throw new BizException(ResultCode.FORBIDDEN, "骑手资质尚未审核通过，暂不可上报定位");
+        }
         if (orderId != null && !orderService.canTrack(userId, orderId)) {
             throw new BizException(ResultCode.FORBIDDEN, "无权上报该订单位置");
         }
@@ -157,6 +170,16 @@ public class RiderService {
             throw new BizException(ResultCode.FORBIDDEN, "当前处于休息状态，请先上线后再抢单");
         }
         Long riderId = r.getId();
+        int maxInFlight = sysConfigService == null
+                ? DEFAULT_MAX_IN_FLIGHT_ORDERS
+                : Math.max(1, sysConfigService.getInt("rider.max_in_flight_orders", DEFAULT_MAX_IN_FLIGHT_ORDERS));
+        Long inFlightCount = ordersMapper.selectCount(new QueryWrapper<Orders>()
+                .eq("rider_id", riderId)
+                .in("status", "WAITING_PICKUP", "DELIVERING"));
+        if (inFlightCount != null && inFlightCount >= maxInFlight) {
+            throw new BizException(ResultCode.GRAB_FAILED,
+                    "当前同时配送单量已达上限（" + maxInFlight + " 单），请先完成手头订单");
+        }
         Orders preOrder = ordersMapper.selectById(orderId);
         if (preOrder != null && preOrder.getMerchantId() != null) {
             Merchant preMerchant = merchantMapper.selectById(preOrder.getMerchantId());
@@ -233,12 +256,15 @@ public class RiderService {
         }
     }
 
-    /** 取餐：先归档取餐前轨迹再写入 pickupTime，避免 pickupTime=now 截断取餐前轨迹点 */
+    /** 取餐：先校验订单处于待取餐状态并归档取餐前轨迹，再写入 pickupTime，避免失败调用污染归档 */
     public void pickup(Long userId, Long orderId) {
         Long riderId = riderIdOf(userId);
         Orders order = ordersMapper.selectById(orderId);
         if (order == null || !Objects.equals(order.getRiderId(), riderId)) {
             throw new BizException(ResultCode.FORBIDDEN, "无权操作该订单");
+        }
+        if (!"WAITING_PICKUP".equals(order.getStatus())) {
+            throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更，无法取餐");
         }
         trackService.archive(riderId, orderId);
         orderService.pickup(orderId, riderId);

@@ -114,12 +114,19 @@ public class RecommendService {
         return result;
     }
 
-    /** 点击/下单反馈：更新推荐日志并异步同步至 Python CTR 与画像统计。 */
+    /** 点击/下单反馈：幂等更新推荐日志并异步同步至 AI CTR 与画像统计（同 logId 重复点击不重复上报）。 */
     public void feedback(Long userId, Long logId, String action) {
         RecommendLog logRow = recommendLogMapper.selectById(logId);
         if (logRow == null || !logRow.getUserId().equals(userId)) return;
-        if ("click".equals(action)) logRow.setIsClicked(1);
-        if ("order".equals(action)) logRow.setIsOrdered(1);
+        if ("click".equals(action)) {
+            if (Integer.valueOf(1).equals(logRow.getIsClicked())) return;
+            logRow.setIsClicked(1);
+        } else if ("order".equals(action)) {
+            if (Integer.valueOf(1).equals(logRow.getIsOrdered())) return;
+            logRow.setIsOrdered(1);
+        } else {
+            return;
+        }
         recommendLogMapper.updateById(logRow);
 
         Long dishId = logRow.getDishId();
@@ -435,21 +442,22 @@ public class RecommendService {
             }
         }
 
+        // 读取平台统一 CPC 单价（bid.cpc.default_bid），与 BidService.platformUnitBid() 保持一致
+        BigDecimal unitBid = BigDecimal.valueOf(Math.max(0.01, sysConfigService.getDouble("bid.cpc.default_bid", 0.50)));
         Map<Long, Double> maxBidByMerchant = new HashMap<>();
         double globalMax = 0.0;
         for (BidCampaign c : campaigns) {
-            if (c.getBid() == null || c.getBid().doubleValue() <= 0) continue;
             if (c.getStartDate() != null && c.getStartDate().isAfter(today)) continue;
             if (c.getDailyBudget() != null && c.getTodaySpent() != null
                     && c.getTodaySpent().compareTo(c.getDailyBudget()) >= 0) continue;
             // 校验商户钱包余额（欠费或余额不足单次点击费时不给竞价加权）
             if (walletBalMap != null) {
                 BigDecimal bal = walletBalMap.getOrDefault(c.getMerchantId(), BigDecimal.ZERO);
-                if (bal.compareTo(BigDecimal.ZERO) <= 0 || bal.compareTo(c.getBid()) < 0) {
+                if (bal.compareTo(BigDecimal.ZERO) <= 0 || bal.compareTo(unitBid) < 0) {
                     continue;
                 }
             }
-            double b = c.getBid().doubleValue();
+            double b = unitBid.doubleValue();
             maxBidByMerchant.merge(c.getMerchantId(), b, Math::max);
             if (b > globalMax) globalMax = b;
         }

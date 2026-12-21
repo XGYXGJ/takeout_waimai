@@ -435,6 +435,9 @@ public class AdminService {
         Rider r = riderMapper.selectById(id);
         if (r == null) throw new BizException("骑手不存在");
         r.setAuditStatus(pass ? 1 : 2);
+        if (!pass) {
+            r.setWorkStatus(0); // 驳回资质时强制切回休息态
+        }
         riderMapper.updateById(r);
         operationLogService.record("AUDIT_RIDER", "RIDER", id, pass ? "审核通过" : "审核驳回");
     }
@@ -746,16 +749,29 @@ public class AdminService {
     }
 
     public void changeUserStatus(Long id, Integer status) {
+        if (status == null || (status != 0 && status != 1)) {
+            throw new BizException("账号状态仅支持 0（封禁）或 1（正常）");
+        }
         User u = userMapper.selectById(id);
         if (u == null) throw new BizException("用户不存在");
+        if (status == 0) {
+            Long selfId = com.waimai.common.context.UserContext.userId();
+            if (selfId != null && Objects.equals(selfId, id)) {
+                throw new BizException("不允许封禁当前登录的管理员账号");
+            }
+            if ("ADMIN".equalsIgnoreCase(u.getRole())) {
+                throw new BizException("不允许封禁管理员账号");
+            }
+        }
         u.setStatus(status);
         userMapper.updateById(u);
-        if (status != null && status == 0) {
-            // 封禁账号立即吊销该用户历史全部 Token（含已登录的 HTTP 与 WS）
+        if (status == 0) {
+            // 封禁账号立即吊销历史 Token 并主动断开已建立的 WebSocket 连接
             tokenBlacklistService.revokeUserBeforeNow(id);
+            com.waimai.websocket.WaimaiWsHandler.kickUser(id, "account banned");
         }
         operationLogService.record("CHANGE_USER_STATUS", "USER", id,
-                "账号状态改为 " + status + (status != null && status == 0 ? "（封禁）" : "（正常）"));
+                "账号状态改为 " + status + (status == 0 ? "（封禁）" : "（正常）"));
     }
 
     /* ---------- 订单 ---------- */

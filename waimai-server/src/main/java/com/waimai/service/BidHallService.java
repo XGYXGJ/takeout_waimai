@@ -59,6 +59,12 @@ public class BidHallService {
     private final OrdersMapper ordersMapper;
     private final SysConfigService sysConfigService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private WalletService walletService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotificationService notificationService;
+
     /** 进程内一次性标记：避免每次首页请求重复扫表补全历史空城市 */
     private volatile boolean cityBackfilled = false;
     /** 按 weekKey 维度的互斥锁，防止换周瞬间并发结算撞 uk_week_city_rank */
@@ -380,8 +386,19 @@ public class BidHallService {
         }
         double minAmt = minOfferAmount();
         double maxAmt = maxOfferAmount();
-        if (amount == null || amount < minAmt) throw new BizException(String.format("出价不能低于平台门槛 ¥%.2f", minAmt));
+        if (amount == null || !Double.isFinite(amount) || amount < minAmt) {
+            throw new BizException(String.format("出价不能低于平台门槛 ¥%.2f", minAmt));
+        }
         if (amount > maxAmt) throw new BizException(String.format("出价不能超过平台上限 ¥%.2f", maxAmt));
+        // 校验商家统一钱包余额充足，杜绝零余额恶意占坑
+        if (walletService != null) {
+            BigDecimal bal = walletService.getMerchantBalance(m.getId());
+            BigDecimal offerAmt = BigDecimal.valueOf(amount).setScale(2, RoundingMode.HALF_UP);
+            if (bal.compareTo(offerAmt) < 0) {
+                throw new BizException(String.format("钱包可用余额不足（当前 ¥%.2f，出价 ¥%.2f），请先充值后再参与竞选",
+                        bal.doubleValue(), offerAmt.doubleValue()));
+            }
+        }
 
         String city = cityOf(m);
         String targetWeek = nextWeekKey();
@@ -787,21 +804,37 @@ public class BidHallService {
                 if (exists != null && exists > 0) continue;
 
                 List<HallOffer> cityOffers = entry.getValue();
-                int limit = Math.min(slots, cityOffers.size());
-                for (int i = 0; i < limit; i++) {
-                    HallOffer o = cityOffers.get(i);
+                int accepted = 0;
+                for (HallOffer o : cityOffers) {
+                    if (accepted >= slots) break;
+                    int rankNo = accepted + 1;
+                    // 结算实扣商家统一钱包；余额不足则跳过并顺延给下一名商户
+                    if (walletService != null && o.getAmount() != null && o.getAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        boolean paid = walletService.deductHallWin(o.getMerchantId(), o.getAmount(), week, city, rankNo);
+                        if (!paid) {
+                            Merchant skipped = merchantMapper.selectById(o.getMerchantId());
+                            if (notificationService != null && skipped != null && skipped.getUserId() != null) {
+                                notificationService.notify(skipped.getUserId(), "WALLET", "本周星选结算顺延提醒",
+                                        "您在 " + week + "（" + city + "）的星选出价 ¥" + o.getAmount()
+                                                + " 因钱包可用余额不足未扣款成功，名额已自动顺延。");
+                            }
+                            continue;
+                        }
+                    }
                     HallWinner w = new HallWinner();
                     w.setWeekKey(week);
                     w.setCity(city);
                     w.setMerchantId(o.getMerchantId());
                     w.setAmount(o.getAmount());
-                    w.setRankNo(i + 1);
+                    w.setRankNo(rankNo);
                     w.setSettledAt(now);
                     w.setShowcaseDishIds(o.getShowcaseDishIds());
                     try {
                         winnerMapper.insert(w);
+                        accepted++;
                     } catch (DuplicateKeyException ignore) {
                         // 并发结算撞 uk_week_city_rank / uk_week_merchant 时幂等忽略
+                        accepted++;
                     }
                 }
             }

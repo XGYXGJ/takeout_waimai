@@ -1,0 +1,434 @@
+package com.waimai.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.waimai.client.AmapClient;
+import com.waimai.client.PaymentClient;
+import com.waimai.common.context.UserContext;
+import com.waimai.common.exception.BizException;
+import com.waimai.common.util.OrderNoUtil;
+import com.waimai.dto.WebDTO;
+import com.waimai.entity.*;
+import com.waimai.mapper.*;
+import com.waimai.websocket.WaimaiWsHandler;
+import com.waimai.websocket.WsPusher;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketSession;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("深度审计 P0/P1 资金、权限与业务边界回归测试")
+class DeepAuditSecurityAndMoneyFixTest {
+
+    @Mock private HallOfferMapper hallOfferMapper;
+    @Mock private HallWinnerMapper hallWinnerMapper;
+    @Mock private MerchantMapper merchantMapper;
+    @Mock private DishMapper dishMapper;
+    @Mock private ShopTrafficEventMapper trafficMapper;
+    @Mock private OrdersMapper ordersMapper;
+    @Mock private SysConfigService sysConfigService;
+    @Mock private WalletService walletService;
+    @Mock private NotificationService notificationService;
+
+    @Mock private WalletAccountMapper walletAccountMapper;
+    @Mock private WalletLedgerMapper walletLedgerMapper;
+    @Mock private WalletTradeMapper walletTradeMapper;
+    @Mock private RiderMapper riderMapper;
+    @Mock private OrderNoUtil orderNoUtil;
+    @Mock private ObjectProvider<ImService> imServiceProvider;
+    @Mock private ObjectProvider<WalletService> walletSelfProvider;
+
+    @Mock private BidCampaignMapper bidCampaignMapper;
+    @Mock private BidLogMapper bidLogMapper;
+
+    @Mock private OrderItemMapper orderItemMapper;
+    @Mock private TrackService trackService;
+    @Mock private OrderService orderService;
+    @Mock private WsPusher wsPusher;
+    @Mock private AmapClient amapClient;
+    @Mock private StringRedisTemplate redis;
+    @Mock private AsyncTaskExecutor taskExecutor;
+
+    @Mock private UserMapper userMapper;
+    @Mock private RiderLocationMapper riderLocationMapper;
+    @Mock private OrderStatusLogMapper orderStatusLogMapper;
+    @Mock private ReviewMapper reviewMapper;
+    @Mock private AddressMapper addressMapper;
+    @Mock private FavoriteMapper favoriteMapper;
+    @Mock private DishFavoriteMapper dishFavoriteMapper;
+    @Mock private PricingService pricingService;
+    @Mock private RecommendLogMapper recommendLogMapper;
+    @Mock private OperationLogService operationLogService;
+    @Mock private TokenBlacklistService tokenBlacklistService;
+
+    @Mock private PaymentMapper paymentMapper;
+    @Mock private PaymentClient paymentClient;
+    @Mock private CouponService couponService;
+
+    @Mock private ImSessionMapper imSessionMapper;
+    @Mock private ImMessageMapper imMessageMapper;
+    @Mock private ImTicketMapper imTicketMapper;
+    @Mock private ObjectProvider<OrderService> orderServiceProvider;
+
+    @AfterEach
+    void tearDown() {
+        UserContext.clear();
+        WaimaiWsHandler.USER_SESSIONS.clear();
+        WaimaiWsHandler.ORDER_SUBSCRIBERS.clear();
+    }
+
+    @Test
+    @DisplayName("P0-1: 星选出价校验钱包余额，结算扣款不足时顺延给下一名商户")
+    void bidHallChecksWalletBalanceAndSkipsInsufficientMerchantOnSettle() {
+        BidHallService svc = new BidHallService(
+                hallOfferMapper, hallWinnerMapper, merchantMapper, dishMapper,
+                trafficMapper, ordersMapper, sysConfigService);
+        ReflectionTestUtils.setField(svc, "walletService", walletService);
+        ReflectionTestUtils.setField(svc, "notificationService", notificationService);
+        ReflectionTestUtils.setField(svc, "cityBackfilled", true);
+
+        Merchant broke = new Merchant();
+        broke.setId(10L);
+        broke.setUserId(100L);
+        broke.setAuditStatus(1);
+        broke.setAddress("广东省广州市天河区体育西路1号");
+
+        when(sysConfigService.getDouble("bid.hall.min_amount", 50.0)).thenReturn(50.0);
+        when(sysConfigService.getDouble("bid.hall.max_amount", 99999.0)).thenReturn(99999.0);
+        when(merchantMapper.selectOne(any())).thenReturn(broke);
+        when(walletService.getMerchantBalance(10L)).thenReturn(BigDecimal.ZERO);
+
+        // 余额不足直接拦截出价
+        assertThrows(BizException.class, () -> svc.offer(100L, 500.0));
+        verify(hallOfferMapper, never()).insert(any());
+
+        // 结算时第 1 名余额不足顺延给第 2 名
+        Merchant rich = new Merchant();
+        rich.setId(11L);
+        rich.setUserId(101L);
+        rich.setAuditStatus(1);
+        rich.setAddress("广东省广州市天河区体育西路2号");
+
+        HallOffer o1 = new HallOffer();
+        o1.setMerchantId(10L);
+        o1.setCity("广州市");
+        o1.setAmount(new BigDecimal("500.00"));
+        HallOffer o2 = new HallOffer();
+        o2.setMerchantId(11L);
+        o2.setCity("广州市");
+        o2.setAmount(new BigDecimal("300.00"));
+
+        when(sysConfigService.getInt("bid.hall.slots", 3)).thenReturn(1);
+        when(hallOfferMapper.selectList(any())).thenReturn(List.of(o1, o2));
+        when(merchantMapper.selectById(10L)).thenReturn(broke);
+        when(merchantMapper.selectById(11L)).thenReturn(rich);
+        when(hallWinnerMapper.selectCount(any())).thenReturn(0L);
+        when(walletService.deductHallWin(10L, new BigDecimal("500.00"), "2026-W52", "广州市", 1)).thenReturn(false);
+        when(walletService.deductHallWin(11L, new BigDecimal("300.00"), "2026-W52", "广州市", 1)).thenReturn(true);
+
+        svc.settleWeek("2026-W52");
+
+        ArgumentCaptor<HallWinner> cap = ArgumentCaptor.forClass(HallWinner.class);
+        verify(hallWinnerMapper, times(1)).insert(cap.capture());
+        assertEquals(11L, cap.getValue().getMerchantId());
+        assertEquals(1, cap.getValue().getRankNo());
+    }
+
+    @Test
+    @DisplayName("P1-1: REFUND 整单退款工单拦截部分金额申请（引导走赔付）")
+    void partialRefundTicketIsRejectedToPreventFullOrderRefundOnPartialDeduction() {
+        ImService imService = new ImService(
+                imSessionMapper, imMessageMapper, imTicketMapper, ordersMapper, orderItemMapper,
+                merchantMapper, riderMapper, userMapper, notificationService, wsPusher,
+                sysConfigService, orderServiceProvider);
+
+        ImSession s = new ImSession();
+        s.setId(1L);
+        s.setUserId(20L);
+        s.setOrderId(300L);
+        s.setMerchantId(10L);
+        s.setStatus("OPEN");
+        when(imSessionMapper.selectById(1L)).thenReturn(s);
+        when(imTicketMapper.selectCount(any())).thenReturn(0L);
+
+        Orders ord = new Orders();
+        ord.setId(300L);
+        ord.setStatus("DELIVERED");
+        ord.setPayAmount(new BigDecimal("100.00"));
+        when(ordersMapper.selectById(300L)).thenReturn(ord);
+
+        WebDTO.ImTicketReq req = new WebDTO.ImTicketReq();
+        req.setType("REFUND");
+        req.setAmount(new BigDecimal("10.00"));
+        req.setReason("菜少了一点");
+
+        BizException ex = assertThrows(BizException.class, () -> imService.createTicket(20L, 1L, req));
+        assertTrue(ex.getMessage().contains("申请赔付"));
+        verify(imTicketMapper, never()).insert(any());
+    }
+
+    @Test
+    @DisplayName("P1-2 & P1-8: 补款单创建时冻结 walletPart，取消时解冻；广告扣费先加行锁再扣款")
+    void refundMakeupFreezesWalletPartAndAdClickLocksAccount() {
+        WalletService svc = new WalletService(
+                walletAccountMapper, walletLedgerMapper, walletTradeMapper,
+                merchantMapper, riderMapper, paymentClient, orderNoUtil, sysConfigService,
+                notificationService, imServiceProvider, walletSelfProvider);
+
+        Merchant m = new Merchant();
+        m.setId(10L);
+        m.setUserId(100L);
+        when(merchantMapper.selectById(10L)).thenReturn(m);
+
+        WalletAccount acc = new WalletAccount();
+        acc.setId(5L);
+        acc.setOwnerType(WalletService.OWNER_MERCHANT);
+        acc.setOwnerId(10L);
+        acc.setUserId(100L);
+        acc.setBalance(new BigDecimal("10.00"));
+        acc.setFrozenBalance(BigDecimal.ZERO);
+
+        when(walletAccountMapper.selectOne(any())).thenReturn(acc);
+        when(walletTradeMapper.selectList(any())).thenReturn(List.of());
+        when(walletAccountMapper.update(isNull(), any())).thenReturn(1);
+        when(orderNoUtil.next()).thenReturn("202612210001");
+
+        Map<String, Object> tradeVo = svc.createRefundMakeupTrade(
+                10L, 100L, 77L, "ORD100", new BigDecimal("50.00"), "同意退款");
+        assertEquals(new BigDecimal("40.00"), tradeVo.get("amount"));
+        assertEquals(new BigDecimal("10.00"), tradeVo.get("walletDeductAmount"));
+        // 冻结 10 元调用过一次 accountMapper.update
+        verify(walletAccountMapper, times(1)).update(isNull(), any());
+
+        // 取消补款单时自动解冻 walletDeductAmount
+        WalletTrade created = new WalletTrade();
+        created.setId(88L);
+        created.setTradeNo("WT202612210001");
+        created.setAccountId(5L);
+        created.setUserId(100L);
+        created.setBizType(WalletService.BIZ_REFUND_MAKEUP);
+        created.setStatus("CREATED");
+        created.setAmount(new BigDecimal("40.00"));
+        created.setWalletDeductAmount(new BigDecimal("10.00"));
+        when(walletTradeMapper.selectOne(any())).thenReturn(created);
+        when(walletTradeMapper.update(isNull(), any())).thenReturn(1);
+        when(walletTradeMapper.selectById(88L)).thenReturn(created);
+        when(walletAccountMapper.selectById(5L)).thenReturn(acc);
+
+        svc.cancelTrade("WT202612210001", 100L);
+        verify(walletAccountMapper, times(2)).update(isNull(), any());
+
+        // P1-8: deductAdClick 先 lockAccount (selectOne) 再 update 写流水
+        clearInvocations(walletAccountMapper, walletLedgerMapper);
+        when(walletAccountMapper.selectOne(any())).thenReturn(acc);
+        when(walletAccountMapper.update(isNull(), any())).thenReturn(1);
+
+        boolean ok = svc.deductAdClick(10L, new BigDecimal("0.50"), 1L, "奶茶");
+        assertTrue(ok);
+        InOrder inOrder = inOrder(walletAccountMapper, walletLedgerMapper);
+        inOrder.verify(walletAccountMapper, times(2)).selectOne(any()); // getOrCreate + lockAccount(FOR UPDATE)
+        inOrder.verify(walletAccountMapper).update(isNull(), any());
+        inOrder.verify(walletLedgerMapper).insert(any());
+    }
+
+    @Test
+    @DisplayName("P1-3: 管理端强退已送达订单扣除此前售后已扣额，且 0 收入单不误扣 payAmount")
+    void adminRefundDeliveredOrderRespectsMerchantIncomeAndPriorDeductions() {
+        OrderService svc = new OrderService(
+                ordersMapper, orderItemMapper, orderStatusLogMapper, merchantMapper, dishMapper,
+                addressMapper, userMapper, riderMapper, paymentMapper, null, reviewMapper,
+                null, null, null, couponService, null, pricingService, notificationService,
+                null, wsPusher, orderNoUtil, paymentClient, redis, null, null, sysConfigService);
+        ReflectionTestUtils.setField(svc, "walletService", walletService);
+
+        // 场景 A: 全额券导致 merchantIncome == 0.00，但 payAmount == 0.01，不应误扣 payAmount
+        Orders zeroIncomeOrder = new Orders();
+        zeroIncomeOrder.setId(501L);
+        zeroIncomeOrder.setOrderNo("ORD501");
+        zeroIncomeOrder.setUserId(1L);
+        zeroIncomeOrder.setMerchantId(10L);
+        zeroIncomeOrder.setStatus("DELIVERED");
+        zeroIncomeOrder.setPayAmount(new BigDecimal("0.01"));
+        zeroIncomeOrder.setMerchantIncome(BigDecimal.ZERO);
+
+        when(ordersMapper.selectById(501L)).thenReturn(zeroIncomeOrder);
+        when(ordersMapper.update(isNull(), any())).thenReturn(1);
+        when(paymentMapper.selectOne(any())).thenReturn(null);
+        when(walletService.sumRefundDeductedForOrder(10L, "ORD501")).thenReturn(BigDecimal.ZERO);
+
+        svc.refundOrder(501L, "admin:1", "ADMIN", "强制退款", true);
+        verify(walletService, never()).deductMerchantRefundAllowNegative(any(), any(), any(), any(), any());
+
+        // 场景 B: merchantIncome = 85.00，但此前售后工单已扣 30.00，管理员强退只补扣剩余 55.00
+        Orders partialOrder = new Orders();
+        partialOrder.setId(502L);
+        partialOrder.setOrderNo("ORD502");
+        partialOrder.setUserId(1L);
+        partialOrder.setMerchantId(10L);
+        partialOrder.setStatus("DELIVERED");
+        partialOrder.setPayAmount(new BigDecimal("100.00"));
+        partialOrder.setMerchantIncome(new BigDecimal("85.00"));
+
+        when(ordersMapper.selectById(502L)).thenReturn(partialOrder);
+        when(walletService.sumRefundDeductedForOrder(10L, "ORD502")).thenReturn(new BigDecimal("30.00"));
+
+        svc.refundOrder(502L, "admin:1", "ADMIN", "强制退款", true);
+        verify(walletService, times(1)).deductMerchantRefundAllowNegative(
+                eq(10L), eq(new BigDecimal("55.00")), eq(502L), eq("ORD502"), anyString());
+    }
+
+    @Test
+    @DisplayName("P1-4: 打烊或未过审商家的 CPC 广告点击不扣费也不记账")
+    void adClickSkipsClosedOrUnapprovedMerchant() {
+        BidService bidService = new BidService(
+                bidCampaignMapper, bidLogMapper, merchantMapper, null, pricingService, sysConfigService);
+        ReflectionTestUtils.setField(bidService, "walletService", walletService);
+
+        BidCampaign camp = new BidCampaign();
+        camp.setId(9L);
+        camp.setMerchantId(10L);
+        camp.setStatus(1);
+        camp.setStartDate(LocalDate.now().minusDays(1));
+        camp.setEndDate(LocalDate.now().plusDays(1));
+        when(bidCampaignMapper.selectById(9L)).thenReturn(camp);
+
+        Merchant closed = new Merchant();
+        closed.setId(10L);
+        closed.setAuditStatus(1);
+        closed.setOpenStatus(0);
+        when(merchantMapper.selectById(10L)).thenReturn(closed);
+
+        bidService.log(9L, 1L, 1, 1);
+        verify(bidCampaignMapper, never()).update(any(), any());
+        verify(walletService, never()).deductAdClick(any(), any(), any(), any());
+        verify(bidLogMapper, never()).insert(any());
+    }
+
+    @Test
+    @DisplayName("P1-5 & P1-6: 骑手坐标校验、最大在途单数上限、取餐前校验状态防轨迹污染")
+    void riderLocationValidationInFlightCapAndPickupStateGuard() {
+        RiderService svc = new RiderService(
+                riderMapper, ordersMapper, orderItemMapper, merchantMapper,
+                trackService, orderService, wsPusher, amapClient, redis, new ObjectMapper(), taskExecutor);
+
+        // 非法坐标直接拒绝
+        assertThrows(BizException.class, () -> svc.reportLocation(1L, Double.NaN, 23.1, null));
+        assertThrows(BizException.class, () -> svc.reportLocation(1L, 0.0, 0.0, null));
+        verify(trackService, never()).report(any(), anyDouble(), anyDouble(), any());
+
+        // 达到在途单上限禁止抢单
+        Rider r = new Rider();
+        r.setId(7L);
+        r.setUserId(1L);
+        r.setAuditStatus(1);
+        r.setWorkStatus(RiderService.WORK_BUSY);
+        when(riderMapper.selectOne(any())).thenReturn(r);
+        when(ordersMapper.selectCount(any())).thenReturn((long) RiderService.DEFAULT_MAX_IN_FLIGHT_ORDERS);
+
+        assertThrows(BizException.class, () -> svc.grab(1L, 999L));
+        verify(orderService, never()).grabOrder(any(), any());
+
+        // pickup 订单已不是 WAITING_PICKUP 时直接拒绝且不污染轨迹归档
+        Orders delivering = new Orders();
+        delivering.setId(888L);
+        delivering.setRiderId(7L);
+        delivering.setStatus("DELIVERING");
+        when(ordersMapper.selectById(888L)).thenReturn(delivering);
+
+        assertThrows(BizException.class, () -> svc.pickup(1L, 888L));
+        verify(trackService, never()).archive(any(), any());
+        verify(orderService, never()).pickup(any(), any());
+    }
+
+    @Test
+    @DisplayName("P1-7: 匿名埋点强制加 anon: 前缀防伪造 u:，且过滤不存在商家")
+    void trafficTrackPrefixesAnonymousVisitorAndDropsUnknownMerchant() {
+        ShopTrafficService svc = new ShopTrafficService(
+                trafficMapper, merchantMapper, dishMapper, ordersMapper,
+                orderItemMapper, bidCampaignMapper, bidLogMapper, hallOfferMapper);
+
+        Merchant valid = new Merchant();
+        valid.setId(10L);
+        when(merchantMapper.selectBatchIds(any())).thenReturn(List.of(valid));
+
+        WebDTO.TrafficEventItem e1 = new WebDTO.TrafficEventItem();
+        e1.setMerchantId(10L);
+        e1.setEventType("ENTER");
+        e1.setSource("STAR_HALL");
+        WebDTO.TrafficEventItem e2 = new WebDTO.TrafficEventItem();
+        e2.setMerchantId(99999L);
+        e2.setEventType("ENTER");
+        e2.setSource("STAR_HALL");
+
+        WebDTO.TrafficTrackReq req = new WebDTO.TrafficTrackReq();
+        req.setVisitorKey("u:1"); // 试图伪造已登录用户
+        req.setEvents(List.of(e1, e2));
+
+        svc.track(null, "1.2.3.4", req);
+
+        ArgumentCaptor<ShopTrafficEvent> cap = ArgumentCaptor.forClass(ShopTrafficEvent.class);
+        verify(trafficMapper, times(1)).insert(cap.capture());
+        assertEquals(10L, cap.getValue().getMerchantId());
+        assertEquals("anon:u:1", cap.getValue().getVisitorKey());
+    }
+
+    @Test
+    @DisplayName("P1-9: 封禁用户校验状态枚举、防封禁管理员、并主动踢出在线 WebSocket 会话")
+    void banUserValidatesInputBlocksAdminAndKicksWebSocket() throws Exception {
+        AdminService adminService = new AdminService(
+                userMapper, merchantMapper, riderMapper, riderLocationMapper,
+                ordersMapper, orderItemMapper, orderStatusLogMapper, reviewMapper,
+                bidCampaignMapper, addressMapper, favoriteMapper, dishFavoriteMapper,
+                dishMapper, trafficMapper, orderService, pricingService,
+                recommendLogMapper, operationLogService, tokenBlacklistService);
+
+        // 非法状态值拦截
+        assertThrows(BizException.class, () -> adminService.changeUserStatus(2L, 9));
+
+        // 禁止封禁管理员账号
+        User admin = new User();
+        admin.setId(1L);
+        admin.setRole("ADMIN");
+        admin.setStatus(1);
+        when(userMapper.selectById(1L)).thenReturn(admin);
+        UserContext.set(1L, "ADMIN");
+        assertThrows(BizException.class, () -> adminService.changeUserStatus(1L, 0));
+
+        // 封禁普通用户时吊销 Token 并踢出在线 WS
+        User normal = new User();
+        normal.setId(2L);
+        normal.setRole("USER");
+        normal.setStatus(1);
+        when(userMapper.selectById(2L)).thenReturn(normal);
+
+        WebSocketSession wsSession = mock(WebSocketSession.class);
+        when(wsSession.isOpen()).thenReturn(true);
+        WaimaiWsHandler.USER_SESSIONS.put(2L, wsSession);
+
+        adminService.changeUserStatus(2L, 0);
+
+        verify(tokenBlacklistService, times(1)).revokeUserBeforeNow(2L);
+        verify(wsSession, times(1)).close(any(CloseStatus.class));
+        assertFalse(WaimaiWsHandler.USER_SESSIONS.containsKey(2L));
+    }
+}

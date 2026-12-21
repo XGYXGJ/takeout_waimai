@@ -39,6 +39,24 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
     // orderId -> 订阅该订单骑手位置的用户集合
     public static final Map<Long, java.util.Set<Long>> ORDER_SUBSCRIBERS = new ConcurrentHashMap<>();
 
+    /** 主动踢出指定用户的在线 WebSocket 会话（如账号被管理员封禁时立即切断实时推送与上行） */
+    public static void kickUser(Long userId, String reason) {
+        if (userId == null) return;
+        WebSocketSession s = USER_SESSIONS.remove(userId);
+        ORDER_SUBSCRIBERS.forEach((orderId, set) -> {
+            set.remove(userId);
+            if (set.isEmpty()) ORDER_SUBSCRIBERS.remove(orderId, set);
+        });
+        if (s != null && s.isOpen()) {
+            try {
+                CloseStatus cs = (reason == null || reason.isBlank())
+                        ? CloseStatus.POLICY_VIOLATION
+                        : CloseStatus.POLICY_VIOLATION.withReason(reason);
+                s.close(cs);
+            } catch (Exception ignored) { }
+        }
+    }
+
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         Long userId = (Long) session.getAttributes().get("userId");

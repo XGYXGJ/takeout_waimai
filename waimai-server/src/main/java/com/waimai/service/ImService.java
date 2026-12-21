@@ -320,6 +320,11 @@ public class ImService {
         if (amount.compareTo(maxPay) > 0) {
             throw new BizException("申请金额不能超过订单实付金额 ¥" + maxPay);
         }
+        // REFUND 为整单全额退款（含支付单全额退与退券），部分金额请走 COMPENSATE 赔付，避免商家只扣小额却整单全退
+        if ("REFUND".equals(type) && amount.compareTo(BigDecimal.ZERO) > 0
+                && maxPay.compareTo(BigDecimal.ZERO) > 0 && amount.compareTo(maxPay) < 0) {
+            throw new BizException("整单退款不支持部分金额；如需部分金额赔付，请选择「申请赔付」工单类型");
+        }
 
         List<String> images = req.getImages() == null ? List.of()
                 : req.getImages().stream().filter(Objects::nonNull)
@@ -509,11 +514,15 @@ public class ImService {
             boolean isCompensate = "COMPENSATE".equals(t.getType());
             BigDecimal deductAmt = BigDecimal.ZERO;
             if (isRefund && ord != null && "DELIVERED".equals(ord.getStatus())) {
-                deductAmt = (t.getAmount() != null && t.getAmount().compareTo(BigDecimal.ZERO) > 0)
-                        ? t.getAmount()
-                        : (ord.getMerchantIncome() != null && ord.getMerchantIncome().compareTo(BigDecimal.ZERO) > 0
-                            ? ord.getMerchantIncome()
-                            : (ord.getPayAmount() == null ? BigDecimal.ZERO : ord.getPayAmount()));
+                // 整单退款统一按商家实际入账 merchantIncome 扣回（0 收入单不再回退扣 payAmount），
+                // 并扣减该订单此前已扣过的赔付/退款金额，杜绝部分小额扣款却整单全退或重复扣款
+                BigDecimal baseIncome = ord.getMerchantIncome() != null
+                        ? ord.getMerchantIncome().max(BigDecimal.ZERO)
+                        : (ord.getPayAmount() == null ? BigDecimal.ZERO : ord.getPayAmount().max(BigDecimal.ZERO));
+                BigDecimal already = walletService != null
+                        ? walletService.sumRefundDeductedForOrder(merchantId, ord.getOrderNo())
+                        : BigDecimal.ZERO;
+                deductAmt = baseIncome.subtract(already).max(BigDecimal.ZERO);
             } else if (isCompensate && t.getAmount() != null && t.getAmount().compareTo(BigDecimal.ZERO) > 0) {
                 deductAmt = t.getAmount();
             }

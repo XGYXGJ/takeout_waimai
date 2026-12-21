@@ -153,6 +153,7 @@ class P1BusinessAndSecurityFixTest {
         Orders ord = new Orders();
         ord.setId(301L);
         ord.setRiderId(9L);
+        ord.setStatus("WAITING_PICKUP");
         when(ordersMapper.selectById(301L)).thenReturn(ord);
         when(ordersMapper.selectCount(any())).thenReturn(1L);
         when(riderMapper.selectById(9L)).thenReturn(r);
@@ -177,6 +178,7 @@ class P1BusinessAndSecurityFixTest {
         Rider r = new Rider();
         r.setId(15L);
         r.setUserId(150L);
+        r.setAuditStatus(1);
         when(riderMapper.selectOne(any())).thenReturn(r);
         when(redis.opsForValue()).thenReturn(valueOps);
         when(redis.opsForZSet()).thenReturn(zSetOps);

@@ -137,7 +137,8 @@ public class DishService {
             dishMapper.updateById(d);
             if (stockExplicitlyChanged) {
                 try {
-                    redis.opsForValue().set("dish:stock:" + d.getId(), String.valueOf(req.getStock()));
+                    // 删除库存缓存让下次下单懒加载 DB 最新值，避免并发下单时直接覆盖写回旧库存
+                    redis.delete("dish:stock:" + d.getId());
                 } catch (Exception ignored) { }
             }
         }

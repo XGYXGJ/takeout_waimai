@@ -96,17 +96,25 @@ public class CouponService {
 
     @org.springframework.transaction.annotation.Transactional
     public void receive(Long userId, Long couponId) {
-        // 同用户同券短锁：防止并发连点绕过限领次数；锁在事务提交后再释放，避免脏读绕过限领
+        // 同用户同券短锁：防止并发连点绕过限领次数；锁在事务提交后再释放，避免脏读绕过限领；
+        // Redis 抖动/不可用时自动降级为数据库当前读（FOR UPDATE），严禁无保护放行超领
         String lockKey = "coupon:claim:lock:" + couponId + ":" + userId;
-        Boolean locked = Boolean.TRUE;
+        Boolean locked = Boolean.FALSE;
+        boolean redisLockAcquired = false;
         try {
             locked = redis.opsForValue().setIfAbsent(lockKey, "1", java.time.Duration.ofSeconds(5));
-        } catch (Exception ignored) { }
-        if (Boolean.FALSE.equals(locked)) {
-            throw new BizException("领取中，请勿重复点击");
+            if (Boolean.FALSE.equals(locked)) {
+                throw new BizException("领取中，请勿重复点击");
+            }
+            redisLockAcquired = Boolean.TRUE.equals(locked);
+        } catch (BizException be) {
+            throw be;
+        } catch (Exception ignored) {
+            // Redis 不可用时回退由下方 SELECT ... FOR UPDATE 串行兜底
         }
+        final boolean needRelease = redisLockAcquired;
         boolean deferredUnlock = false;
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+        if (needRelease && org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
             deferredUnlock = true;
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
@@ -122,10 +130,10 @@ public class CouponService {
             if (LocalDateTime.now().isBefore(c.getStartTime()) || LocalDateTime.now().isAfter(c.getEndTime())) {
                 throw new BizException("不在领取时间内");
             }
-            // 先校验个人限领，避免重复点击污染总量计数
+            // 先用当前读校验个人限领（Redis 故障时仍靠数据库锁串行防超领），避免重复点击污染总量计数
             int perLimit = c.getPerUserLimit() == null || c.getPerUserLimit() <= 0 ? 1 : c.getPerUserLimit();
             Long mine = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
-                    .eq("user_id", userId).eq("coupon_id", couponId));
+                    .eq("user_id", userId).eq("coupon_id", couponId).last("FOR UPDATE"));
             if (mine >= perLimit) throw new BizException("已达限领数量");
 
             // 数据库原子扣减总量，避免 Redis 重启超发与非原子 updateById 丢失更新
@@ -148,7 +156,7 @@ public class CouponService {
             uc.setStatus(0);
             userCouponMapper.insert(uc);
         } finally {
-            if (!deferredUnlock) {
+            if (needRelease && !deferredUnlock) {
                 releaseClaimLock(lockKey);
             }
         }

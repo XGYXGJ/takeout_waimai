@@ -28,15 +28,25 @@ public class InternalKeyInterceptor implements HandlerInterceptor {
     public InternalKeyInterceptor(@Value("${waimai.ai-tool.internal-key:}") String key) {
         this.expected = key == null || key.isBlank() ? null : key.getBytes(StandardCharsets.UTF_8);
         if (expected == null) {
-            log.warn("⚠️  waimai.ai-tool.internal-key 未配置，/api/ai-tools/** 不做内部密钥校验，生产环境务必配置");
+            log.warn("⚠️  waimai.ai-tool.internal-key 未配置，/api/ai-tools/** 将采取 fail-closed 拒绝所有 HTTP 调用（进程内调用不受影响）");
         }
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws Exception {
-        if (expected == null || "OPTIONS".equalsIgnoreCase(request.getMethod())) {
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
             return true;
+        }
+        // Fail-Closed：未配置内部密钥时直接拒绝外部 HTTP 调用，防止空密钥放行越权
+        if (expected == null) {
+            log.warn("🚫 拒绝访问 AI 工具接口（未配置 waimai.ai-tool.internal-key）: uri={}, remote={}",
+                    request.getRequestURI(), request.getRemoteAddr());
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE + ";charset=UTF-8");
+            response.getWriter().write(
+                    "{\"success\":false,\"errorCode\":\"UNAUTHORIZED\",\"message\":\"内部工具接口未开放\"}");
+            return false;
         }
         String provided = request.getHeader(HEADER);
         // 恒定时间比较，避免时序侧信道

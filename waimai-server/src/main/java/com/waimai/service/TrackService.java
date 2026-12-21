@@ -44,10 +44,19 @@ public class TrackService {
     private final OrdersMapper ordersMapper;
     private final WsPusher wsPusher;
 
+    /** 校验经纬度为有限实数、处于合法地理范围且非 (0,0) 占位值 */
+    public static boolean isValidCoord(double lng, double lat) {
+        return Double.isFinite(lng) && Double.isFinite(lat)
+                && lng >= -180.0 && lng <= 180.0
+                && lat >= -90.0 && lat <= 90.0
+                && !(Math.abs(lng) < 1e-6 && Math.abs(lat) < 1e-6);
+    }
+
     /** 骑手位置上报（WS LOCATION_REPORT 或 HTTP POST /api/rider/location） */
     public void report(Long userId, double lng, double lat, Long orderId) {
+        if (!isValidCoord(lng, lat)) return;
         Rider rider = riderMapper.selectOne(new QueryWrapper<Rider>().eq("user_id", userId));
-        if (rider == null) return;
+        if (rider == null || !Integer.valueOf(1).equals(rider.getAuditStatus())) return;
         long ts = System.currentTimeMillis();
         // 最新位置（带 TTL，避免僵尸 key 永久残留）
         redis.opsForValue().set("rider:loc:" + rider.getId(), JsonUtil.toJson(

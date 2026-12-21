@@ -358,6 +358,11 @@ public class BidService {
     public void log(Long campaignId, Long userId, Integer position, Integer clicked) {
         BidCampaign c = campaignMapper.selectById(campaignId);
         if (c == null || c.getStatus() == null || c.getStatus() != 1) return;
+        // 校验商家处于审核通过且营业中状态，避免已打烊/封禁商家被刷广告费
+        Merchant m = merchantMapper.selectById(c.getMerchantId());
+        if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus()) || !Integer.valueOf(1).equals(m.getOpenStatus())) {
+            return;
+        }
         LocalDate today = LocalDate.now();
         if (c.getStartDate() != null && today.isBefore(c.getStartDate())) return;
         if (c.getEndDate() != null && today.isAfter(c.getEndDate())) return;

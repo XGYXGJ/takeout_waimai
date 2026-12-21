@@ -244,7 +244,7 @@ public class OrderService {
     /** 真正下单（库存已在调用前扣好，异常时由 doCreate 负责回补） */
     private Map<String, Object> doCreate(Long userId, WebDTO.OrderCreateReq req, String clientToken) {
         Merchant m = requireMerchant(req.getMerchantId());
-        if (m.getOpenStatus() != 1) throw new BizException(ResultCode.SHOP_CLOSED, "店铺已打烊");
+        if (!Integer.valueOf(1).equals(m.getOpenStatus())) throw new BizException(ResultCode.SHOP_CLOSED, "店铺已打烊");
 
         List<Map<String, Object>> items = itemsOfCart(userId, req.getMerchantId());
         if (items.isEmpty()) throw new BizException("购物车为空");
@@ -351,6 +351,11 @@ public class OrderService {
         BigDecimal packageFee = m.getPackageFee() == null ? BigDecimal.ZERO : m.getPackageFee();
         BigDecimal pay = dishAmount.add(deliveryFee).add(packageFee).subtract(discount).max(BigDecimal.valueOf(0.01));
         PricingService.IncomeSplit split = pricingService.split(dishAmount, packageFee, discount, deliveryFee);
+        // 1 分钱保底时确保 merchantIncome + riderIncome + platformIncome == payAmount 严格守恒
+        BigDecimal splitSum = split.merchantIncome().add(split.riderIncome()).add(split.platformIncome());
+        BigDecimal adjustedPlatformIncome = pay.compareTo(splitSum) > 0
+                ? split.platformIncome().add(pay.subtract(splitSum))
+                : split.platformIncome();
 
         // ---- 落库 ----
         Orders order = new Orders();
@@ -378,7 +383,7 @@ public class OrderService {
         order.setRiderRate(split.riderRate());
         order.setMerchantIncome(split.merchantIncome());
         order.setRiderIncome(split.riderIncome());
-        order.setPlatformIncome(split.platformIncome());
+        order.setPlatformIncome(adjustedPlatformIncome);
         order.setStatus("PENDING_PAYMENT");
         order.setRemark(req.getRemark());
         ordersMapper.insert(order);
@@ -566,14 +571,19 @@ public class OrderService {
         } else {
             // 已送达售后退款不虚增菜品库存，仅退回优惠券（若存在）
             couponService.revertCoupon(order.getUserCouponId());
-            // 管理端强制退款已送达订单时，同步从商家统一钱包扣回已结算货款（余额不足允许记为欠款并通知扫码还款）
+            // 管理端强制退款已送达订单时，按商家实际入账扣回（merchantIncome=0 时不再回退 payAmount），
+            // 并扣减该订单此前售后工单已扣金额，防止叠加重复扣款
             if ("ADMIN".equalsIgnoreCase(cancelBy) && walletService != null && order.getMerchantId() != null) {
-                BigDecimal deduct = order.getMerchantIncome() != null && order.getMerchantIncome().compareTo(BigDecimal.ZERO) > 0
-                        ? order.getMerchantIncome()
-                        : (order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount());
-                walletService.deductMerchantRefundAllowNegative(
-                        order.getMerchantId(), deduct, order.getId(), order.getOrderNo(),
-                        "平台管理端强制退款扣款（订单 " + order.getOrderNo() + "）");
+                BigDecimal baseIncome = order.getMerchantIncome() != null
+                        ? order.getMerchantIncome().max(BigDecimal.ZERO)
+                        : BigDecimal.ZERO;
+                BigDecimal already = walletService.sumRefundDeductedForOrder(order.getMerchantId(), order.getOrderNo());
+                BigDecimal deduct = baseIncome.subtract(already).max(BigDecimal.ZERO);
+                if (deduct.compareTo(BigDecimal.ZERO) > 0) {
+                    walletService.deductMerchantRefundAllowNegative(
+                            order.getMerchantId(), deduct, order.getId(), order.getOrderNo(),
+                            "平台管理端强制退款扣款（订单 " + order.getOrderNo() + "）");
+                }
             }
         }
         wsPusher.unwatchOrder(orderId);
@@ -1112,7 +1122,7 @@ public class OrderService {
 
     private Merchant requireMerchant(Long merchantId) {
         Merchant m = merchantMapper.selectById(merchantId);
-        if (m == null || m.getAuditStatus() != 1) throw new BizException("商家不存在或未过审");
+        if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus())) throw new BizException("商家不存在或未过审");
         return m;
     }
 
