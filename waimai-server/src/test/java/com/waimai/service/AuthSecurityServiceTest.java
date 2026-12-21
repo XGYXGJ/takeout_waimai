@@ -3,6 +3,8 @@ package com.waimai.service;
 import com.waimai.common.exception.BizException;
 import com.waimai.common.result.ResultCode;
 import com.waimai.common.util.JwtUtil;
+import com.waimai.entity.Merchant;
+import com.waimai.entity.Rider;
 import com.waimai.entity.User;
 import com.waimai.mapper.MerchantMapper;
 import com.waimai.mapper.RiderMapper;
@@ -171,5 +173,50 @@ class AuthSecurityServiceTest {
         when(tokenBlacklistService.isBlacklisted(refresh)).thenReturn(true);
         BizException ex = assertThrows(BizException.class, () -> authService.refresh(refresh));
         assertEquals(ResultCode.UNAUTHORIZED, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("审核驳回闭环: 已驳回(auditStatus=2)商家与骑手调用 refresh 返回 401 且不轮换签发新 Token")
+    void refresh_rejectsRejectedMerchantAndRiderWithoutRotatingToken() {
+        // 1) 已驳回商家
+        String merchantRefresh = jwtUtil.genRefreshToken(201L, "MERCHANT");
+        User merchantUser = new User();
+        merchantUser.setId(201L);
+        merchantUser.setRole("MERCHANT");
+        merchantUser.setStatus(1);
+        Merchant rejectedMerchant = new Merchant();
+        rejectedMerchant.setId(21L);
+        rejectedMerchant.setUserId(201L);
+        rejectedMerchant.setAuditStatus(2);
+        rejectedMerchant.setAuditRemark("证照过期");
+
+        when(tokenBlacklistService.isBlacklisted(merchantRefresh)).thenReturn(false);
+        when(tokenBlacklistService.isRevokedByPasswordChange(eq(201L), any())).thenReturn(false);
+        when(userMapper.selectById(201L)).thenReturn(merchantUser);
+        when(merchantMapper.selectOne(any())).thenReturn(rejectedMerchant);
+
+        BizException mEx = assertThrows(BizException.class, () -> authService.refresh(merchantRefresh));
+        assertEquals(ResultCode.UNAUTHORIZED, mEx.getCode());
+        verify(tokenBlacklistService, never()).blacklist(eq(merchantRefresh), any());
+
+        // 2) 已驳回骑手
+        String riderRefresh = jwtUtil.genRefreshToken(301L, "RIDER");
+        User riderUser = new User();
+        riderUser.setId(301L);
+        riderUser.setRole("RIDER");
+        riderUser.setStatus(1);
+        Rider rejectedRider = new Rider();
+        rejectedRider.setId(31L);
+        rejectedRider.setUserId(301L);
+        rejectedRider.setAuditStatus(2);
+
+        when(tokenBlacklistService.isBlacklisted(riderRefresh)).thenReturn(false);
+        when(tokenBlacklistService.isRevokedByPasswordChange(eq(301L), any())).thenReturn(false);
+        when(userMapper.selectById(301L)).thenReturn(riderUser);
+        when(riderMapper.selectOne(any())).thenReturn(rejectedRider);
+
+        BizException rEx = assertThrows(BizException.class, () -> authService.refresh(riderRefresh));
+        assertEquals(ResultCode.UNAUTHORIZED, rEx.getCode());
+        verify(tokenBlacklistService, never()).blacklist(eq(riderRefresh), any());
     }
 }

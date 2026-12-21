@@ -82,7 +82,14 @@ public class AdminService {
         if (m == null) throw new BizException("商户不存在");
         m.setAuditStatus(pass ? 1 : 2);
         m.setAuditRemark(remark);
+        if (!pass) {
+            m.setOpenStatus(0);
+        }
         merchantMapper.updateById(m);
+        if (!pass && m.getUserId() != null) {
+            tokenBlacklistService.revokeUserImmediately(m.getUserId());
+            com.waimai.websocket.WaimaiWsHandler.kickUser(m.getUserId(), "商户资质已被驳回，已强制退出登录");
+        }
         operationLogService.record("AUDIT_MERCHANT", "MERCHANT", id,
                 (pass ? "审核通过" : "审核驳回")
                         + (remark == null || remark.isBlank() ? "" : "：" + remark));
@@ -439,6 +446,10 @@ public class AdminService {
             r.setWorkStatus(0); // 驳回资质时强制切回休息态
         }
         riderMapper.updateById(r);
+        if (!pass && r.getUserId() != null) {
+            tokenBlacklistService.revokeUserImmediately(r.getUserId());
+            com.waimai.websocket.WaimaiWsHandler.kickUser(r.getUserId(), "骑手资质已被驳回，已强制退出登录");
+        }
         operationLogService.record("AUDIT_RIDER", "RIDER", id, pass ? "审核通过" : "审核驳回");
     }
 

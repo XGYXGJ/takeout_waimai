@@ -498,4 +498,63 @@ class DeepAuditSecurityAndMoneyFixTest {
         assertEquals(0, new BigDecimal("50.00").compareTo(deduct.getBalanceBefore()));
         assertEquals(0, BigDecimal.ZERO.compareTo(deduct.getBalanceAfter()));
     }
+
+    @Test
+    @DisplayName("审核驳回闭环: auditMerchant 与 auditRider 驳回后下线业务状态、吊销 Token 并下发 FORCE_LOGOUT 断开 WS")
+    void auditRejectForcesOfflineRevokesTokenAndKicksWebSocket() throws Exception {
+        AdminService adminService = new AdminService(
+                userMapper, merchantMapper, riderMapper, riderLocationMapper,
+                ordersMapper, orderItemMapper, orderStatusLogMapper, reviewMapper,
+                bidCampaignMapper, addressMapper, favoriteMapper, dishFavoriteMapper,
+                dishMapper, trafficMapper, orderService, pricingService,
+                recommendLogMapper, operationLogService, tokenBlacklistService);
+
+        // 1) 驳回已过审且营业中的商家
+        Merchant m = new Merchant();
+        m.setId(21L);
+        m.setUserId(201L);
+        m.setAuditStatus(1);
+        m.setOpenStatus(1);
+        when(merchantMapper.selectById(21L)).thenReturn(m);
+        WebSocketSession mWs = mock(WebSocketSession.class);
+        when(mWs.isOpen()).thenReturn(true);
+        WaimaiWsHandler.USER_SESSIONS.put(201L, mWs);
+
+        adminService.auditMerchant(21L, false, "违规");
+
+        assertEquals(2, m.getAuditStatus());
+        assertEquals(0, m.getOpenStatus());
+        verify(merchantMapper, times(1)).updateById(m);
+        verify(tokenBlacklistService, times(1)).revokeUserImmediately(201L);
+        ArgumentCaptor<org.springframework.web.socket.TextMessage> mMsg =
+                ArgumentCaptor.forClass(org.springframework.web.socket.TextMessage.class);
+        verify(mWs, times(1)).sendMessage(mMsg.capture());
+        assertTrue(mMsg.getValue().getPayload().contains("FORCE_LOGOUT"));
+        verify(mWs, times(1)).close(any(CloseStatus.class));
+        assertFalse(WaimaiWsHandler.USER_SESSIONS.containsKey(201L));
+
+        // 2) 驳回已过审且在线的骑手
+        Rider r = new Rider();
+        r.setId(31L);
+        r.setUserId(301L);
+        r.setAuditStatus(1);
+        r.setWorkStatus(1);
+        when(riderMapper.selectById(31L)).thenReturn(r);
+        WebSocketSession rWs = mock(WebSocketSession.class);
+        when(rWs.isOpen()).thenReturn(true);
+        WaimaiWsHandler.USER_SESSIONS.put(301L, rWs);
+
+        adminService.auditRider(31L, false);
+
+        assertEquals(2, r.getAuditStatus());
+        assertEquals(0, r.getWorkStatus());
+        verify(riderMapper, times(1)).updateById(r);
+        verify(tokenBlacklistService, times(1)).revokeUserImmediately(301L);
+        ArgumentCaptor<org.springframework.web.socket.TextMessage> rMsg =
+                ArgumentCaptor.forClass(org.springframework.web.socket.TextMessage.class);
+        verify(rWs, times(1)).sendMessage(rMsg.capture());
+        assertTrue(rMsg.getValue().getPayload().contains("FORCE_LOGOUT"));
+        verify(rWs, times(1)).close(any(CloseStatus.class));
+        assertFalse(WaimaiWsHandler.USER_SESSIONS.containsKey(301L));
+    }
 }

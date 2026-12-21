@@ -179,27 +179,32 @@ public class AuthService {
         if (user.getStatus() == 0) throw new BizException("账号已被封禁，请联系平台");
 
         // 商户与骑手须通过平台资质审核才可登录各自工作端
+        ensureAuditPassed(user, ResultCode.FORBIDDEN);
+
+        clearLoginFailCount(phone);
+        return issueLoginResult(user, remember);
+    }
+
+    /** 校验商户/骑手资质已审核通过；login 传 FORBIDDEN，refresh 传 UNAUTHORIZED 促使前端清空登录态 */
+    private void ensureAuditPassed(User user, int errorCode) {
         if ("MERCHANT".equals(user.getRole())) {
             Merchant m = merchantMapper.selectOne(new QueryWrapper<Merchant>().eq("user_id", user.getId()));
             if (m != null && (m.getAuditStatus() == null || m.getAuditStatus() == 0)) {
-                throw new BizException(ResultCode.FORBIDDEN, "您的商户入驻申请正在审核中，请等待平台管理员通过后再登录");
+                throw new BizException(errorCode, "您的商户入驻申请正在审核中，请等待平台管理员通过后再登录");
             }
             if (m != null && m.getAuditStatus() == 2) {
                 String reason = m.getAuditRemark() == null || m.getAuditRemark().isBlank() ? "" : "（原因：" + m.getAuditRemark() + "）";
-                throw new BizException(ResultCode.FORBIDDEN, "您的商户入驻申请已被驳回" + reason);
+                throw new BizException(errorCode, "您的商户入驻申请已被驳回" + reason);
             }
         } else if ("RIDER".equals(user.getRole())) {
             Rider r = riderMapper.selectOne(new QueryWrapper<Rider>().eq("user_id", user.getId()));
             if (r != null && (r.getAuditStatus() == null || r.getAuditStatus() == 0)) {
-                throw new BizException(ResultCode.FORBIDDEN, "您的骑手入驻申请正在审核中，请等待平台管理员通过后再登录");
+                throw new BizException(errorCode, "您的骑手入驻申请正在审核中，请等待平台管理员通过后再登录");
             }
             if (r != null && r.getAuditStatus() == 2) {
-                throw new BizException(ResultCode.FORBIDDEN, "您的骑手入驻申请已被驳回，请联系平台客服");
+                throw new BizException(errorCode, "您的骑手入驻申请已被驳回，请联系平台客服");
             }
         }
-
-        clearLoginFailCount(phone);
-        return issueLoginResult(user, remember);
     }
 
     private Map<String, Object> issueLoginResult(User user, boolean remember) {
@@ -401,6 +406,8 @@ public class AuthService {
         }
         User user = userMapper.selectById(uid);
         if (user == null || user.getStatus() == 0) throw new BizException(ResultCode.UNAUTHORIZED, "账号不可用");
+        // 复核商户/骑手审核状态，防止被驳回后继续通过 refreshToken 续签长达 30 天
+        ensureAuditPassed(user, ResultCode.UNAUTHORIZED);
         // 轮换作废旧 refreshToken，防止同一 refreshToken 被重复窃取重放
         tokenBlacklistService.blacklist(refreshToken, expiresAt);
         Map<String, Object> resp = new LinkedHashMap<>();
