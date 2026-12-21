@@ -61,6 +61,20 @@ public class TokenBlacklistService {
         }
     }
 
+    /** 账号被封禁时立即吊销该用户全部现有 Token（越过 1000ms 同秒容错窗口，零延迟生效） */
+    public void revokeUserImmediately(Long userId) {
+        if (userId == null) return;
+        try {
+            redis.opsForValue().set(
+                    PREFIX_PWD_AT + userId,
+                    String.valueOf(System.currentTimeMillis() + 2000L),
+                    PWD_RECORD_TTL
+            );
+        } catch (Exception e) {
+            log.warn("记录账号封禁吊销时间失败（已忽略）: {}", e.getMessage());
+        }
+    }
+
     /** 检查该用户的 Token 签发时间是否早于最近一次改密时间 */
     public boolean isRevokedByPasswordChange(Long userId, Date issuedAt) {
         if (userId == null || issuedAt == null) return false;

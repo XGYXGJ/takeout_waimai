@@ -766,9 +766,20 @@ public class AdminService {
         u.setStatus(status);
         userMapper.updateById(u);
         if (status == 0) {
-            // 封禁账号立即吊销历史 Token 并主动断开已建立的 WebSocket 连接
-            tokenBlacklistService.revokeUserBeforeNow(id);
-            com.waimai.websocket.WaimaiWsHandler.kickUser(id, "account banned");
+            // 1) 零延迟吊销历史 Token（绕过 1000ms 同秒容错窗口）
+            tokenBlacklistService.revokeUserImmediately(id);
+            // 2) 同步下线骑手/商户的业务在线状态（避免大屏仍统计在线或店铺仍显示营业中）
+            if ("RIDER".equalsIgnoreCase(u.getRole())) {
+                riderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Rider>()
+                        .set("work_status", 0)
+                        .eq("user_id", id));
+            } else if ("MERCHANT".equalsIgnoreCase(u.getRole())) {
+                merchantMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Merchant>()
+                        .set("open_status", 0)
+                        .eq("user_id", id));
+            }
+            // 3) 推送 FORCE_LOGOUT 并立刻断开 WebSocket，触发前端秒退登录页
+            com.waimai.websocket.WaimaiWsHandler.kickUser(id, "账号已被管理员封禁");
         }
         operationLogService.record("CHANGE_USER_STATUS", "USER", id,
                 "账号状态改为 " + status + (status == 0 ? "（封禁）" : "（正常）"));

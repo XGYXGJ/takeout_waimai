@@ -709,11 +709,11 @@ public class WalletService {
             if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
             BigDecimal before = safe(acc.getBalance());
             BigDecimal frozenPart = safe(trade.getWalletDeductAmount());
-            BigDecimal mid = before.add(amt);
 
             // 若扫码期间原售后工单已终态或关联订单已不可退款，严禁扣除退款金：解冻锁定的 walletPart 并将商家已付金额按 RECHARGE 退回钱包
             if (!ticketRefundable) {
-                BigDecimal finalBal = mid.add(frozenPart);
+                BigDecimal unlockedBase = before.add(frozenPart);
+                BigDecimal finalBal = unlockedBase.add(amt);
                 if (frozenPart.compareTo(BigDecimal.ZERO) > 0) {
                     accountMapper.update(null, new UpdateWrapper<WalletAccount>()
                             .setSql("balance = balance + " + amt.add(frozenPart).toPlainString()
@@ -726,7 +726,8 @@ public class WalletService {
                                     + ", total_recharge = total_recharge + " + amt.toPlainString())
                             .eq("id", acc.getId()));
                 }
-                insertLedger(acc, "RECHARGE", "IN", amt, before, mid, trade.getId(), trade.getTradeNo(),
+                // 流水记账按「解冻后基数 -> 最终余额」对齐，保证 balance_after - balance_before == amt 且与账户最终余额一致
+                insertLedger(acc, "RECHARGE", "IN", amt, unlockedBase, finalBal, trade.getId(), trade.getTradeNo(),
                         "原售后工单已关闭或订单不可退款，扫码补缴金额已退回钱包余额", "RECHARGE:" + trade.getId());
                 syncMerchantBalanceShadow(acc.getOwnerType(), acc.getOwnerId(), finalBal);
                 if (trade.getUserId() != null && trade.getUserId() > 0) {
@@ -759,10 +760,14 @@ public class WalletService {
                     .setSql(setSql.toString())
                     .eq("id", acc.getId()));
 
-            insertLedger(acc, "RECHARGE", "IN", amt, before, mid, trade.getId(), trade.getTradeNo(),
+            // 流水展示与提现核销保持统一口径：将已核销的冻结额还原入记账基数 preTotal，
+            // 使 RECHARGE (preTotal -> midTotal, +amt) 与 REFUND_DEDUCT (midTotal -> after, -totalRefund) 严格满足 before ± amount == after
+            BigDecimal preTotal = before.add(actualFrozen);
+            BigDecimal midTotal = preTotal.add(amt);
+            insertLedger(acc, "RECHARGE", "IN", amt, preTotal, midTotal, trade.getId(), trade.getTradeNo(),
                     "售后退款差额扫码补缴（订单 " + (trade.getRefNo() == null ? "" : trade.getRefNo()) + "）",
                     "RECHARGE:" + trade.getId());
-            insertLedger(acc, "REFUND_DEDUCT", "OUT", totalRefund, mid, after, trade.getRefId(), trade.getRefNo(),
+            insertLedger(acc, "REFUND_DEDUCT", "OUT", totalRefund, midTotal, after, trade.getRefId(), trade.getRefNo(),
                     "售后工单同意退款/赔付扣款（钱包 ¥" + frozenPart.toPlainString()
                             + " + 扫码补缴 ¥" + amt.toPlainString() + "）",
                     "REFUND_DEDUCT_TICKET:" + acc.getOwnerId() + ":" + trade.getRefId());

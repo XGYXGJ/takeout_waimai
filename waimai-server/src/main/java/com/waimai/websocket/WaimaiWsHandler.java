@@ -23,6 +23,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class WaimaiWsHandler extends TextWebSocketHandler {
 
+    private static final ObjectMapper STATIC_MAPPER = new ObjectMapper();
+    private static volatile WsPusher activeWsPusher;
+
     private final ObjectMapper mapper = new ObjectMapper();
     private final TrackService trackService;
     private final OrderService orderService;
@@ -32,6 +35,7 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
         this.trackService = trackService;
         this.orderService = orderService;
         this.wsPusher = wsPusher;
+        activeWsPusher = wsPusher;
     }
 
     // userId -> session（一个用户一处登录，重复登录顶号）
@@ -39,7 +43,12 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
     // orderId -> 订阅该订单骑手位置的用户集合
     public static final Map<Long, java.util.Set<Long>> ORDER_SUBSCRIBERS = new ConcurrentHashMap<>();
 
-    /** 主动踢出指定用户的在线 WebSocket 会话（如账号被管理员封禁时立即切断实时推送与上行） */
+    /**
+     * 主动踢出指定用户的在线 WebSocket 会话（如账号被管理员封禁时立即切断实时推送与上行）：
+     * 1) 先下发 FORCE_LOGOUT 消息帧通知前端立即清空登录态并跳回登录页；
+     * 2) 清理订单订阅与 WsPusher 观察者登记，避免提前 remove 导致 afterConnectionClosed 漏清；
+     * 3) 以 POLICY_VIOLATION (1008 / "account banned") 关闭连接兜底。
+     */
     public static void kickUser(Long userId, String reason) {
         if (userId == null) return;
         WebSocketSession s = USER_SESSIONS.remove(userId);
@@ -47,12 +56,24 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
             set.remove(userId);
             if (set.isEmpty()) ORDER_SUBSCRIBERS.remove(orderId, set);
         });
-        if (s != null && s.isOpen()) {
+        WsPusher pusher = activeWsPusher;
+        if (pusher != null) {
             try {
-                CloseStatus cs = (reason == null || reason.isBlank())
-                        ? CloseStatus.POLICY_VIOLATION
-                        : CloseStatus.POLICY_VIOLATION.withReason(reason);
-                s.close(cs);
+                pusher.unwatchAll(userId);
+            } catch (Exception ignored) { }
+        }
+        if (s != null && s.isOpen()) {
+            String msgText = (reason == null || reason.isBlank()) ? "账号已被管理员封禁" : reason;
+            try {
+                synchronized (s) {
+                    if (s.isOpen()) {
+                        s.sendMessage(new TextMessage(STATIC_MAPPER.writeValueAsString(
+                                Map.of("type", "FORCE_LOGOUT", "reason", msgText))));
+                    }
+                }
+            } catch (Exception ignored) { }
+            try {
+                s.close(CloseStatus.POLICY_VIOLATION.withReason("account banned"));
             } catch (Exception ignored) { }
         }
     }

@@ -1,6 +1,7 @@
 // WebSocket 客户端：Token 自动续期、指数退避重连、网络/切回恢复、心跳、类型化消息分发
 import {
   ensureFreshToken,
+  forceLogoutToLogin,
   getToken,
   isRefreshValid,
   isTokenExpired,
@@ -138,6 +139,11 @@ export class WsClient {
     sock.onmessage = (e) => {
       try {
         const msg = JSON.parse(e.data) as WsMessage;
+        if (msg.type === 'FORCE_LOGOUT') {
+          this.close();
+          forceLogoutToLogin(msg.reason || '账号已被管理员封禁，已强制退出登录');
+          return;
+        }
         (this.handlers.get(msg.type) || []).forEach((h) => h(msg));
       } catch {}
     };
@@ -150,11 +156,17 @@ export class WsClient {
         this.send({ type: 'SUBSCRIBE_ORDER', orderId: oid });
       });
     };
-    sock.onclose = () => {
+    sock.onclose = (ev) => {
       if (this.ws !== sock) return;
       this.ws = null;
       this.stopHeartbeat();
       if (this.closedByUser) return;
+      // 服务端以 1008 POLICY_VIOLATION + account banned 强制断开时，立即停止重连并踢回登录页
+      if (ev?.code === 1008 && (ev.reason === 'account banned' || ev.reason?.includes('封禁'))) {
+        this.close();
+        forceLogoutToLogin('账号已被管理员封禁，已强制退出登录');
+        return;
+      }
       this.scheduleReconnect();
     };
     sock.onerror = () => {

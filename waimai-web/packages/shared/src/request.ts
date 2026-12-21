@@ -279,6 +279,49 @@ function redirectToLogin() {
   window.location.href = loginPath;
 }
 
+let forceLogoutPending = false;
+
+/**
+ * 被管理员封禁或强制下线时立即清空本地凭证、弹出轻量提示并跳转登录页（四端通用）。
+ */
+export function forceLogoutToLogin(reason = '账号已被管理员封禁，已强制退出登录') {
+  clearAuth();
+  if (typeof window === 'undefined' || forceLogoutPending) return;
+  forceLogoutPending = true;
+  try {
+    window.dispatchEvent(new CustomEvent('waimai:force-logout', { detail: { reason } }));
+  } catch {}
+  try {
+    if (typeof document !== 'undefined' && document.body) {
+      const toast = document.createElement('div');
+      toast.textContent = reason;
+      Object.assign(toast.style, {
+        position: 'fixed',
+        top: '24px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: '99999',
+        padding: '10px 18px',
+        borderRadius: '999px',
+        background: 'rgba(220, 38, 38, 0.94)',
+        color: '#ffffff',
+        fontSize: '14px',
+        fontWeight: '600',
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22)',
+        backdropFilter: 'blur(12px)',
+        pointerEvents: 'none',
+        maxWidth: '90vw',
+        textAlign: 'center',
+      });
+      document.body.appendChild(toast);
+    }
+  } catch {}
+  window.setTimeout(() => {
+    forceLogoutPending = false;
+    redirectToLogin();
+  }, 650);
+}
+
 /** 业务错误：把后端 R.code 带出来，前端才能按错误类型分流处理（而不只是弹一句 msg） */
 export class ApiError extends Error {
   code: number;

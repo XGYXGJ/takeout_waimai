@@ -414,10 +414,10 @@ class DeepAuditSecurityAndMoneyFixTest {
         UserContext.set(1L, "ADMIN");
         assertThrows(BizException.class, () -> adminService.changeUserStatus(1L, 0));
 
-        // 封禁普通用户时吊销 Token 并踢出在线 WS
+        // 封禁普通用户时零延迟吊销 Token、下发 FORCE_LOGOUT 帧并踢出在线 WS
         User normal = new User();
         normal.setId(2L);
-        normal.setRole("USER");
+        normal.setRole("RIDER");
         normal.setStatus(1);
         when(userMapper.selectById(2L)).thenReturn(normal);
 
@@ -427,8 +427,75 @@ class DeepAuditSecurityAndMoneyFixTest {
 
         adminService.changeUserStatus(2L, 0);
 
-        verify(tokenBlacklistService, times(1)).revokeUserBeforeNow(2L);
+        verify(tokenBlacklistService, times(1)).revokeUserImmediately(2L);
+        verify(riderMapper, times(1)).update(isNull(), any());
+        ArgumentCaptor<org.springframework.web.socket.TextMessage> msgCap =
+                ArgumentCaptor.forClass(org.springframework.web.socket.TextMessage.class);
+        verify(wsSession, times(1)).sendMessage(msgCap.capture());
+        assertTrue(msgCap.getValue().getPayload().contains("FORCE_LOGOUT"));
         verify(wsSession, times(1)).close(any(CloseStatus.class));
         assertFalse(WaimaiWsHandler.USER_SESSIONS.containsKey(2L));
+    }
+
+    @Test
+    @DisplayName("补款回调流水口径: 冻结10元+扫码补缴40元+退款50元，两条流水前后余额严格满足 before±amount==after")
+    void refundMakeupLedgerBalanceMatchesFrozenAndRechargeAmounts() {
+        WalletService svc = new WalletService(
+                walletAccountMapper, walletLedgerMapper, walletTradeMapper,
+                merchantMapper, riderMapper, paymentClient, orderNoUtil, sysConfigService,
+                notificationService, imServiceProvider, walletSelfProvider);
+
+        ImService imSvc = mock(ImService.class);
+        when(imServiceProvider.getObject()).thenReturn(imSvc);
+        when(imSvc.lockAndCheckTicketRefundable(77L)).thenReturn(true);
+
+        WalletTrade trade = new WalletTrade();
+        trade.setId(901L);
+        trade.setTradeNo("WT202612219001");
+        trade.setAccountId(5L);
+        trade.setOwnerType(WalletService.OWNER_MERCHANT);
+        trade.setOwnerId(10L);
+        trade.setUserId(100L);
+        trade.setBizType(WalletService.BIZ_REFUND_MAKEUP);
+        trade.setStatus("CREATED");
+        trade.setAmount(new BigDecimal("40.00"));
+        trade.setActualAmount(new BigDecimal("50.00"));
+        trade.setWalletDeductAmount(new BigDecimal("10.00"));
+        trade.setRefId(77L);
+        trade.setRefNo("ORD777");
+        trade.setExtraNote("同意退款");
+
+        // 创建补款单后，原 10 元已转入 frozen_balance，可用 balance=0
+        WalletAccount acc = new WalletAccount();
+        acc.setId(5L);
+        acc.setOwnerType(WalletService.OWNER_MERCHANT);
+        acc.setOwnerId(10L);
+        acc.setUserId(100L);
+        acc.setBalance(BigDecimal.ZERO);
+        acc.setFrozenBalance(new BigDecimal("10.00"));
+
+        when(walletTradeMapper.selectOne(any())).thenReturn(trade);
+        when(paymentClient.verifyNotify("WT202612219001", null)).thenReturn(true);
+        when(walletTradeMapper.update(isNull(), any())).thenReturn(1);
+        when(walletAccountMapper.selectOne(any())).thenReturn(acc);
+        when(walletAccountMapper.update(isNull(), any())).thenReturn(1);
+
+        svc.handleNotify("WT202612219001");
+
+        ArgumentCaptor<WalletLedger> cap = ArgumentCaptor.forClass(WalletLedger.class);
+        verify(walletLedgerMapper, times(2)).insert(cap.capture());
+        List<WalletLedger> ledgers = cap.getAllValues();
+
+        WalletLedger recharge = ledgers.get(0);
+        assertEquals("RECHARGE", recharge.getBizType());
+        assertEquals(0, new BigDecimal("40.00").compareTo(recharge.getAmount()));
+        assertEquals(0, new BigDecimal("10.00").compareTo(recharge.getBalanceBefore()));
+        assertEquals(0, new BigDecimal("50.00").compareTo(recharge.getBalanceAfter()));
+
+        WalletLedger deduct = ledgers.get(1);
+        assertEquals("REFUND_DEDUCT", deduct.getBizType());
+        assertEquals(0, new BigDecimal("50.00").compareTo(deduct.getAmount()));
+        assertEquals(0, new BigDecimal("50.00").compareTo(deduct.getBalanceBefore()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(deduct.getBalanceAfter()));
     }
 }
