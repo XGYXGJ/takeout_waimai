@@ -68,11 +68,18 @@ public class AiService {
             throw new com.waimai.common.exception.BizException("消息不能为空");
         }
 
-        // 配额：每用户每日 50 次
+        // 配额：每用户每日 50 次（安全拆箱 + Redis 短暂抖动降级不阻断对话）
         String quotaKey = "ai:quota:" + userId + ":" + LocalDate.now();
-        long used = redis.opsForValue().increment(quotaKey);
-        if (used == 1) redis.expire(quotaKey, java.time.Duration.ofDays(1));
-        if (used > 50) throw new com.waimai.common.exception.BizException("今日 AI 客服使用次数已达上限");
+        try {
+            Long usedVal = redis.opsForValue().increment(quotaKey);
+            long used = usedVal == null ? 0L : usedVal;
+            if (used == 1L) redis.expire(quotaKey, java.time.Duration.ofDays(1));
+            if (used > 50L) throw new com.waimai.common.exception.BizException("今日 AI 客服使用次数已达上限");
+        } catch (com.waimai.common.exception.BizException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("ai quota check degraded (redis unavailable): {}", e.getMessage());
+        }
 
         ChatSession session = findOrCreateSession(userId);
         Map<String, Object> orderContext = buildOrderContext(userId);
@@ -901,9 +908,18 @@ public class AiService {
             ), true, 0.2, 100);
             JsonNode node = llmGateway.parseJson(raw);
             if (node != null && node.has("sentiment")) {
-                r.setSentiment(node.get("sentiment").asText("NEU"));
-                r.setSentimentScore(node.has("score")
-                        ? java.math.BigDecimal.valueOf(node.get("score").asDouble(0.5)) : null);
+                String s = node.get("sentiment").asText("NEU").trim().toUpperCase();
+                if (!Set.of("POS", "NEU", "NEG").contains(s)) s = "NEU";
+                r.setSentiment(s);
+                if (node.has("score")) {
+                    double rawScore = node.get("score").asDouble(0.5);
+                    if (!Double.isFinite(rawScore)) rawScore = 0.5;
+                    double clamped = Math.max(0.0, Math.min(1.0, rawScore));
+                    r.setSentimentScore(java.math.BigDecimal.valueOf(clamped)
+                            .setScale(2, java.math.RoundingMode.HALF_UP));
+                } else {
+                    r.setSentimentScore(null);
+                }
                 reviewMapper.updateById(r);
             }
         } catch (Exception e) {

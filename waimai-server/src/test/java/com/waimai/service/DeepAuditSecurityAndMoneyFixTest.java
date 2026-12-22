@@ -676,4 +676,137 @@ class DeepAuditSecurityAndMoneyFixTest {
         verify(orderStatusLogMapper, times(2)).insert(any());
         verify(wsPusher, times(1)).pushOrderStatus(1002L, 902L, "ORD902", "ACCEPTED", "DELIVERING");
     }
+
+    @Test
+    @DisplayName("P1-3: COMPENSATE 赔付工单受订单累计退赔上限约束，防止超额扣减商家钱包")
+    void compensateTicketRespectsCumulativeRefundCap() {
+        ImService imService = new ImService(
+                imSessionMapper, imMessageMapper, imTicketMapper, ordersMapper, orderItemMapper,
+                merchantMapper, riderMapper, userMapper, notificationService, wsPusher,
+                sysConfigService, orderServiceProvider);
+        ReflectionTestUtils.setField(imService, "walletService", walletService);
+
+        Merchant m = new Merchant();
+        m.setId(10L);
+        m.setUserId(20L);
+        when(merchantMapper.selectOne(any())).thenReturn(m);
+
+        ImTicket ticket = new ImTicket();
+        ticket.setId(601L);
+        ticket.setOrderId(701L);
+        ticket.setMerchantId(10L);
+        ticket.setType("COMPENSATE");
+        ticket.setAmount(new BigDecimal("40.00"));
+        ticket.setStatus("PENDING");
+        when(imTicketMapper.selectOne(any())).thenReturn(ticket);
+
+        Orders ord = new Orders();
+        ord.setId(701L);
+        ord.setOrderNo("ORD701");
+        ord.setStatus("DELIVERED");
+        ord.setPayAmount(new BigDecimal("100.00"));
+        ord.setMerchantIncome(new BigDecimal("85.00"));
+        when(ordersMapper.selectById(701L)).thenReturn(ord);
+        // 历史已退赔 60 元，剩余可赔付上限仅 25 元，本次请求 40 元应被拦截
+        when(walletService.sumRefundDeductedForOrder(10L, "ORD701")).thenReturn(new BigDecimal("60.00"));
+
+        com.waimai.dto.WebDTO.ImTicketHandleReq req = new com.waimai.dto.WebDTO.ImTicketHandleReq();
+        req.setAction("APPROVED");
+        req.setReply("同意赔付");
+
+        BizException ex = assertThrows(BizException.class, () -> imService.handleTicket(20L, 601L, req));
+        assertTrue(ex.getMessage().contains("累计退赔金额不能超过上限"));
+        verify(walletService, never()).tryDeductMerchantRefund(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("P1-5: 在途订单退款后自动重算骑手 work_status 为空闲(1)并推送取消通知")
+    void refundInFlightOrderResetsRiderWorkStatusAndNotifiesRider() {
+        OrderService svc = new OrderService(
+                ordersMapper, orderItemMapper, orderStatusLogMapper, merchantMapper, dishMapper,
+                addressMapper, userMapper, riderMapper, paymentMapper, null, reviewMapper,
+                null, null, null, couponService, null, pricingService, notificationService,
+                null, wsPusher, orderNoUtil, paymentClient, redis, null, null, sysConfigService);
+
+        Orders delivering = new Orders();
+        delivering.setId(910L);
+        delivering.setOrderNo("ORD910");
+        delivering.setUserId(1010L);
+        delivering.setMerchantId(10L);
+        delivering.setRiderId(88L);
+        delivering.setPayAmount(new BigDecimal("32.00"));
+        delivering.setStatus("DELIVERING");
+        when(ordersMapper.selectById(910L)).thenReturn(delivering);
+        when(ordersMapper.update(isNull(), any())).thenReturn(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of());
+        when(paymentMapper.selectOne(any())).thenReturn(null);
+
+        Rider busyRider = new Rider();
+        busyRider.setId(88L);
+        busyRider.setUserId(3088L);
+        busyRider.setWorkStatus(2); // WORK_BUSY
+        when(riderMapper.selectById(88L)).thenReturn(busyRider);
+        when(ordersMapper.selectCount(any())).thenReturn(0L);
+
+        svc.refundOrder(910L, "admin:1", "ADMIN", "异常取消", true);
+
+        ArgumentCaptor<Rider> riderCap = ArgumentCaptor.forClass(Rider.class);
+        verify(riderMapper, times(1)).updateById(riderCap.capture());
+        assertEquals(1, riderCap.getValue().getWorkStatus());
+        verify(wsPusher, times(1)).pushOrderStatus(3088L, 910L, "ORD910", "DELIVERING", "REFUNDED");
+        verify(notificationService, times(1)).notify(eq(3088L), eq("ORDER_STATUS"), eq("配送订单已退款取消"), anyString());
+    }
+
+    @Test
+    @DisplayName("P1-8: cancelOnTimeout 对照动态 sys_config 复核，未达最新超时阈值时忽略提前到达的 MQ 死信")
+    void cancelOnTimeoutRespectsDynamicSysConfigPayTimeout() {
+        OrderService svc = new OrderService(
+                ordersMapper, orderItemMapper, orderStatusLogMapper, merchantMapper, dishMapper,
+                addressMapper, userMapper, riderMapper, paymentMapper, null, reviewMapper,
+                null, null, null, couponService, null, pricingService, notificationService,
+                null, wsPusher, orderNoUtil, paymentClient, redis, null, null, sysConfigService);
+
+        Orders recent = new Orders();
+        recent.setId(920L);
+        recent.setOrderNo("ORD920");
+        recent.setUserId(1020L);
+        recent.setStatus("PENDING_PAYMENT");
+        // 下单仅 16 分钟，管理员把超时配置调大到了 30 分钟
+        recent.setCreatedAt(java.time.LocalDateTime.now().minusMinutes(16));
+        when(ordersMapper.selectById(920L)).thenReturn(recent);
+        when(sysConfigService.getInt(eq("order.pay_timeout_minutes"), anyInt())).thenReturn(30);
+
+        svc.cancelOnTimeout(920L);
+
+        verify(ordersMapper, never()).update(isNull(), any());
+        verify(wsPusher, never()).pushOrderStatus(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("P2 避坑验证: TrackService.archive 在 pickupTime 已写入后仍按 acceptTime 保留取餐前轨迹")
+    void trackArchivePreservesPrePickupPointsAfterPickupTimeWritten() {
+        com.waimai.mapper.RiderLocationMapper locMapper = mock(com.waimai.mapper.RiderLocationMapper.class);
+        org.springframework.data.redis.core.ZSetOperations<String, String> zsetOps = mock(org.springframework.data.redis.core.ZSetOperations.class);
+        when(redis.opsForZSet()).thenReturn(zsetOps);
+
+        TrackService trackSvc = new TrackService(redis, riderMapper, locMapper, ordersMapper, wsPusher);
+        java.time.LocalDateTime acceptAt = java.time.LocalDateTime.now().minusMinutes(10);
+        java.time.LocalDateTime pickupAt = java.time.LocalDateTime.now();
+        Orders order = new Orders();
+        order.setId(930L);
+        order.setAcceptTime(acceptAt);
+        order.setPickupTime(pickupAt);
+        when(ordersMapper.selectById(930L)).thenReturn(order);
+        when(locMapper.selectOne(any())).thenReturn(null);
+
+        // 取餐前 3 分钟上报的轨迹点（位于 acceptTime 与 pickupTime 之间）
+        long prePickupMs = pickupAt.minusMinutes(3).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        org.springframework.data.redis.core.ZSetOperations.TypedTuple<String> pt =
+                new org.springframework.data.redis.core.DefaultTypedTuple<>("113.3100,23.1200", (double) prePickupMs);
+        when(zsetOps.rangeWithScores("rider:track:55", 0, -1)).thenReturn(java.util.Set.of(pt));
+
+        int archived = trackSvc.archive(55L, 930L);
+        assertEquals(1, archived);
+        verify(locMapper, times(1)).insert(any(com.waimai.entity.RiderLocation.class));
+    }
 }

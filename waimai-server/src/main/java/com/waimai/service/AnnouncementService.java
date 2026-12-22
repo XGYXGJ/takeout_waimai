@@ -193,7 +193,13 @@ public class AnnouncementService {
     /** 标记已读，并可选永久不再弹出 */
     public void ack(Long userId, Long announcementId, boolean dismissPopup) {
         PlatformAnnouncement a = announcementMapper.selectById(announcementId);
-        if (a == null) throw new BizException("公告不存在");
+        if (a == null || !Integer.valueOf(1).equals(a.getStatus())) {
+            throw new BizException("公告不存在或已下架");
+        }
+        String role = roleOf(userId);
+        if (!matchesRole(a.getTargetRoles(), role)) {
+            throw new BizException("无权访问该公告");
+        }
         AnnouncementRead exist = readMapper.selectOne(new QueryWrapper<AnnouncementRead>()
                 .eq("announcement_id", announcementId).eq("user_id", userId));
         LocalDateTime now = LocalDateTime.now();

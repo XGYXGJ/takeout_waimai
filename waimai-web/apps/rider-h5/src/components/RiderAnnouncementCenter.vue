@@ -13,7 +13,7 @@
           <span class="rann-time">{{ formatTime(currentPopup.publishedAt || currentPopup.createdAt) }}</span>
         </div>
         <div class="rann-title-row">
-          <van-tag v-if="currentPopup.isPinned === 1" type="danger" size="small">置顶</van-tag>
+          <van-tag v-if="(currentPopup.pinned ?? currentPopup.isPinned) === 1" type="danger" size="small">置顶</van-tag>
           <van-tag :type="levelTagType(currentPopup.level)" size="small">{{ levelLabel(currentPopup.level) }}</van-tag>
           <h3 class="rann-title">{{ currentPopup.title }}</h3>
         </div>
@@ -97,7 +97,7 @@
         <div class="rinbox-card-top">
           <div class="rinbox-card-tags">
             <span v-if="!item.isRead" class="rinbox-dot"></span>
-            <van-tag v-if="item.isPinned === 1" type="danger" size="small">置顶</van-tag>
+            <van-tag v-if="(item.pinned ?? item.isPinned) === 1" type="danger" size="small">置顶</van-tag>
             <van-tag :type="levelTagType(item.level)" size="small">{{ levelLabel(item.level) }}</van-tag>
           </div>
           <span class="rinbox-time">{{ formatTime(item.publishedAt || item.createdAt) }}</span>

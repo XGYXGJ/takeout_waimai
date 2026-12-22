@@ -10,7 +10,8 @@ COPY waimai-server/src ./waimai-server/src
 RUN mvn -pl waimai-server -am package -DskipTests -q
 
 FROM eclipse-temurin:17-jre
+ENV TZ=Asia/Shanghai
 WORKDIR /app
 COPY --from=build /build/waimai-server/target/*.jar app.jar
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-Duser.timezone=Asia/Shanghai", "-jar", "app.jar"]

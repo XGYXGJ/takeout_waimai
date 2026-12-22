@@ -171,12 +171,15 @@ public class TrackService {
         return batch.size();
     }
 
-    /** 本单开始配送的时间（取最早的状态时间）；取不到就退化成 0，不拦 */
+    /**
+     * 本单轨迹起点时间（优先取最早的接单/下单时间，不再优先取 pickupTime，
+     * 避免先写入 pickupTime 再归档时把「骑手到店取餐前」的轨迹点全部裁剪掉）。
+     */
     private long orderStartMs(Orders order) {
         if (order == null) return 0L;
-        LocalDateTime t = order.getPickupTime() != null ? order.getPickupTime()
-                : order.getAcceptTime() != null ? order.getAcceptTime()
-                : order.getCreatedAt();
+        LocalDateTime t = order.getAcceptTime() != null ? order.getAcceptTime()
+                : order.getCreatedAt() != null ? order.getCreatedAt()
+                : order.getPickupTime();
         if (t == null) return 0L;
         return t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
     }

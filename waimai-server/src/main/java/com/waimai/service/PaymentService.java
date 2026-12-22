@@ -36,7 +36,7 @@ public class PaymentService {
      */
     @Transactional
     public Map<String, Object> precreate(Long userId, Long orderId) {
-        Orders order = orderService.requireOwned(orderId, userId);
+        Orders order = orderService.requireOwnedForUpdate(orderId, userId);
         if (!"PENDING_PAYMENT".equals(order.getStatus())) {
             throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更（可能已支付或超时取消）");
         }
@@ -81,16 +81,33 @@ public class PaymentService {
             // Mock 失败率演示：支付单保持 CREATED，收银台可重试
             throw new BizException(ResultCode.BIZ_ERROR, "模拟支付失败，请重试");
         }
-        // 先抢占订单状态机：抢不到说明刚好被 MQ 超时取消，支付单置 CLOSED
+        // 先抢占订单状态机：抢不到说明刚好被 MQ 超时取消，或另一并发回调已抢先支付成功
         if (!orderService.transit(p.getOrderId(), "PENDING_PAYMENT", "PAID", "pay:" + tradeNo)) {
-            p.setStatus("CLOSED");
-            p.setFailReason("订单已超时取消或状态变更");
-            paymentMapper.updateById(p);
+            int closed = paymentMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Payment>()
+                            .set("status", "CLOSED")
+                            .set("fail_reason", "订单已超时取消或状态变更")
+                            .eq("id", p.getId())
+                            .eq("status", "CREATED"));
+            if (closed == 0) {
+                Payment latest = paymentMapper.selectById(p.getId());
+                if (latest != null && "SUCCESS".equals(latest.getStatus())) {
+                    log.info("[Pay] 并发回调对方已成功，幂等返回 tradeNo={}", tradeNo);
+                    return;
+                }
+            }
             throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单已超时取消");
         }
-        p.setStatus("SUCCESS");
-        p.setPayTime(LocalDateTime.now());
-        paymentMapper.updateById(p);
+        int updated = paymentMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Payment>()
+                        .set("status", "SUCCESS")
+                        .set("pay_time", LocalDateTime.now())
+                        .eq("id", p.getId())
+                        .eq("status", "CREATED"));
+        if (updated == 0) {
+            log.info("[Pay] 支付单状态已被并发更新，幂等返回 tradeNo={}", tradeNo);
+            return;
+        }
         orderService.afterPaid(p.getOrderId());
         log.info("[Pay] 支付成功 tradeNo={} orderId={}", tradeNo, p.getOrderId());
     }

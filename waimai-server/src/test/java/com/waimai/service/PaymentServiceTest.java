@@ -48,11 +48,13 @@ class PaymentServiceTest {
     void setUp() {
         paymentService = new PaymentService(paymentMapper, paymentClient, orderService);
         when(orderService.requireOwned(ORDER_ID, USER_ID)).thenReturn(pendingOrder());
+        when(orderService.requireOwnedForUpdate(ORDER_ID, USER_ID)).thenReturn(pendingOrder());
         when(paymentClient.precreate(any())).thenReturn(TRADE_NO);
         when(paymentClient.payUrl(anyString())).thenReturn("http://192.168.1.5:5173/pay/cashier/" + TRADE_NO);
         when(paymentMapper.selectOne(any(QueryWrapper.class))).thenReturn(null);
         when(paymentMapper.insert(any(Payment.class))).thenReturn(1);
         when(paymentMapper.updateById(any(Payment.class))).thenReturn(1);
+        when(paymentMapper.update(isNull(), any())).thenReturn(1);
     }
 
     private Orders pendingOrder() {
@@ -116,7 +118,7 @@ class PaymentServiceTest {
     void precreate_rejectsNonPendingOrder() {
         Orders paid = pendingOrder();
         paid.setStatus("PAID");
-        when(orderService.requireOwned(ORDER_ID, USER_ID)).thenReturn(paid);
+        when(orderService.requireOwnedForUpdate(ORDER_ID, USER_ID)).thenReturn(paid);
 
         assertThrows(BizException.class, () -> paymentService.precreate(USER_ID, ORDER_ID));
         verify(paymentMapper, never()).insert(any(Payment.class));
@@ -125,7 +127,7 @@ class PaymentServiceTest {
     /* ==================== handleNotify（网关回调） ==================== */
 
     @Test
-    @DisplayName("回调成功：订单迁移 PAID + 支付单 SUCCESS + 触发 afterPaid 商户通知")
+    @DisplayName("回调成功：订单迁移 PAID + 条件更新支付单 SUCCESS + 触发 afterPaid 商户通知")
     void handleNotify_success() {
         Payment p = existingCreated();
         when(paymentMapper.selectOne(any(QueryWrapper.class))).thenReturn(p);
@@ -134,10 +136,10 @@ class PaymentServiceTest {
 
         paymentService.handleNotify(TRADE_NO);
 
-        ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
-        verify(paymentMapper).updateById(captor.capture());
-        assertEquals("SUCCESS", captor.getValue().getStatus());
-        assertNotNull(captor.getValue().getPayTime());
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Payment>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper.class);
+        verify(paymentMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("status") && captor.getValue().getSqlSet().contains("pay_time"));
         verify(orderService).afterPaid(ORDER_ID);
     }
 
@@ -178,7 +180,7 @@ class PaymentServiceTest {
     }
 
     @Test
-    @DisplayName("状态机竞态：回调到达时订单刚被超时取消 → 支付单置 CLOSED，订单不迁移")
+    @DisplayName("状态机竞态：回调到达时订单刚被超时取消 → 条件更新支付单置 CLOSED，订单不迁移")
     void handleNotify_raceWithTimeout_marksClosed() {
         Payment p = existingCreated();
         when(paymentMapper.selectOne(any(QueryWrapper.class))).thenReturn(p);
@@ -186,10 +188,28 @@ class PaymentServiceTest {
         when(orderService.transit(ORDER_ID, "PENDING_PAYMENT", "PAID", "pay:" + TRADE_NO)).thenReturn(false);
 
         assertThrows(BizException.class, () -> paymentService.handleNotify(TRADE_NO));
-        ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
-        verify(paymentMapper).updateById(captor.capture());
-        assertEquals("CLOSED", captor.getValue().getStatus());
-        assertNotNull(captor.getValue().getFailReason());
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Payment>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper.class);
+        verify(paymentMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("status") && captor.getValue().getSqlSet().contains("fail_reason"));
+        verify(orderService, never()).afterPaid(any());
+    }
+
+    @Test
+    @DisplayName("P1-2: 并发回调输家不得把已 SUCCESS 的支付单覆写为 CLOSED，应幂等返回")
+    void handleNotify_concurrentWinnerAlreadySuccess_idempotentReturn() {
+        Payment p = existingCreated();
+        when(paymentMapper.selectOne(any(QueryWrapper.class))).thenReturn(p);
+        when(paymentClient.verifyNotify(TRADE_NO, null)).thenReturn(true);
+        when(orderService.transit(ORDER_ID, "PENDING_PAYMENT", "PAID", "pay:" + TRADE_NO)).thenReturn(false);
+        // 条件更新 WHERE id=? AND status='CREATED' 受影响行数为 0（已被并发胜者改为 SUCCESS）
+        when(paymentMapper.update(isNull(), any())).thenReturn(0);
+        Payment winner = existingCreated();
+        winner.setStatus("SUCCESS");
+        when(paymentMapper.selectById(1L)).thenReturn(winner);
+
+        assertDoesNotThrow(() -> paymentService.handleNotify(TRADE_NO));
+        verify(paymentMapper, never()).updateById(any(Payment.class));
         verify(orderService, never()).afterPaid(any());
     }
 

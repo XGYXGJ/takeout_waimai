@@ -65,6 +65,9 @@ public class BidHallService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private NotificationService notificationService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.beans.factory.ObjectProvider<BidHallService> selfProvider;
+
     /** 进程内一次性标记：避免每次首页请求重复扫表补全历史空城市 */
     private volatile boolean cityBackfilled = false;
     /** 按 weekKey 维度的互斥锁，防止换周瞬间并发结算撞 uk_week_city_rank */
@@ -254,7 +257,8 @@ public class BidHallService {
                             Long cityOfferCnt = offerMapper.selectCount(new QueryWrapper<HallOffer>()
                                     .eq("week_key", curWeek).eq("city", targetCity));
                             if (cityOfferCnt != null && cityOfferCnt > 0) {
-                                settleWeek(curWeek);
+                                BidHallService self = selfProvider != null ? selfProvider.getIfAvailable() : null;
+                                (self != null ? self : this).settleWeek(curWeek);
                             }
                         }
                         settledWeekCities.add(cacheKey);
@@ -274,7 +278,8 @@ public class BidHallService {
                                     .filter(c -> c != null && !c.isBlank())
                                     .collect(Collectors.toSet());
                             if (!winnerCities.containsAll(offerCities)) {
-                                settleWeek(curWeek);
+                                BidHallService self = selfProvider != null ? selfProvider.getIfAvailable() : null;
+                                (self != null ? self : this).settleWeek(curWeek);
                             }
                             for (String c : offerCities) {
                                 settledWeekCities.add(curWeek + ":" + c);

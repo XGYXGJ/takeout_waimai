@@ -160,16 +160,24 @@ public class RiderService {
      *
      * <p>{@code work_status} 由 {@link #refreshWorkStatus} 按「手上有几个在途单」重算，
      * 而不是在这里硬编码 —— 硬编码会在「同时接两单、送完其中一单」时误判为空闲。
+     * <p>加事务并 {@code FOR UPDATE} 锁定骑手行，串行化同一骑手的并发抢单，防止突破 {@code max_in_flight_orders} 上限。
      */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void grab(Long userId, Long orderId) {
         Rider r = riderOf(userId);
+        Long riderId = r.getId();
+        Rider locked = riderMapper.selectOne(new QueryWrapper<Rider>()
+                .eq("id", riderId)
+                .last("FOR UPDATE"));
+        if (locked != null) {
+            r = locked;
+        }
         if (r.getAuditStatus() == null || r.getAuditStatus() != 1) {
             throw new BizException(ResultCode.FORBIDDEN, "骑手资质尚未审核通过，暂不可抢单");
         }
         if (r.getWorkStatus() == null || r.getWorkStatus() == WORK_REST) {
             throw new BizException(ResultCode.FORBIDDEN, "当前处于休息状态，请先上线后再抢单");
         }
-        Long riderId = r.getId();
         int maxInFlight = sysConfigService == null
                 ? DEFAULT_MAX_IN_FLIGHT_ORDERS
                 : Math.max(1, sysConfigService.getInt("rider.max_in_flight_orders", DEFAULT_MAX_IN_FLIGHT_ORDERS));
@@ -197,17 +205,35 @@ public class RiderService {
         refreshWorkStatus(riderId);
         // 商家从此也能看到骑手位置（接单即登记，之后每次广播都会推给它）
         Orders order = ordersMapper.selectById(orderId);
+        Long merchantUserId = null;
         if (order != null && order.getMerchantId() != null) {
             Merchant merchant = merchantMapper.selectById(order.getMerchantId());
             if (merchant != null && merchant.getUserId() != null) {
-                wsPusher.watchRiderLocation(orderId, merchant.getUserId());
+                merchantUserId = merchant.getUserId();
             }
         }
-        announceLocation(userId, orderId);
-        // 异步规划骑行路线（商家→收货地址），交由 Spring 托管线程池执行，结果缓存 Redis 供前端模拟骑行使用
+        final Long watchMerchantUserId = merchantUserId;
         final Orders orderForRoute = order;
         final Long orderIdForRoute = orderId;
-        applicationTaskExecutor.execute(() -> planRouteAsync(orderIdForRoute, orderForRoute));
+        Runnable afterCommitAction = () -> {
+            if (watchMerchantUserId != null) {
+                wsPusher.watchRiderLocation(orderIdForRoute, watchMerchantUserId);
+            }
+            announceLocation(userId, orderIdForRoute);
+            // 异步规划骑行路线（商家→收货地址），交由 Spring 托管线程池执行，结果缓存 Redis 供前端模拟骑行使用
+            applicationTaskExecutor.execute(() -> planRouteAsync(orderIdForRoute, orderForRoute));
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            afterCommitAction.run();
+                        }
+                    });
+        } else {
+            afterCommitAction.run();
+        }
     }
 
     /** Redis key 格式：delivery:route:{orderId}，TTL 4 小时 */
@@ -256,7 +282,7 @@ public class RiderService {
         }
     }
 
-    /** 取餐：先校验订单处于备餐中/待取餐状态并归档取餐前轨迹，再写入 pickupTime，避免失败调用污染归档 */
+    /** 取餐：先原子校验并推进订单状态，成功后再归档轨迹（TrackService 按 acceptTime 裁剪，不会因 pickupTime 过滤取餐前轨迹） */
     public void pickup(Long userId, Long orderId) {
         Long riderId = riderIdOf(userId);
         Orders order = ordersMapper.selectById(orderId);
@@ -266,8 +292,8 @@ public class RiderService {
         if (!"ACCEPTED".equals(order.getStatus()) && !"WAITING_PICKUP".equals(order.getStatus())) {
             throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更，无法取餐");
         }
-        trackService.archive(riderId, orderId);
         orderService.pickup(orderId, riderId);
+        trackService.archive(riderId, orderId);
         refreshWorkStatus(riderId);
         announceLocation(userId, orderId);
     }

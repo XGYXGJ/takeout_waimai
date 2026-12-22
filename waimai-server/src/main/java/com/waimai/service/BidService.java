@@ -224,18 +224,27 @@ public class BidService {
     }
 
     public void updateStatus(Long merchantUserId, Long id, Integer status) {
-        Long merchantId = merchantIdOf(merchantUserId);
+        if (status == null || (status != 0 && status != 1)) {
+            throw new BizException(ResultCode.PARAM_ERROR, "投放状态仅支持 0（暂停）或 1（投放中）");
+        }
+        Merchant merchant = merchantOf(merchantUserId);
+        if (status == 1 && (merchant.getAuditStatus() == null || merchant.getAuditStatus() != 1)) {
+            throw new BizException(ResultCode.FORBIDDEN, "商家未通过平台审核，暂不能开启投放计划");
+        }
         BidCampaign c = campaignMapper.selectById(id);
-        if (c == null || !c.getMerchantId().equals(merchantId)) throw new BizException("投放计划不存在");
+        if (c == null || !c.getMerchantId().equals(merchant.getId())) throw new BizException("投放计划不存在");
         c.setStatus(status);
         campaignMapper.updateById(c);
     }
 
     /** 商户修改投放计划：仅允许调整关键词、日预算与投放有效期（单次点击价由平台统一控制） */
     public void updateCampaign(Long merchantUserId, Long id, WebDTO.BidCampaignReq req) {
-        Long merchantId = merchantIdOf(merchantUserId);
+        Merchant merchant = merchantOf(merchantUserId);
+        if (merchant.getAuditStatus() == null || merchant.getAuditStatus() != 1) {
+            throw new BizException(ResultCode.FORBIDDEN, "商家未通过平台审核，暂不能修改投放计划");
+        }
         BidCampaign c = campaignMapper.selectById(id);
-        if (c == null || !c.getMerchantId().equals(merchantId)) throw new BizException("投放计划不存在");
+        if (c == null || !c.getMerchantId().equals(merchant.getId())) throw new BizException("投放计划不存在");
         if (req == null) throw new BizException("参数不能为空");
 
         BigDecimal unitBid = platformUnitBid();

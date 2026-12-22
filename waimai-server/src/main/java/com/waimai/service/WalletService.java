@@ -367,13 +367,15 @@ public class WalletService {
     public boolean tryDeductMerchantRefund(Long merchantId, BigDecimal amount, Long refId, String refNo, String remark) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return true;
         String idemKey = "REFUND_DEDUCT_TICKET:" + merchantId + ":" + refId;
-        Long exists = ledgerMapper.selectCount(new QueryWrapper<WalletLedger>()
-                .eq("idempotent_key", idemKey));
-        if (exists != null && exists > 0) return true;
 
         WalletAccount accRef = getOrCreateMerchantWallet(merchantId);
         WalletAccount acc = lockAccount(accRef.getId());
         if (acc == null) acc = accRef;
+
+        // 幂等检查必须在钱包行锁内执行，避免并发重复调用穿透后撞唯一键报 500
+        Long exists = ledgerMapper.selectCount(new QueryWrapper<WalletLedger>()
+                .eq("idempotent_key", idemKey));
+        if (exists != null && exists > 0) return true;
 
         BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
         int affected = accountMapper.update(null, new UpdateWrapper<WalletAccount>()

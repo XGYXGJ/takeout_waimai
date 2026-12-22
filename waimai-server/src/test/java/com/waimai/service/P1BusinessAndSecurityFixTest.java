@@ -139,7 +139,7 @@ class P1BusinessAndSecurityFixTest {
     }
 
     @Test
-    @DisplayName("P1-A.2: 取餐先归档再改 pickupTime；送达先广播最终坐标再 unwatchOrder")
+    @DisplayName("P1-A.2 & P2: 取餐先原子推进状态再归档（防失败污染）；送达先广播最终坐标再 unwatchOrder")
     void pickupAndDeliverCallOrdering() {
         RiderService svc = new RiderService(
                 riderMapper, ordersMapper, orderItemMapper, merchantMapper,
@@ -160,9 +160,9 @@ class P1BusinessAndSecurityFixTest {
         when(trackService.latest(9L)).thenReturn(Map.of("lng", 113.31, "lat", 23.12));
 
         svc.pickup(90L, 301L);
-        InOrder pickupOrder = inOrder(trackService, orderService);
-        pickupOrder.verify(trackService).archive(9L, 301L);
+        InOrder pickupOrder = inOrder(orderService, trackService);
         pickupOrder.verify(orderService).pickup(301L, 9L);
+        pickupOrder.verify(trackService).archive(9L, 301L);
 
         clearInvocations(wsPusher);
         svc.deliver(90L, 301L);

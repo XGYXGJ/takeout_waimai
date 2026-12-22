@@ -34,12 +34,16 @@ public class ReviewService {
     private final MerchantService merchantService;
     private final MerchantMapper merchantMapper;
 
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void submit(Long userId, Long orderId, WebDTO.ReviewReq req) {
-        Orders o = ordersMapper.selectById(orderId);
+        Orders o = ordersMapper.selectOne(new QueryWrapper<Orders>()
+                .eq("id", orderId)
+                .last("FOR UPDATE"));
+        if (o == null) o = ordersMapper.selectById(orderId);
         if (o == null || !o.getUserId().equals(userId)) throw new BizException("订单不存在");
         if (!"DELIVERED".equals(o.getStatus())) throw new BizException("订单未完成，无法评价");
         Long existing = reviewMapper.selectCount(new QueryWrapper<Review>().eq("order_id", orderId));
-        if (existing > 0) throw new BizException("该订单已评价");
+        if (existing != null && existing > 0) throw new BizException("该订单已评价");
 
         int ratingVal = req.getRating() == null ? 5 : req.getRating();
         if (ratingVal < 1 || ratingVal > 5) {
@@ -56,8 +60,19 @@ public class ReviewService {
         reviewMapper.insert(r);
         refreshMerchantRating(o.getMerchantId());
 
-        // 异步情感分析
-        aiService.analyzeSentimentAsync(r.getId());
+        // 异步情感分析（确保事务提交后再触发，避免异步线程查不到未提交的评价记录）
+        Long reviewId = r.getId();
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            aiService.analyzeSentimentAsync(reviewId);
+                        }
+                    });
+        } else {
+            aiService.analyzeSentimentAsync(reviewId);
+        }
     }
 
     /** 评价落库后同步重算商家平均评分并写回 merchant.rating */

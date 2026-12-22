@@ -93,7 +93,7 @@ public class ScheduleJobs {
 
     /* ---------- ItemCF 相似度（每日 3:00 兜底刷新；启动与每小时批处理亦会同步更新） ---------- */
 
-    @Scheduled(cron = "0 0 3 * * ?")
+    @Scheduled(cron = "0 0 3 * * ?", zone = "Asia/Shanghai")
     public void computeItemSimilarity() {
         runWithLock("item_cf_similarity", 600, () -> {
             log.info("[job] ItemCF similarity start");
@@ -104,7 +104,7 @@ public class ScheduleJobs {
 
     /* ---------- UserCF 协同过滤与用户画像（每小时整点） ---------- */
 
-    @Scheduled(cron = "0 0 * * * ?")
+    @Scheduled(cron = "0 0 * * * ?", zone = "Asia/Shanghai")
     public void runUserCfHourly() {
         runWithLock("user_cf_hourly", 600, () -> {
             try {
@@ -117,7 +117,7 @@ public class ScheduleJobs {
 
     /* ---------- 销量日聚合（每日 1:00） ---------- */
 
-    @Scheduled(cron = "0 0 1 * * ?")
+    @Scheduled(cron = "0 0 1 * * ?", zone = "Asia/Shanghai")
     public void aggregateDailySales() {
         runWithLock("aggregate_daily_sales", 600, () -> {
             log.info("[job] daily sales aggregate start");
@@ -190,7 +190,7 @@ public class ScheduleJobs {
 
     /* ---------- 竞价日预算重置（每日 0:00） ---------- */
 
-    @Scheduled(cron = "0 0 0 * * ?")
+    @Scheduled(cron = "0 0 0 * * ?", zone = "Asia/Shanghai")
     public void resetBidBudget() {
         runWithLock("reset_bid_budget", 120, () -> {
             // 包含生效与暂停的所有计划：当日暂停次日恢复时同样应归零今日消耗
@@ -204,7 +204,7 @@ public class ScheduleJobs {
 
     /* ---------- 骑手今日单量清零（每日 0:00） ---------- */
 
-    @Scheduled(cron = "0 0 0 * * ?")
+    @Scheduled(cron = "0 0 0 * * ?", zone = "Asia/Shanghai")
     public void resetRiderTodayOrders() {
         runWithLock("reset_rider_today_orders", 120, () -> {
             int rows = riderMapper.update(null,
@@ -217,7 +217,7 @@ public class ScheduleJobs {
 
     /* ---------- 优惠券过期（每日 4:00） ---------- */
 
-    @Scheduled(cron = "0 0 4 * * ?")
+    @Scheduled(cron = "0 0 4 * * ?", zone = "Asia/Shanghai")
     public void expireCoupons() {
         runWithLock("expire_coupons", 300, () -> {
             LocalDateTime now = LocalDateTime.now();
@@ -245,7 +245,7 @@ public class ScheduleJobs {
 
     /* ---------- 骑手位置节流广播（每 5 分钟） ---------- */
 
-    @Scheduled(cron = "0 */5 * * * ?")
+    @Scheduled(cron = "0 */5 * * * ?", zone = "Asia/Shanghai")
     public void broadcastRiderLocations() {
         runWithLock("broadcast_rider_locations", 240, () -> {
             // 按 id 游标分批遍历全部在途订单，避免只扫前 100 条导致其余在途订单被饿死
@@ -285,7 +285,7 @@ public class ScheduleJobs {
 
     /* ---------- 竞价大厅周结算（每周一 00:05） ---------- */
 
-    @Scheduled(cron = "0 5 0 ? * MON")
+    @Scheduled(cron = "0 5 0 ? * MON", zone = "Asia/Shanghai")
     public void settleBidHall() {
         runWithLock("settle_bid_hall", 300, () -> {
             try {
@@ -299,7 +299,7 @@ public class ScheduleJobs {
 
     /* ---------- 库存 Redis/DB 对账（每5分钟） ---------- */
 
-    @Scheduled(cron = "0 */5 * * * ?")
+    @Scheduled(cron = "0 */5 * * * ?", zone = "Asia/Shanghai")
     public void reconcileStock() {
         runWithLock("reconcile_stock", 240, () -> {
             List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>().eq("status", 1).select("id"));
@@ -335,7 +335,7 @@ public class ScheduleJobs {
 
     /* ---------- 超时未支付订单兜底取消（每分钟） ---------- */
 
-    @Scheduled(cron = "0 * * * * ?")
+    @Scheduled(cron = "0 * * * * ?", zone = "Asia/Shanghai")
     public void cancelTimeoutOrders() {
         runWithLock("cancel_timeout_orders", 55, () -> {
             int payTimeoutMinutes = Math.max(1, sysConfigService.getInt("order.pay_timeout_minutes", RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES));
@@ -361,7 +361,7 @@ public class ScheduleJobs {
 
     /* ---------- 待接单超过 30 分钟自动取消并退款（每分钟） ---------- */
 
-    @Scheduled(cron = "0 * * * * ?")
+    @Scheduled(cron = "0 * * * * ?", zone = "Asia/Shanghai")
     public void cancelAcceptTimeoutOrders() {
         runWithLock("cancel_accept_timeout_orders", 55, () -> {
             int acceptTimeoutMinutes = Math.max(1, sysConfigService.getInt("order.accept_timeout_minutes", OrderService.ORDER_ACCEPT_TIMEOUT_MINUTES));

@@ -45,10 +45,27 @@ public class WsPusher {
 
     /** 新订单提醒（商户） */
     public void pushNewOrder(Long merchantUserId, Long orderId, double payAmount) {
+        pushNewOrder(merchantUserId, orderId, "", payAmount);
+    }
+
+    /** 新订单提醒（商户，含订单号） */
+    public void pushNewOrder(Long merchantUserId, Long orderId, String orderNo, double payAmount) {
         pushToUser(merchantUserId, Map.of(
                 "type", "NEW_ORDER",
                 "orderId", orderId,
+                "orderNo", orderNo == null ? "" : orderNo,
                 "payAmount", payAmount,
+                "ts", System.currentTimeMillis()));
+    }
+
+    /** 售后工单状态动态推送（商户/用户） */
+    public void pushTicketUpdate(Long userId, Long ticketId, Long orderId, String status) {
+        if (userId == null) return;
+        pushToUser(userId, Map.of(
+                "type", "TICKET_UPDATE",
+                "ticketId", ticketId == null ? 0L : ticketId,
+                "orderId", orderId == null ? 0L : orderId,
+                "status", status == null ? "" : status,
                 "ts", System.currentTimeMillis()));
     }
 

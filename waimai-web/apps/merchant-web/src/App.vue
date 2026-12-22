@@ -279,7 +279,8 @@ function connectWs() {
     ws.on('ORDER_STATUS', (msg: any) => {
       refreshBadges();
       window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'ORDER_STATUS', msg } }));
-      if (msg?.status === 'PAID') {
+      const nextStatus = msg?.to || msg?.status;
+      if (nextStatus === 'PAID') {
         playChime();
         ElNotification({
           title: '有新订单待接单',

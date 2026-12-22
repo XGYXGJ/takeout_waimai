@@ -504,10 +504,12 @@ public class OrderService {
         ordersMapper.updateById(upd);
 
         Merchant m = merchantMapper.selectById(order.getMerchantId());
-        wsPusher.pushNewOrder(m.getUserId(), orderId, order.getPayAmount().doubleValue());
+        if (m != null && m.getUserId() != null) {
+            wsPusher.pushNewOrder(m.getUserId(), orderId, order.getOrderNo(), order.getPayAmount().doubleValue());
+            notificationService.notify(m.getUserId(), "ORDER_STATUS", "新订单",
+                    "您有一笔新订单 " + order.getOrderNo() + "，实付 " + order.getPayAmount() + " 元");
+        }
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PENDING_PAYMENT", "PAID");
-        notificationService.notify(m.getUserId(), "ORDER_STATUS", "新订单",
-                "您有一笔新订单 " + order.getOrderNo() + "，实付 " + order.getPayAmount() + " 元");
     }
 
     /** 用户取消：待支付→CANCELLED；已支付未接单→REFUNDED（自动全额退款） */
@@ -587,16 +589,46 @@ public class OrderService {
             }
         }
         wsPusher.unwatchOrder(orderId);
+        // 在途订单退款后，重算接单骑手 work_status 并推送取消通知，避免骑手卡在 WORK_BUSY(2)
+        if (order.getRiderId() != null && !"DELIVERED".equals(from)) {
+            Rider rider = riderMapper.selectById(order.getRiderId());
+            if (rider != null) {
+                Long remainInFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
+                        .eq("rider_id", rider.getId())
+                        .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
+                if ((remainInFlight == null || remainInFlight == 0L)
+                        && Integer.valueOf(2).equals(rider.getWorkStatus())) {
+                    Rider updRider = new Rider();
+                    updRider.setId(rider.getId());
+                    updRider.setWorkStatus(1);
+                    riderMapper.updateById(updRider);
+                }
+                if (rider.getUserId() != null) {
+                    wsPusher.pushOrderStatus(rider.getUserId(), orderId, order.getOrderNo(), from, "REFUNDED");
+                    notificationService.notify(rider.getUserId(), "ORDER_STATUS", "配送订单已退款取消",
+                            "订单 " + order.getOrderNo() + " 已退款取消，无需继续配送");
+                }
+            }
+        }
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), from, "REFUNDED");
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已退款",
                 "您的订单 " + order.getOrderNo() + " 已完成退款（实付 ¥" + order.getPayAmount() + "），将原路退回");
     }
 
-    /** MQ 死信：超时未支付自动取消 */
+    /** MQ 死信 / 兜底扫描：超时未支付自动取消（对照动态 sys_config 复核，避免 MQ 固定 TTL 提前关单） */
     @Transactional
     public void cancelOnTimeout(Long orderId) {
         Orders order = ordersMapper.selectById(orderId);
         if (order == null || !"PENDING_PAYMENT".equals(order.getStatus())) return;
+        int payTimeoutMinutes = sysConfigService == null
+                ? RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES
+                : Math.max(1, sysConfigService.getInt("order.pay_timeout_minutes", RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES));
+        if (order.getCreatedAt() != null
+                && order.getCreatedAt().plusMinutes(payTimeoutMinutes).isAfter(LocalDateTime.now())) {
+            log.info("order {} not yet expired under dynamic payTimeoutMinutes={}, skip early MQ cancel",
+                    orderId, payTimeoutMinutes);
+            return;
+        }
         if (!transit(orderId, "PENDING_PAYMENT", "CANCELLED", "SYSTEM")) return;
         markCancel(orderId, "超时未支付，系统自动取消", "SYSTEM");
         markPaymentClosed(orderId);
@@ -608,7 +640,7 @@ public class OrderService {
     }
 
     /**
-     * 定时任务：支付后「待接单（PAID）」持续超过 {@value #ORDER_ACCEPT_TIMEOUT_MINUTES} 分钟无人接单，
+     * 定时任务：支付后「待接单（PAID）」持续超过动态配置时长无人接单，
      * 自动取消并全额原路退款，同时在客服处（AI 客服 + IM 订单消息）发送退款提示。
      */
     @Transactional
@@ -617,7 +649,10 @@ public class OrderService {
         if (order == null || !"PAID".equals(order.getStatus())) return;
         if (!transit(orderId, "PAID", "REFUNDED", "SYSTEM")) return;
 
-        String reason = "商家超过" + ORDER_ACCEPT_TIMEOUT_MINUTES + "分钟未接单，系统自动取消并退款";
+        int acceptTimeoutMinutes = sysConfigService == null
+                ? ORDER_ACCEPT_TIMEOUT_MINUTES
+                : Math.max(1, sysConfigService.getInt("order.accept_timeout_minutes", ORDER_ACCEPT_TIMEOUT_MINUTES));
+        String reason = "商家超过" + acceptTimeoutMinutes + "分钟未接单，系统自动取消并退款";
         markCancel(orderId, reason, "SYSTEM");
         markPaymentRefunded(orderId);
         rollback(order);
@@ -630,14 +665,14 @@ public class OrderService {
                 : order.getPayAmount().setScale(2, RoundingMode.HALF_UP).toPlainString();
 
         String csMessage = "很抱歉，您在「" + shopName + "」的订单（订单号：" + order.getOrderNo()
-                + "，实付 ¥" + payAmt + "）因待接单超过 " + ORDER_ACCEPT_TIMEOUT_MINUTES
+                + "，实付 ¥" + payAmt + "）因待接单超过 " + acceptTimeoutMinutes
                 + " 分钟商家仍未接单，系统已自动取消并为您原路全额退款，请留意支付账户到账通知。如有疑问可随时联系客服处理~";
 
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "超时未接单已自动退款", csMessage);
         if (m != null && m.getUserId() != null) {
             notificationService.notify(m.getUserId(), "ORDER_STATUS", "订单超时未接单已取消",
-                    "订单 " + order.getOrderNo() + " 超过 " + ORDER_ACCEPT_TIMEOUT_MINUTES + " 分钟未接单，系统已自动取消并退款");
+                    "订单 " + order.getOrderNo() + " 超过 " + acceptTimeoutMinutes + " 分钟未接单，系统已自动取消并退款");
         }
 
         // 在客服处推送提示：同时写入 AI 智能客服会话与 IM 消息中心（后者会实时点亮底部「客服」红点）
@@ -824,11 +859,12 @@ public class OrderService {
         if (order == null) throw new BizException(ResultCode.NOT_FOUND, "订单不存在");
         // 越权校验：用户本人 / 商家本人 / 骑手本人 / 管理员
         User u = userMapper.selectById(userId);
+        String role = u == null ? null : u.getRole();
         boolean ok = order.getUserId().equals(userId)
-                || ("MERCHANT".equals(u.getRole()) && mOf(u.getId()) != null && mOf(u.getId()).getId().equals(order.getMerchantId()))
-                || ("RIDER".equals(u.getRole()) && order.getRiderId() != null
+                || ("MERCHANT".equals(role) && mOf(u.getId()) != null && mOf(u.getId()).getId().equals(order.getMerchantId()))
+                || ("RIDER".equals(role) && order.getRiderId() != null
                     && riderOfUser(userId) != null && order.getRiderId().equals(riderOfUser(userId).getId()))
-                || "ADMIN".equals(u.getRole());
+                || "ADMIN".equals(role);
         if (!ok) throw new BizException(ResultCode.FORBIDDEN, "无权查看该订单");
 
         Map<String, Object> vo = toVo(order);
@@ -1159,6 +1195,16 @@ public class OrderService {
 
     public Orders requireOwned(Long orderId, Long userId) {
         Orders o = ordersMapper.selectById(orderId);
+        if (o == null || !o.getUserId().equals(userId)) throw new BizException(ResultCode.NOT_FOUND, "订单不存在");
+        return o;
+    }
+
+    /** 带行锁的归属校验（用于并发 precreate 串行化，防止同订单创建多张 CREATED 支付单） */
+    public Orders requireOwnedForUpdate(Long orderId, Long userId) {
+        Orders o = ordersMapper.selectOne(new QueryWrapper<Orders>()
+                .eq("id", orderId)
+                .last("FOR UPDATE"));
+        if (o == null) o = ordersMapper.selectById(orderId);
         if (o == null || !o.getUserId().equals(userId)) throw new BizException(ResultCode.NOT_FOUND, "订单不存在");
         return o;
     }

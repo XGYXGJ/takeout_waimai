@@ -230,7 +230,9 @@ CREATE TABLE IF NOT EXISTS `hall_offer` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `merchant_id` bigint NOT NULL COMMENT '商家ID',
   `week_key` varchar(10) NOT NULL COMMENT '自然周标识，如 2026-W41',
+  `city` varchar(32) NOT NULL DEFAULT '默认城市' COMMENT '所属城市',
   `amount` decimal(10,2) NOT NULL COMMENT '本周出价（元/周）',
+  `showcase_dish_ids` varchar(255) DEFAULT NULL COMMENT '商户自选展示招牌菜ID列表(最多3道,逗号分隔)',
   `offer_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '首次出价时间（同价排序依据，改价不更新）',
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最近改价时间',
   PRIMARY KEY (`id`),
@@ -244,12 +246,14 @@ CREATE TABLE IF NOT EXISTS `hall_offer` (
 CREATE TABLE IF NOT EXISTS `hall_winner` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `week_key` varchar(10) NOT NULL COMMENT '自然周标识',
+  `city` varchar(32) NOT NULL DEFAULT '默认城市' COMMENT '所属城市',
   `merchant_id` bigint NOT NULL COMMENT '中标商家ID',
   `amount` decimal(10,2) NOT NULL COMMENT '中标出价（元/周）',
   `rank_no` int NOT NULL COMMENT '名次 1-3',
+  `showcase_dish_ids` varchar(255) DEFAULT NULL COMMENT '商户自选展示招牌菜ID列表(最多3道,逗号分隔)',
   `settled_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '结算时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_week_rank` (`week_key`,`rank_no`),
+  UNIQUE KEY `uk_week_city_rank` (`week_key`,`city`,`rank_no`),
   UNIQUE KEY `uk_week_merchant` (`week_key`,`merchant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='竞价大厅-每周中标存档（每周一凌晨结算上一周）';
 
@@ -337,6 +341,7 @@ CREATE TABLE IF NOT EXISTS `merchant` (
   `delivery_radius_km` decimal(6,2) DEFAULT NULL COMMENT '配送范围(km)，NULL=用平台默认',
   `package_fee` decimal(10,2) NOT NULL DEFAULT '1.00',
   `full_reduction_json` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '店铺满减规则JSON数组',
+  `ad_balance` decimal(10,2) NOT NULL DEFAULT '20.00' COMMENT '推广账户余额（元）',
   `rating` decimal(3,1) NOT NULL DEFAULT '4.8',
   `monthly_sales` int NOT NULL DEFAULT '0',
   `open_status` tinyint NOT NULL DEFAULT '1',
@@ -765,5 +770,52 @@ CREATE TABLE IF NOT EXISTS `wallet_trade` (
   KEY `idx_ref` (`biz_type`,`ref_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='商家与骑手统一钱包扫码交易单';
 
+
+-- ----------------------------
+-- Table: merchant_ad_recharge
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `merchant_ad_recharge` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `merchant_id` bigint NOT NULL COMMENT '商家ID',
+  `amount` decimal(10,2) NOT NULL COMMENT '充值金额（元）',
+  `balance_after` decimal(10,2) NOT NULL COMMENT '充值后余额（元）',
+  `remark` varchar(200) DEFAULT NULL COMMENT '备注',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '充值时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_merchant_time` (`merchant_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='商户推广账户充值记录';
+
+-- ----------------------------
+-- Table: platform_announcement
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `platform_announcement` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `title` varchar(120) NOT NULL COMMENT '公告标题',
+  `content` text NOT NULL COMMENT '公告正文',
+  `target_roles` varchar(64) NOT NULL DEFAULT 'ALL' COMMENT '目标受众：ALL/USER/MERCHANT/RIDER 或逗号组合',
+  `level` varchar(16) NOT NULL DEFAULT 'INFO' COMMENT '级别：INFO/IMPORTANT/URGENT',
+  `pinned` tinyint NOT NULL DEFAULT '0' COMMENT '是否置顶：1=置顶',
+  `status` tinyint NOT NULL DEFAULT '1' COMMENT '状态：1=已发布 / 0=已下架',
+  `publisher_name` varchar(64) DEFAULT '平台运营' COMMENT '发布人',
+  `published_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发布时间',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_status_pub` (`status`,`pinned`,`published_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='平台系统公告';
+
+-- ----------------------------
+-- Table: announcement_read
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `announcement_read` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `announcement_id` bigint NOT NULL COMMENT '公告ID',
+  `user_id` bigint NOT NULL COMMENT '阅读用户ID',
+  `dismiss_popup` tinyint NOT NULL DEFAULT '0' COMMENT '1=看完后勾选不再弹出',
+  `read_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '阅读时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ann_user` (`announcement_id`,`user_id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='平台公告阅读与不再弹出记录';
 
 SET FOREIGN_KEY_CHECKS = 1;

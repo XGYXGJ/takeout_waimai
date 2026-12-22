@@ -41,3 +41,6 @@ waimai:
   ws:
     # 生产环境显式限制 WebSocket 允许来源（逗号分隔）；留空则仅允许同源，不回退为 *
     allowed-origin-patterns: ${WAIMAI_WS_ALLOWED_ORIGINS:}
+  cors:
+    # 生产环境显式限制 REST 跨域来源（逗号分隔）；留空则默认仅同源（经 Nginx 反代无需开放通配符 CORS）
+    allowed-origin-patterns: ${WAIMAI_CORS_ALLOWED_ORIGINS:}

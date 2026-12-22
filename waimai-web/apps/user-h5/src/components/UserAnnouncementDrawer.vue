@@ -43,7 +43,7 @@
         <div class="uann-card-top">
           <div class="uann-card-tags">
             <span v-if="!item.isRead" class="uann-dot"></span>
-            <van-tag v-if="item.isPinned === 1" type="danger" size="small">置顶</van-tag>
+            <van-tag v-if="(item.pinned ?? item.isPinned) === 1" type="danger" size="small">置顶</van-tag>
             <van-tag :type="levelTagType(item.level)" size="small">{{ levelLabel(item.level) }}</van-tag>
           </div>
           <span class="uann-time">{{ formatTime(item.publishedAt || item.createdAt) }}</span>

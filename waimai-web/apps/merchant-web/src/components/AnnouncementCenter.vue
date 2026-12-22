@@ -12,7 +12,7 @@
   >
     <div v-if="currentPopup" class="ann-popup-wrap">
       <div class="ann-popup-meta">
-        <el-tag v-if="currentPopup.isPinned === 1" type="danger" effect="dark" size="small">置顶</el-tag>
+        <el-tag v-if="(currentPopup.pinned ?? currentPopup.isPinned) === 1" type="danger" effect="dark" size="small">置顶</el-tag>
         <el-tag :type="levelTagType(currentPopup.level)" size="small">{{ levelLabel(currentPopup.level) }}</el-tag>
         <span class="ann-popup-time">{{ formatTime(currentPopup.publishedAt || currentPopup.createdAt) }}</span>
       </div>
@@ -79,7 +79,7 @@
         <div class="inbox-card-head">
           <div class="inbox-card-title-row">
             <span v-if="!item.isRead" class="unread-dot"></span>
-            <el-tag v-if="item.isPinned === 1" type="danger" effect="dark" size="small">置顶</el-tag>
+            <el-tag v-if="(item.pinned ?? item.isPinned) === 1" type="danger" effect="dark" size="small">置顶</el-tag>
             <el-tag :type="levelTagType(item.level)" size="small">{{ levelLabel(item.level) }}</el-tag>
             <span class="inbox-card-title">{{ item.title }}</span>
           </div>

@@ -78,13 +78,23 @@ public class WebConfig implements WebMvcConfigurer {
         // 由 AuthInterceptor 在方法级判断，避免用宽泛通配符误伤需登录的接口。
     }
 
+    @org.springframework.beans.factory.annotation.Value("${waimai.cors.allowed-origin-patterns:*}")
+    private String corsAllowedOriginPatterns = "*";
+
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/**")
-                .allowedOriginPatterns("*")
-                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                .allowedHeaders("*")
-                .allowCredentials(true);
+        String[] patterns = java.util.Arrays.stream((corsAllowedOriginPatterns == null ? "" : corsAllowedOriginPatterns).split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toArray(String[]::new);
+        // 显式配置了允许来源时才放行对应 Origin Pattern；生产环境留空则默认仅允许同源，不回退为 *
+        if (patterns.length > 0) {
+            registry.addMapping("/**")
+                    .allowedOriginPatterns(patterns)
+                    .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                    .allowedHeaders("*")
+                    .allowCredentials(true);
+        }
     }
 
     @Override

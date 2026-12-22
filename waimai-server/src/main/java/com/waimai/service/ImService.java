@@ -289,12 +289,20 @@ public class ImService {
         }
     }
 
-    /** 用户在会话内发起售后工单 */
+    /** 用户在会话内发起售后工单（加事务与订单行锁防并发重复创建进行中工单） */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public Map<String, Object> createTicket(Long userId, Long sessionId, WebDTO.ImTicketReq req) {
         ImSession s = requireSession(sessionId);
         if (!Objects.equals(s.getUserId(), userId)) throw new BizException("无权操作该会话");
         ensureChatOpen(s);
         if (req == null) throw new BizException("参数为空");
+
+        // 行级锁订单记录，串行化同订单的并发工单提交，彻底防止绕过 activeTicketCount 校验
+        Orders order = ordersMapper.selectOne(new QueryWrapper<Orders>()
+                .eq("id", s.getOrderId())
+                .last("FOR UPDATE"));
+        if (order == null) order = ordersMapper.selectById(s.getOrderId());
+        if (order == null) throw new BizException("关联订单不存在");
 
         // 同订单存在未结案工单时阻止重复提交，避免多次审批/退款冲突
         Long activeTicketCount = ticketMapper.selectCount(new QueryWrapper<ImTicket>()
@@ -306,8 +314,6 @@ public class ImService {
 
         String type = req.getType() == null ? "OTHER" : req.getType().trim().toUpperCase();
         if (!TICKET_TYPES.contains(type)) throw new BizException("工单类型不支持：" + type);
-        Orders order = ordersMapper.selectById(s.getOrderId());
-        if (order == null) throw new BizException("关联订单不存在");
         if ("REFUND".equals(type) && List.of("PENDING_PAYMENT", "CANCELLED", "REFUNDED").contains(order.getStatus())) {
             throw new BizException("当前订单状态不支持发起退款工单");
         }
@@ -357,6 +363,7 @@ public class ImService {
         try {
             Long merchantUserId = merchantUserId(s.getMerchantId());
             if (merchantUserId != null) {
+                wsPusher.pushTicketUpdate(merchantUserId, t.getId(), s.getOrderId(), t.getStatus());
                 notificationService.notify(merchantUserId, "TICKET", "新的售后工单",
                         TICKET_TYPE_TEXT.getOrDefault(type, type) + " ¥" + amount + "：" + reason);
             }
@@ -514,17 +521,33 @@ public class ImService {
             boolean isCompensate = "COMPENSATE".equals(t.getType());
             BigDecimal deductAmt = BigDecimal.ZERO;
             if (isRefund && ord != null && "DELIVERED".equals(ord.getStatus())) {
-                // 整单退款统一按商家实际入账 merchantIncome 扣回（0 收入单不再回退扣 payAmount），
+                // 整单退款统一按商家实际入账 merchantIncome 扣回（与 OrderService.refundOrder 口径一致），
                 // 并扣减该订单此前已扣过的赔付/退款金额，杜绝部分小额扣款却整单全退或重复扣款
                 BigDecimal baseIncome = ord.getMerchantIncome() != null
                         ? ord.getMerchantIncome().max(BigDecimal.ZERO)
-                        : (ord.getPayAmount() == null ? BigDecimal.ZERO : ord.getPayAmount().max(BigDecimal.ZERO));
+                        : BigDecimal.ZERO;
                 BigDecimal already = walletService != null
                         ? walletService.sumRefundDeductedForOrder(merchantId, ord.getOrderNo())
                         : BigDecimal.ZERO;
                 deductAmt = baseIncome.subtract(already).max(BigDecimal.ZERO);
             } else if (isCompensate && t.getAmount() != null && t.getAmount().compareTo(BigDecimal.ZERO) > 0) {
-                deductAmt = t.getAmount();
+                // 赔付同样受订单实付/商家实收累计封顶约束，扣除历史已赔/已退金额后不得超额扣减商家钱包
+                BigDecimal reqAmt = t.getAmount();
+                if (ord != null) {
+                    BigDecimal payCap = ord.getPayAmount() == null ? BigDecimal.ZERO : ord.getPayAmount().max(BigDecimal.ZERO);
+                    BigDecimal maxCap = ord.getMerchantIncome() != null
+                            ? ord.getMerchantIncome().max(BigDecimal.ZERO).min(payCap)
+                            : payCap;
+                    BigDecimal already = walletService != null
+                            ? walletService.sumRefundDeductedForOrder(merchantId, ord.getOrderNo())
+                            : BigDecimal.ZERO;
+                    BigDecimal remaining = maxCap.subtract(already).max(BigDecimal.ZERO);
+                    if (reqAmt.compareTo(remaining) > 0) {
+                        throw new BizException("该订单累计退赔金额不能超过上限 ¥" + maxCap
+                                + "（已退赔 ¥" + already + "，当前最多可赔付 ¥" + remaining + "）");
+                    }
+                }
+                deductAmt = reqAmt;
             }
 
             if (deductAmt.compareTo(BigDecimal.ZERO) > 0 && walletService != null) {
@@ -634,6 +657,10 @@ public class ImService {
             incrUnread(s, "MERCHANT");
             try {
                 wsPusher.pushImMessage(s.getId(), messageVo(m), receiverUserIds(s));
+                Long merchantUserId = merchantUserId(t.getMerchantId());
+                if (merchantUserId != null) {
+                    wsPusher.pushTicketUpdate(merchantUserId, t.getId(), t.getOrderId(), action);
+                }
             } catch (Exception e) {
                 log.warn("ticket result ws push failed: {}", e.getMessage());
             }
