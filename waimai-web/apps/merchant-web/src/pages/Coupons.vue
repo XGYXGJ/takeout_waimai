@@ -204,18 +204,23 @@ async function create() {
   }
 }
 
+let offingId: number | null = null;
 async function off(row: any) {
+  if (!row?.id || offingId !== null) return;
+  offingId = row.id;
   try {
-    await ElMessageBox.confirm(`确定要下架优惠券「${row.name}」吗？下架后顾客不可再领取。`, '确认下架', { type: 'warning' });
-  } catch {
-    return;
-  }
-  try {
+    try {
+      await ElMessageBox.confirm(`确定要下架优惠券「${row.name}」吗？下架后顾客不可再领取。`, '确认下架', { type: 'warning' });
+    } catch {
+      return;
+    }
     await apiOffCoupon(row.id);
     ElMessage.success('已下架');
     load();
   } catch (e: any) {
     ElMessage.error(e?.message || '下架失败');
+  } finally {
+    offingId = null;
   }
 }
 

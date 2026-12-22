@@ -470,13 +470,18 @@ async function loadCart() {
   }
 }
 
+let changingQty = false;
 async function changeQty(qty: number) {
+  if (changingQty) return;
+  changingQty = true;
   try {
     await apiCartUpdate(dishId, Math.max(0, qty));
     await loadCart();
     window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
   } catch (e: any) {
     showToast(e?.message || '操作失败');
+  } finally {
+    changingQty = false;
   }
 }
 

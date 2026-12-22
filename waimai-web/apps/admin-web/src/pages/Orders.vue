@@ -578,15 +578,21 @@ async function load() {
   }
 }
 
+let detailReqId = 0;
+
 async function openDetail(row: any) {
+  const reqId = ++detailReqId;
   drawerVisible.value = true;
   detailLoading.value = true;
   try {
-    detail.value = (await apiOrderDetail(row.id)) || {};
+    const res = (await apiOrderDetail(row.id)) || {};
+    if (reqId !== detailReqId) return;
+    detail.value = res;
   } catch (e: any) {
+    if (reqId !== detailReqId) return;
     ElMessage.error(e?.message || '订单详情加载失败');
   } finally {
-    detailLoading.value = false;
+    if (reqId === detailReqId) detailLoading.value = false;
   }
 }
 

@@ -551,8 +551,10 @@ async function sendText() {
   }
 }
 
+let sendingCard = false;
 async function sendTicketCard() {
-  if (!currentId.value) return;
+  if (!currentId.value || sendingCard) return;
+  sendingCard = true;
   try {
     await apiImSend(currentId.value, { msgType: 'TICKET' });
     await loadMessages();
@@ -560,15 +562,21 @@ async function sendTicketCard() {
     ElMessage.success('工单卡片已发送到频道');
   } catch (e: any) {
     ElMessage.error(e.message || '发送失败');
+  } finally {
+    sendingCard = false;
   }
 }
 
 async function uploadImage(opts: any) {
+  const targetSessionId = currentId.value;
+  if (!targetSessionId) return;
   try {
     const res: any = await apiUpload(opts.file);
     if (!res?.url) throw new Error('上传失败');
-    await apiImSend(currentId.value as number, { msgType: 'IMAGE', images: [res.url] });
-    await loadMessages();
+    await apiImSend(targetSessionId, { msgType: 'IMAGE', images: [res.url] });
+    if (currentId.value === targetSessionId) {
+      await loadMessages();
+    }
     loadSessions();
     ElMessage.success('已发送');
   } catch (e: any) {
@@ -664,17 +672,25 @@ function onMerchantWs(ev: Event) {
     loadTickets();
   }
 }
+let unmounted = false;
 onMounted(async () => {
-  await loadSessions();
-  await loadTickets();
   window.addEventListener('waimai:merchant-ws', onMerchantWs);
+  await loadSessions();
+  if (unmounted) return;
+  await loadTickets();
+  if (unmounted) return;
   timer = setInterval(() => {
+    if (unmounted) return;
     if (currentId.value) loadMessages();
     if (tab.value === 'ticket') loadTickets();
   }, 4000);
 });
 onUnmounted(() => {
-  if (timer) clearInterval(timer);
+  unmounted = true;
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
   window.removeEventListener('waimai:merchant-ws', onMerchantWs);
 });
 </script>
@@ -930,7 +946,7 @@ onUnmounted(() => {
   flex: 1;
   overflow-y: auto;
   padding: 16px;
-  background: #f7f8fa;
+  background: var(--app-bg-page);
 }
 
 .msg {
@@ -985,23 +1001,23 @@ onUnmounted(() => {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  background: #eef2ff;
-  color: #3b5bdb;
+  background: rgba(59, 91, 219, 0.14);
+  color: #4c6ef5;
 }
 
 .role-chip.merchant {
-  background: #fff1eb;
-  color: #d9480f;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
 }
 
 .role-chip.rider {
-  background: #eef9f2;
-  color: #1b7f4c;
+  background: rgba(36, 180, 90, 0.14);
+  color: #24b45a;
 }
 
 .role-chip.system {
-  background: #f2f2f7;
-  color: #8e8e93;
+  background: var(--app-bg-subtle);
+  color: var(--app-text-tertiary);
 }
 
 .msg-time {
@@ -1017,13 +1033,13 @@ onUnmounted(() => {
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
-  background: #ffffff;
+  background: var(--app-bg-surface);
   color: var(--app-text-primary);
   border: 1px solid var(--app-separator);
 }
 
 .msg.mine .bubble {
-  background: #ff6b2c;
+  background: var(--app-accent);
   color: #fff;
   border-color: transparent;
 }
@@ -1034,9 +1050,10 @@ onUnmounted(() => {
   max-width: 100%;
   padding: 12px 14px;
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--app-bg-surface);
+  color: var(--app-text-primary);
   border: 1px solid var(--app-separator);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--app-shadow-card);
   font-size: 13px;
 }
 
@@ -1118,9 +1135,9 @@ onUnmounted(() => {
 }
 
 .qr-chip:hover {
-  border-color: #ff6b2c;
-  color: #ff6b2c;
-  background: #fff5f0;
+  border-color: var(--app-accent);
+  color: var(--app-accent);
+  background: var(--app-accent-soft);
 }
 
 .cb-input {

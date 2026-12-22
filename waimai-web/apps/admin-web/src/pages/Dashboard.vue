@@ -122,7 +122,7 @@ onMounted(async () => {
       // 重复进入会 init 多次：必须先 dispose 上一个实例，否则同一 div 上叠了多个实例
       if (chart) chart.dispose();
       chart = echarts.init(trendRef.value);
-      const dates = (data.orderTrend || []).map((t: any) => t.date.slice(5));
+      const dates = (data.orderTrend || []).map((t: any) => String(t?.date || '').slice(5));
       const counts = (data.orderTrend || []).map((t: any) => t.count);
       chart.setOption({
         grid: { top: 20, right: 16, bottom: 26, left: 36 },

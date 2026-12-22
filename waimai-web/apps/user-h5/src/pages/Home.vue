@@ -860,7 +860,8 @@ onMounted(() => {
     locate(false);
   }
   if (!localStorage.getItem('wm_pref_done') && !sessionStorage.getItem('wm_pref_skip')) {
-    setTimeout(() => {
+    prefTimer = window.setTimeout(() => {
+      prefTimer = null;
       if (!localStorage.getItem('wm_pref_done') && !sessionStorage.getItem('wm_pref_skip') && recommends.value.length > 0) {
         showPreference.value = true;
       }
@@ -868,7 +869,13 @@ onMounted(() => {
   }
 });
 
+let prefTimer: number | null = null;
+
 onUnmounted(() => {
+  if (prefTimer !== null) {
+    clearTimeout(prefTimer);
+    prefTimer = null;
+  }
   unsubTheme?.();
   sortDroplet?.destroy();
   sortDroplet = null;

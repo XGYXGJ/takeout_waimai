@@ -94,14 +94,18 @@ async function setCoords(lng: number | string, lat: number | string, autoFillNam
   }
 }
 
+let unmounted = false;
+
 async function initMap() {
   const ok = await loadAmap(['AMap.Geocoder']);
+  if (unmounted) return;
   if (!ok) {
     mapTip.value = '当前无法加载在线地图，可手动输入经纬度或直接返回';
     return;
   }
   amapReady.value = true;
   await nextTick();
+  if (unmounted) return;
   const el = mapEl.value;
   if (!el) return;
   const lng = Number(form.value.lng) || 113.320;
@@ -178,6 +182,7 @@ function clear() {
 onMounted(initMap);
 
 onUnmounted(() => {
+  unmounted = true;
   if (map) {
     map.destroy();
     map = null;

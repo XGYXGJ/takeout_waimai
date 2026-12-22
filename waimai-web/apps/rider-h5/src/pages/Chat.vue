@@ -268,14 +268,17 @@ async function send() {
   }
 }
 
+let pickingImage = false;
 async function pickImage() {
+  if (pickingImage || !session.value?.id) return;
   // <input type=file> 藏在页面里，骑手端不引入额外上传组件
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';
   input.onchange = async () => {
     const file = input.files?.[0];
-    if (!file) return;
+    if (!file || pickingImage || !session.value?.id) return;
+    pickingImage = true;
     try {
       const url = await apiUpload(file);
       if (!url) throw new Error('上传失败');
@@ -283,6 +286,8 @@ async function pickImage() {
       await load(true);
     } catch (e: any) {
       showToast(e.message || '图片发送失败');
+    } finally {
+      pickingImage = false;
     }
   };
   input.click();
@@ -293,11 +298,15 @@ function goBack() {
   else router.push('/delivering');
 }
 
+let unmounted = false;
 onMounted(async () => {
   try {
     session.value = await apiImOpen(orderId);
+    if (unmounted) return;
     await load();
+    if (unmounted) return;
   } catch (e: any) {
+    if (unmounted) return;
     showToast(e.message || '无法进入会话');
     goBack();
     return;
@@ -305,13 +314,19 @@ onMounted(async () => {
   // 复用全局 WS 单例收到信号即增量拉取；失败也能靠轮询兜住
   const ws = getSharedWs();
   offIm = ws.on('IM_MESSAGE', (msg) => {
-    if (String(msg.sessionId) === String(session.value?.id)) load(true);
+    if (!unmounted && String(msg.sessionId) === String(session.value?.id)) load(true);
   });
-  timer = window.setInterval(() => load(true), 5000);
+  timer = window.setInterval(() => {
+    if (!unmounted) load(true);
+  }, 5000);
 });
 
 onUnmounted(() => {
-  if (timer) clearInterval(timer);
+  unmounted = true;
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
   offIm?.();
   offIm = null;
 });

@@ -126,14 +126,18 @@ async function setCoords(lng: number | string, lat: number | string, resolveName
   }
 }
 
+let unmounted = false;
+
 async function initMap() {
   const ok = await loadAmap(['AMap.Geocoder']);
+  if (unmounted) return;
   if (!ok) {
     mapTip.value = '未配置高德地图，请手动填写经纬度或使用浏览器定位';
     return;
   }
   amapReady.value = true;
   await nextTick();
+  if (unmounted) return;
   const el = mapEl.value;
   if (!el) return;
   const lng = Number(form.value.lng) || 113.264434;
@@ -233,6 +237,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  unmounted = true;
   map?.destroy?.();
   map = null;
 });

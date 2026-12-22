@@ -349,30 +349,38 @@ function renderChart() {
   chart = echarts.init(trendRef.value);
   const trend: any[] = overview.value?.trend || [];
   const labels = trend.map((t) => t.label);
+  const isDark =
+    typeof document !== 'undefined' &&
+    (document.documentElement.getAttribute('data-theme') === 'dark' ||
+      document.documentElement.classList.contains('dark'));
+  const axisLabelColor = isDark ? '#a1a1aa' : '#6e6e73';
+  const yLabelColor = isDark ? 'rgba(161, 161, 170, 0.8)' : '#8e8e93';
+  const axisLineColor = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(60, 60, 67, 0.14)';
+  const splitLineColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(60, 60, 67, 0.08)';
   chart.setOption({
     tooltip: {
       trigger: 'axis',
-      backgroundColor: 'rgba(255, 255, 255, 0.94)',
-      borderColor: 'rgba(60, 60, 67, 0.12)',
-      textStyle: { color: '#1d1d1f', fontSize: 13 },
+      backgroundColor: isDark ? 'rgba(28, 28, 30, 0.94)' : 'rgba(255, 255, 255, 0.94)',
+      borderColor: axisLineColor,
+      textStyle: { color: isDark ? '#f5f5f7' : '#1d1d1f', fontSize: 13 },
     },
     legend: {
       top: 0,
       right: 4,
-      textStyle: { color: '#6e6e73', fontSize: 12 },
+      textStyle: { color: axisLabelColor, fontSize: 12 },
     },
     grid: { top: 34, right: 16, bottom: 26, left: 40 },
     xAxis: {
       type: 'category',
       data: labels,
-      axisLine: { lineStyle: { color: 'rgba(60, 60, 67, 0.14)' } },
-      axisLabel: { color: '#6e6e73', fontSize: 12 },
+      axisLine: { lineStyle: { color: axisLineColor } },
+      axisLabel: { color: axisLabelColor, fontSize: 12 },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
-      splitLine: { lineStyle: { color: 'rgba(60, 60, 67, 0.08)', type: 'dashed' } },
-      axisLabel: { color: '#8e8e93', fontSize: 12 },
+      splitLine: { lineStyle: { color: splitLineColor, type: 'dashed' } },
+      axisLabel: { color: yLabelColor, fontSize: 12 },
     },
     series: [
       {

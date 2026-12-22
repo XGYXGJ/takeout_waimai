@@ -302,11 +302,20 @@ function stopPolling() {
   }
 }
 
+let navTimer: number | null = null;
+function scheduleOrderDetailNav() {
+  if (navTimer !== null) clearTimeout(navTimer);
+  navTimer = window.setTimeout(() => {
+    navTimer = null;
+    router.replace(`/orders/${orderId}`);
+  }, 800);
+}
+
 function onPaid() {
   stopPolling();
   showCashier.value = false;
   showToast('支付成功');
-  setTimeout(() => router.replace(`/orders/${orderId}`), 800);
+  scheduleOrderDetailNav();
 }
 
 /** 桌面端无第二台设备时的兜底：直接在本页触发模拟网关回调 */
@@ -347,7 +356,7 @@ async function cancel() {
     await apiOrderCancel(orderId);
     stopTimer();
     showToast('订单已取消');
-    setTimeout(() => router.replace(`/orders/${orderId}`), 800);
+    scheduleOrderDetailNav();
   } catch (e: any) {
     showToast(e.message || '取消失败');
     await refreshStatus();
@@ -395,6 +404,10 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  if (navTimer !== null) {
+    clearTimeout(navTimer);
+    navTimer = null;
+  }
   stopTimer();
   stopPolling();
 });

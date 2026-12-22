@@ -368,7 +368,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import AddressEditor from '@/components/AddressEditor.vue';
@@ -853,7 +853,11 @@ async function submit() {
     if (e?.code === CODE_REPEAT_SUBMIT) {
       // 并发的另一笔请求刚刚落库：订单已经是存在的，别让用户再点一次
       showToast(e.message || '订单已提交');
-      setTimeout(() => router.replace('/orders'), 800);
+      if (navTimer !== null) clearTimeout(navTimer);
+      navTimer = window.setTimeout(() => {
+        navTimer = null;
+        router.replace('/orders');
+      }, 800);
       return;
     }
     showToast(e.message || '下单失败');
@@ -1079,11 +1083,19 @@ async function load() {
   }
 }
 
+let navTimer: number | null = null;
+
 watch(queryMerchantId, () => {
   load();
 });
 
 onMounted(load);
+onUnmounted(() => {
+  if (navTimer !== null) {
+    clearTimeout(navTimer);
+    navTimer = null;
+  }
+});
 </script>
 
 <style scoped>

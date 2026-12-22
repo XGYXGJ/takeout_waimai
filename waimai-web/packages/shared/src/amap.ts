@@ -100,21 +100,25 @@ export function geocodeAddress(keyword: string): Promise<GeoPoint | null> {
       resolve(val);
     };
     const timer = window.setTimeout(() => finish(null), 8000);
-    AMap.plugin('AMap.Geocoder', () => {
-      try {
-        const geocoder = new AMap.Geocoder();
-        geocoder.getLocation(keyword.trim(), (status: string, result: any) => {
-          const g = result?.geocodes?.[0];
-          if (status === 'complete' && g?.location) {
-            finish({ lng: g.location.lng, lat: g.location.lat, address: g.formattedAddress });
-          } else {
-            finish(null);
-          }
-        });
-      } catch {
-        finish(null);
-      }
-    });
+    try {
+      AMap.plugin('AMap.Geocoder', () => {
+        try {
+          const geocoder = new AMap.Geocoder();
+          geocoder.getLocation(keyword.trim(), (status: string, result: any) => {
+            const g = result?.geocodes?.[0];
+            if (status === 'complete' && g?.location) {
+              finish({ lng: g.location.lng, lat: g.location.lat, address: g.formattedAddress });
+            } else {
+              finish(null);
+            }
+          });
+        } catch {
+          finish(null);
+        }
+      });
+    } catch {
+      finish(null);
+    }
   });
 }
 
@@ -131,19 +135,23 @@ export function reverseGeocode(lng: number, lat: number): Promise<string | null>
       resolve(val);
     };
     const timer = window.setTimeout(() => finish(null), 8000);
-    AMap.plugin('AMap.Geocoder', () => {
-      try {
-        const geocoder = new AMap.Geocoder();
-        geocoder.getAddress([lng, lat], (status: string, result: any) => {
-          if (status === 'complete' && result?.regeocode) {
-            finish(result.regeocode.formattedAddress || null);
-          } else {
-            finish(null);
-          }
-        });
-      } catch {
-        finish(null);
-      }
-    });
+    try {
+      AMap.plugin('AMap.Geocoder', () => {
+        try {
+          const geocoder = new AMap.Geocoder();
+          geocoder.getAddress([lng, lat], (status: string, result: any) => {
+            if (status === 'complete' && result?.regeocode) {
+              finish(result.regeocode.formattedAddress || null);
+            } else {
+              finish(null);
+            }
+          });
+        } catch {
+          finish(null);
+        }
+      });
+    } catch {
+      finish(null);
+    }
   });
 }

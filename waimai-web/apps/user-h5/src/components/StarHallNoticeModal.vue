@@ -59,7 +59,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue';
+import { ref, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { hasValidSession, getSavedLocation, resolveAssetUrl } from '@waimai/shared';
 import { apiHallWinners } from '@/api';
@@ -144,8 +144,20 @@ watch(
   }
 );
 
+let showTimer: number | null = null;
+
 onMounted(() => {
-  setTimeout(checkAndShow, 550);
+  showTimer = window.setTimeout(() => {
+    showTimer = null;
+    checkAndShow();
+  }, 550);
+});
+
+onUnmounted(() => {
+  if (showTimer !== null) {
+    clearTimeout(showTimer);
+    showTimer = null;
+  }
 });
 </script>
 

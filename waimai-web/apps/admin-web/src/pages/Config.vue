@@ -331,6 +331,7 @@ async function onToggleCaptcha(val: string | number | boolean) {
 }
 
 async function onChangeCaptchaType(val: string | number | boolean | undefined) {
+  const prevType = originalValues.value['sys.account.captchaType'] === 'char' ? 'char' : 'math';
   const nextType = val === 'char' ? 'char' : 'math';
   savingCaptcha.value = true;
   try {
@@ -341,6 +342,7 @@ async function onChangeCaptchaType(val: string | number | boolean | undefined) {
     ElMessage.success(nextType === 'char' ? '已切换为 4 位字符验证码' : '已切换为算术运算验证码');
     await refreshCaptchaPreview();
   } catch (e: any) {
+    captchaType.value = prevType;
     ElMessage.error(e?.message || '切换失败');
   } finally {
     savingCaptcha.value = false;
@@ -400,6 +402,9 @@ async function saveAllDirty() {
     syncCaptchaStateFromConfigs();
     ElMessage.success(`已批量保存 ${ok} 项系统参数`);
   } catch (e: any) {
+    if (ok > 0) {
+      syncCaptchaStateFromConfigs();
+    }
     ElMessage.error(e?.message || `已保存 ${ok} 项，后续保存失败`);
   } finally {
     savingAll.value = false;

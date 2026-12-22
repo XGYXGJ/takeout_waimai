@@ -238,7 +238,10 @@ function goTicketOrder(t: any) {
   if (t.orderId) router.push(`/chat/${t.orderId}`);
 }
 
+let markingAllRead = false;
 async function markAllRead() {
+  if (markingAllRead) return;
+  markingAllRead = true;
   try {
     await apiImMarkAllRead();
     sessions.value = sessions.value.map((s) => ({ ...s, unread: 0 }));
@@ -246,6 +249,8 @@ async function markAllRead() {
     showToast('已全部标为已读');
   } catch {
     showToast('操作失败');
+  } finally {
+    markingAllRead = false;
   }
 }
 
@@ -266,15 +271,17 @@ async function load() {
   }
 }
 
+let unmounted = false;
 function onRiderWs() {
-  load();
+  if (!unmounted) load();
 }
 onMounted(async () => {
-  await load();
   window.addEventListener('waimai:rider-ws', onRiderWs);
   window.addEventListener('waimai:rider-ann-unread', onAnnUnread);
+  await load();
 });
 onUnmounted(() => {
+  unmounted = true;
   window.removeEventListener('waimai:rider-ws', onRiderWs);
   window.removeEventListener('waimai:rider-ann-unread', onAnnUnread);
 });

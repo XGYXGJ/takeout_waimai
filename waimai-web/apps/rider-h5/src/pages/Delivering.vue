@@ -243,17 +243,17 @@ async function pickup(id: number) {
 
 async function deliver(id: number) {
   if (actingId.value !== null) return;
-  try {
-    await showConfirmDialog({
-      title: '确认送达',
-      message: '请确认餐品已交到顾客手中或已按备注放置，送达后不可撤回。',
-      confirmButtonText: '确认已送达',
-    });
-  } catch {
-    return;
-  }
   actingId.value = id;
   try {
+    try {
+      await showConfirmDialog({
+        title: '确认送达',
+        message: '请确认餐品已交到顾客手中或已按备注放置，送达后不可撤回。',
+        confirmButtonText: '确认已送达',
+      });
+    } catch {
+      return;
+    }
     await apiDeliver(id);
     showToast('已确认送达');
     await load();
@@ -563,7 +563,7 @@ onMounted(load);
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(255, 149, 0, 0.12);
-  color: #b45309;
+  color: var(--rider-amber-text);
   font-size: 11.5px;
   font-weight: 600;
   text-decoration: none;
@@ -596,7 +596,7 @@ onMounted(load);
   gap: 3px;
   font-size: 11.5px;
   font-weight: 700;
-  color: #b45309;
+  color: var(--rider-amber-text);
 }
 
 .remark-action {
@@ -604,7 +604,7 @@ onMounted(load);
   align-items: center;
   gap: 2px;
   font-size: 11px;
-  color: #d97706;
+  color: var(--rider-amber-text);
   font-weight: 600;
 }
 
@@ -612,7 +612,7 @@ onMounted(load);
   margin: 5px 0 0;
   font-size: 12.5px;
   line-height: 1.5;
-  color: #5c3702;
+  color: var(--rider-amber-text);
   white-space: pre-wrap;
   word-break: break-word;
 }

@@ -81,15 +81,20 @@ function useCouponNow(c: any) {
   else router.push('/');
 }
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const data: any = await apiMyCoupons(Number(active.value));
+    if (seq !== loadSeq) return;
     coupons.value = data.records || [];
   } catch (e: any) {
+    if (seq !== loadSeq) return;
     showToast(e?.message || '加载优惠券失败');
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

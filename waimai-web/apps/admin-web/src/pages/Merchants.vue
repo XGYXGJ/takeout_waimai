@@ -433,16 +433,22 @@ function onPage(p: number) {
   load();
 }
 
+let detailReqId = 0;
+
 async function openDetail(row: any) {
+  const reqId = ++detailReqId;
   drawerVisible.value = true;
   detailLoading.value = true;
   drawerTab.value = 'orders';
   try {
-    detail.value = (await apiMerchantDetail(row.id)) || {};
+    const res = (await apiMerchantDetail(row.id)) || {};
+    if (reqId !== detailReqId) return;
+    detail.value = res;
   } catch (e: any) {
+    if (reqId !== detailReqId) return;
     ElMessage.error(e?.message || '加载商户详情失败');
   } finally {
-    detailLoading.value = false;
+    if (reqId === detailReqId) detailLoading.value = false;
   }
 }
 

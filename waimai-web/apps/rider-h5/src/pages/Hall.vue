@@ -302,12 +302,14 @@ function isWideViewport() {
   return typeof window !== 'undefined' && window.innerWidth >= 768;
 }
 
+let unmounted = false;
+
 async function ensureHallMap() {
-  if (!isWideViewport() || hallMap) return;
+  if (unmounted || !isWideViewport() || hallMap) return;
   const container = document.getElementById('hall-dispatch-map');
   if (!container) return;
   const ok = await loadAmap().catch(() => false);
-  if (!ok || !(window as any).AMap || hallMap) return;
+  if (unmounted || !ok || !(window as any).AMap || hallMap) return;
   const A = (window as any).AMap;
   const center: [number, number] = savedLoc.value
     ? [savedLoc.value.lng, savedLoc.value.lat]
@@ -578,6 +580,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  unmounted = true;
   window.removeEventListener('resize', onWindowResize);
   if (resizeTimer) clearTimeout(resizeTimer);
   unsubTheme?.();

@@ -282,6 +282,8 @@ async function loadLedgers() {
       size: 30,
     });
     ledgers.value = Array.isArray(res?.records) ? res.records : [];
+  } catch (e: any) {
+    showToast(e?.message || '流水加载失败');
   } finally {
     loadingLedgers.value = false;
   }
@@ -352,7 +354,11 @@ function stopPolling() {
 
 const resolvedPayUrl = computed(() => normalizeCashierUrl(activeTrade.value?.payUrl));
 
+let cashierSeq = 0;
+let unmounted = false;
+
 async function openCashier(trade: any) {
+  const seq = ++cashierSeq;
   stopPolling();
   activeTrade.value = trade;
   qrDataUrl.value = '';
@@ -360,11 +366,14 @@ async function openCashier(trade: any) {
   const targetUrl = normalizeCashierUrl(trade?.payUrl);
   if (targetUrl) {
     try {
-      qrDataUrl.value = await QRCode.toDataURL(targetUrl, { width: 200, margin: 1 });
+      const url = await QRCode.toDataURL(targetUrl, { width: 200, margin: 1 });
+      if (unmounted || seq !== cashierSeq || !showCashier.value) return;
+      qrDataUrl.value = url;
     } catch {
       qrDataUrl.value = '';
     }
   }
+  if (unmounted || seq !== cashierSeq || !showCashier.value) return;
   pollTimer = window.setInterval(pollTradeStatus, 2000);
 }
 
@@ -417,18 +426,26 @@ async function cancelActiveTrade() {
   }
 }
 
+let cancellingPendingNo: string | null = null;
 async function cancelPendingTrade(t: any) {
+  if (!t?.tradeNo || cancellingPendingNo) return;
+  cancellingPendingNo = t.tradeNo;
   try {
     await apiRiderWalletCancelTrade(t.tradeNo);
     showToast(t.bizType === 'WALLET_WITHDRAW' ? '已取消提现并解冻' : '已取消');
     await refreshAll();
   } catch (e: any) {
     showToast(e?.message || '取消失败');
+  } finally {
+    cancellingPendingNo = null;
   }
 }
 
 onMounted(refreshAll);
-onUnmounted(stopPolling);
+onUnmounted(() => {
+  unmounted = true;
+  stopPolling();
+});
 </script>
 
 <style scoped>

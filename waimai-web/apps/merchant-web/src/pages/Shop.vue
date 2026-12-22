@@ -150,6 +150,8 @@ function setCoords(lng: number, lat: number) {
   form.value.lat = lat.toFixed(6);
 }
 
+let unmounted = false;
+
 function locateToCurrent() {
   if (!map || !navigator.geolocation) {
     ElMessage.warning('地图未就绪或浏览器不支持定位');
@@ -158,16 +160,20 @@ function locateToCurrent() {
   locating.value = true;
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
-      const { lng, lat } = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
-      setCoords(lng, lat);
-      map.setCenter([lng, lat]);
-      marker.setPosition([lng, lat]);
-      locating.value = false;
-      ElMessage.success('已定位到当前位置');
+      try {
+        const { lng, lat } = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+        if (unmounted) return;
+        setCoords(lng, lat);
+        if (map) map.setCenter([lng, lat]);
+        if (marker) marker.setPosition([lng, lat]);
+        ElMessage.success('已定位到当前位置');
+      } finally {
+        locating.value = false;
+      }
     },
     () => {
       locating.value = false;
-      ElMessage.warning('定位失败，请手动在地图上选择');
+      if (!unmounted) ElMessage.warning('定位失败，请手动在地图上选择');
     },
     { enableHighAccuracy: true, timeout: 6000 }
   );
@@ -242,6 +248,7 @@ onMounted(async () => {
 
   // 加载地图
   const ok = await ensureAmap();
+  if (unmounted) return;
   if (ok) {
     initMap();
     // 若没有坐标（新商户），尝试自动定位当前位置
@@ -254,6 +261,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  unmounted = true;
   if (map) {
     map.destroy();
     map = null;

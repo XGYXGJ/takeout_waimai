@@ -291,6 +291,7 @@ export function forceLogoutToLogin(reason = '账号已被管理员封禁，已�
   try {
     window.dispatchEvent(new CustomEvent('waimai:force-logout', { detail: { reason } }));
   } catch {}
+  let toastEl: HTMLDivElement | null = null;
   try {
     if (typeof document !== 'undefined' && document.body) {
       const toast = document.createElement('div');
@@ -314,10 +315,14 @@ export function forceLogoutToLogin(reason = '账号已被管理员封禁，已�
         textAlign: 'center',
       });
       document.body.appendChild(toast);
+      toastEl = toast;
     }
   } catch {}
   window.setTimeout(() => {
     forceLogoutPending = false;
+    try {
+      toastEl?.remove();
+    } catch {}
     redirectToLogin();
   }, 650);
 }

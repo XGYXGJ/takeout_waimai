@@ -121,14 +121,18 @@ function setCoords(lng: number | string, lat: number | string) {
   if (marker) marker.setPosition([Number(form.value.lng), Number(form.value.lat)]);
 }
 
+let unmounted = false;
+
 async function initMap() {
   const ok = await loadAmap();
+  if (unmounted) return;
   if (!ok) {
     mapTip.value = '未配置高德地图，请手动填写经纬度';
     return;
   }
   amapReady.value = true;
   await nextTick();
+  if (unmounted) return;
   const el = mapEl.value;
   if (!el) return;
   const lng = Number(form.value.lng) || 113.32;
@@ -230,6 +234,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  unmounted = true;
   if (map) {
     map.destroy();
     map = null;

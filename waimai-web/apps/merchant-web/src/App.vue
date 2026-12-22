@@ -452,6 +452,10 @@ onUnmounted(() => {
   window.removeEventListener('waimai:merchant-badges', onRefreshBadgesEvent);
   window.removeEventListener('waimai:merchant-shop-updated', onShopUpdatedEvent);
   if (pollTimer) clearInterval(pollTimer);
+  if (sharedAudioCtx && sharedAudioCtx.state !== 'closed') {
+    sharedAudioCtx.close().catch(() => {});
+    sharedAudioCtx = null;
+  }
   disconnectWs();
 });
 </script>

@@ -396,6 +396,8 @@ async function loadLedgers(page = ledgerPage.value) {
     });
     ledgers.value = Array.isArray(res?.records) ? res.records : [];
     ledgerTotal.value = Number(res?.total || 0);
+  } catch (e: any) {
+    ElMessage.error(e?.message || '流水加载失败');
   } finally {
     loadingLedgers.value = false;
   }
@@ -406,6 +408,8 @@ async function loadTrades() {
   try {
     const res: any = await apiMerchantWalletTrades(30);
     trades.value = Array.isArray(res) ? res : [];
+  } catch (e: any) {
+    ElMessage.error(e?.message || '交易记录加载失败');
   } finally {
     loadingTrades.value = false;
   }
@@ -433,7 +437,7 @@ function openWithdrawDialog() {
 
 async function openDebtRepay() {
   const debt = Number(overview.value.debtAmount || 0);
-  if (debt <= 0) return;
+  if (debt <= 0 || submitting.value) return;
   submitting.value = true;
   try {
     const trade = await apiMerchantWalletRecharge({
@@ -485,13 +489,18 @@ function openCashier(trade: any) {
   cashierVisible.value = true;
 }
 
+let cancellingPendingNo: string | null = null;
 async function cancelPendingTrade(t: any) {
+  if (!t?.tradeNo || cancellingPendingNo) return;
+  cancellingPendingNo = t.tradeNo;
   try {
     await apiMerchantWalletCancelTrade(t.tradeNo);
     ElMessage.info(t.bizType === 'WALLET_WITHDRAW' ? '已取消提现并解冻金额' : '已取消扫码单');
     await refreshAll();
   } catch (e: any) {
     ElMessage.error(e?.message || '取消失败');
+  } finally {
+    cancellingPendingNo = null;
   }
 }
 

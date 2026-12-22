@@ -208,14 +208,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { apiRiderDetail, apiAuditRider, apiUserStatus } from '@/api';
 
 const route = useRoute();
 const router = useRouter();
-const riderId = Number(route.params.id);
+const riderId = computed(() => Number(route.params.id));
 
 const loading = ref(false);
 const acting = ref(false);
@@ -340,17 +340,28 @@ async function toggleAccount() {
   }
 }
 
+let loadSeq = 0;
+
 async function load() {
-  if (!riderId) return;
+  const id = riderId.value;
+  if (!id || !Number.isFinite(id)) return;
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    detail.value = (await apiRiderDetail(riderId)) || {};
+    const res = (await apiRiderDetail(id)) || {};
+    if (seq !== loadSeq) return;
+    detail.value = res;
   } catch (e: any) {
+    if (seq !== loadSeq) return;
     ElMessage.error(e?.message || '骑手详情加载失败');
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
+
+watch(riderId, () => {
+  load();
+});
 
 onMounted(load);
 </script>

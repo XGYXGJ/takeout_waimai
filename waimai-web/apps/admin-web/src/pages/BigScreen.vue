@@ -175,6 +175,9 @@ async function refreshAll() {
     renderTrend(dash?.orderTrend || []);
     renderSources(Array.isArray(sources) ? sources : []);
     renderFunnel(funnel || {});
+  } catch (e: any) {
+    // 防止定时器轮询刷新时出现未捕获 Promise rejection
+    console.warn('[BigScreen] 大屏数据刷新失败:', e?.message || e);
   } finally {
     loading.value = false;
   }

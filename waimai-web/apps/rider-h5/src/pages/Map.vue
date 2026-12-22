@@ -607,9 +607,14 @@ async function startSimulate() {
     geoWatch = null;
   }
   await buildRoutes();
+  if (unmounted) return;
   if (!simPoints.length) {
     statusText.value = '缺少目标坐标，已按当前位置循环上报';
     timer = window.setInterval(() => {
+      if (unmounted) {
+        stopSimulate();
+        return;
+      }
       if (selfLng != null && selfLat != null) applyPosition(selfLng, selfLat);
     }, 5000);
     return;
@@ -621,6 +626,10 @@ async function startSimulate() {
       : `模拟骑行中（${stage} · 直线预估）…`;
 
   timer = window.setInterval(() => {
+    if (unmounted) {
+      stopSimulate();
+      return;
+    }
     if (currentIndex >= simPoints.length) {
       stopSimulate();
       statusText.value = isDelivering.value
@@ -656,11 +665,14 @@ function startRealGps() {
   statusText.value = '真实 GPS 定位上报中…';
   geoWatch = navigator.geolocation.watchPosition(
     async (pos) => {
+      if (unmounted) return;
       const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+      if (unmounted) return;
       applyPosition(gcj.lng, gcj.lat);
       statusText.value = '真实 GPS 定位上报中…';
     },
     () => {
+      if (unmounted) return;
       statusText.value = '定位失败，已切换为模拟骑行';
       simulate.value = true;
       startSimulate();
@@ -675,11 +687,13 @@ function onSimulateChange(v: boolean) {
 }
 
 async function doPickup() {
+  if (acting.value) return;
   acting.value = true;
   try {
     await apiPickup(orderId);
     showToast('已确认取餐，路线已切换至顾客');
     await loadOrder();
+    if (unmounted) return;
     if (simulate.value) await startSimulate();
     else await buildRoutes();
   } catch (e: any) {
@@ -690,17 +704,18 @@ async function doPickup() {
 }
 
 async function doDeliver() {
-  try {
-    await showConfirmDialog({
-      title: '确认送达',
-      message: '请确认餐品已交付给顾客，确认送达后订单将完成且不可撤回。',
-      confirmButtonText: '确认已送达',
-    });
-  } catch {
-    return;
-  }
+  if (acting.value) return;
   acting.value = true;
   try {
+    try {
+      await showConfirmDialog({
+        title: '确认送达',
+        message: '请确认餐品已交付给顾客，确认送达后订单将完成且不可撤回。',
+        confirmButtonText: '确认已送达',
+      });
+    } catch {
+      return;
+    }
     await apiDeliver(orderId);
     showToast('已确认送达');
     stopSimulate();

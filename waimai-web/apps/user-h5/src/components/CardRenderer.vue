@@ -414,7 +414,8 @@ function submitAddress() {
   flex-shrink: 0;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #fff;
+  background: var(--wm-bg-card);
+  border: 1px solid var(--wm-border);
   color: var(--wm-primary);
   font-size: 11px;
   font-weight: 500;

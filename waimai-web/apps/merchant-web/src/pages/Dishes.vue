@@ -201,7 +201,7 @@
             <div
               v-for="(grp, gIdx) in specGroups"
               :key="gIdx"
-              style="padding:10px;border:1px solid #ebeef5;border-radius:8px;margin-bottom:8px;background:#fafafa;"
+              style="padding:10px;border:1px solid var(--app-separator);border-radius:8px;margin-bottom:8px;background:var(--app-bg-subtle);"
             >
               <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
                 <el-input v-model="grp.name" size="small" placeholder="规格组名（如 份量 / 辣度）" style="flex:1" />
@@ -408,7 +408,10 @@ async function uploadMainImage(opts: any) {
   }
 }
 
+let uploadingDetail = false;
 async function uploadDetailImage(opts: any) {
+  if (uploadingDetail) return;
+  uploadingDetail = true;
   try {
     const res: any = await apiUpload(opts.file);
     if (!res?.url) throw new Error('上传失败');
@@ -416,6 +419,8 @@ async function uploadDetailImage(opts: any) {
     ElMessage.success('实拍图已添加');
   } catch (e: any) {
     ElMessage.error(e?.message || '上传失败');
+  } finally {
+    uploadingDetail = false;
   }
 }
 

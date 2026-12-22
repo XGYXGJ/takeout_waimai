@@ -177,20 +177,28 @@ async function pollStatus() {
 
 const resolvedPayUrl = computed(() => normalizeCashierUrl(props.trade?.payUrl));
 
+let initSeq = 0;
+let unmounted = false;
+
 async function initCashier() {
+  const seq = ++initSeq;
   stopPolling();
   qrDataUrl.value = '';
   if (!props.visible || !props.trade?.tradeNo) return;
+  const targetTradeNo = props.trade.tradeNo;
   tradeStatus.value = String(props.trade.status || 'CREATED');
   failReason.value = props.trade.failReason || '';
   const targetUrl = normalizeCashierUrl(props.trade.payUrl);
   if (targetUrl) {
     try {
-      qrDataUrl.value = await QRCode.toDataURL(targetUrl, { width: 210, margin: 1 });
+      const url = await QRCode.toDataURL(targetUrl, { width: 210, margin: 1 });
+      if (unmounted || seq !== initSeq || !props.visible || props.trade?.tradeNo !== targetTradeNo) return;
+      qrDataUrl.value = url;
     } catch {
       qrDataUrl.value = '';
     }
   }
+  if (unmounted || seq !== initSeq || !props.visible || props.trade?.tradeNo !== targetTradeNo) return;
   if (tradeStatus.value === 'CREATED') {
     pollTimer = window.setInterval(pollStatus, 2000);
   }
@@ -242,7 +250,10 @@ watch(
   { immediate: true }
 );
 
-onUnmounted(stopPolling);
+onUnmounted(() => {
+  unmounted = true;
+  stopPolling();
+});
 </script>
 
 <style scoped>
@@ -265,25 +276,25 @@ onUnmounted(stopPolling);
   text-align: center;
   padding: 12px 14px;
   border-radius: 12px;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
+  background: var(--app-accent-soft);
+  border: 1px solid rgba(255, 106, 0, 0.28);
 }
 
 .qr-amount-label {
   font-size: 12px;
-  color: #9a3412;
+  color: var(--app-text-secondary);
 }
 
 .qr-amount-val {
   font-size: 28px;
   font-weight: 800;
-  color: #ea580c;
+  color: var(--app-accent);
   margin-top: 2px;
 }
 
 .qr-extra {
   font-size: 12px;
-  color: #7c2d12;
+  color: var(--app-text-secondary);
   margin-top: 4px;
 }
 
@@ -291,11 +302,12 @@ onUnmounted(stopPolling);
   width: 224px;
   height: 224px;
   border-radius: 14px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--app-separator);
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #fff;
+  /* 二维码容器在暗色模式下必须保持纯白高对比底色，防止扫码失败 */
+  background: #ffffff;
 }
 
 .qr-img {
@@ -305,12 +317,12 @@ onUnmounted(stopPolling);
 
 .qr-loading {
   font-size: 13px;
-  color: #909399;
+  color: var(--app-text-tertiary);
 }
 
 .qr-tip {
   font-size: 12px;
-  color: #606266;
+  color: var(--app-text-secondary);
   text-align: center;
   line-height: 1.5;
 }
@@ -319,9 +331,9 @@ onUnmounted(stopPolling);
   width: 100%;
   padding: 6px 10px;
   border-radius: 8px;
-  background: #f5f7fa;
+  background: var(--app-bg-subtle);
   font-size: 11px;
-  color: #909399;
+  color: var(--app-text-tertiary);
   word-break: break-all;
   text-align: center;
 }
@@ -334,13 +346,13 @@ onUnmounted(stopPolling);
 }
 
 .qr-result--ok {
-  background: #f0fdf4;
-  color: #15803d;
+  background: rgba(36, 180, 90, 0.14);
+  color: #24b45a;
 }
 
 .qr-result--closed {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: rgba(255, 59, 48, 0.14);
+  color: #ff453a;
 }
 
 .qr-result-title {

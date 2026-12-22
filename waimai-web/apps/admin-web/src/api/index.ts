@@ -126,6 +126,7 @@ export const apiRecommendFunnel = () => get<Record<string, any>>('/admin/recomme
 // ---- 平台公告管理 ----
 export const apiAnnouncements = (params: {
   targetRole?: string;
+  level?: string;
   status?: number;
   keyword?: string;
   page?: number;
@@ -134,19 +135,19 @@ export const apiAnnouncements = (params: {
 export const apiCreateAnnouncement = (data: {
   title: string;
   content: string;
-  targetRole: string;
+  targetRoles: string;
   level?: string;
-  isPinned?: number;
+  pinned?: number;
   status?: number;
 }) => post('/admin/announcements', data);
 export const apiUpdateAnnouncement = (id: number, data: {
   title?: string;
   content?: string;
-  targetRole?: string;
+  targetRoles?: string;
   level?: string;
-  isPinned?: number;
+  pinned?: number;
   status?: number;
 }) => put(`/admin/announcements/${id}`, data);
 export const apiAnnouncementStatus = (id: number, status: number) =>
-  put(`/admin/announcements/${id}/status`, null, { params: { status } });
+  put(`/admin/announcements/${id}/status`, { status });
 export const apiDeleteAnnouncement = (id: number) => del(`/admin/announcements/${id}`);

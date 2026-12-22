@@ -136,6 +136,7 @@ function avg7(row: any) {
 
 function setSparkRef(dishId: number, el: any) {
   if (el) sparkRefs.set(dishId, el);
+  else sparkRefs.delete(dishId);
 }
 
 function selectDish(row: any) {
