@@ -132,7 +132,7 @@
             <van-button size="small" round plain icon="chat-o" @click="goChat(o.orderId)">沟通</van-button>
             <van-button size="small" round plain icon="location-o" @click="goMap(o.orderId)">地图</van-button>
             <van-button
-              v-if="o.status === 'WAITING_PICKUP'"
+              v-if="o.status === 'ACCEPTED' || o.status === 'WAITING_PICKUP'"
               size="small"
               round
               type="primary"
@@ -141,7 +141,7 @@
               :disabled="actingId !== null"
               @click="pickup(o.orderId)"
             >
-              确认取餐
+              {{ o.status === 'ACCEPTED' ? '我已取餐' : '确认取餐' }}
             </van-button>
             <van-button
               v-if="o.status === 'DELIVERING'"
@@ -195,7 +195,9 @@ const savedLoc = ref(getSavedLocation());
 
 const currentLocText = computed(() => (savedLoc.value ? locationLabel(savedLoc.value) : '点此设置定位'));
 const activeCount = computed(() =>
-  orders.value.filter((o) => o.status === 'WAITING_PICKUP' || o.status === 'DELIVERING').length
+  orders.value.filter(
+    (o) => o.status === 'ACCEPTED' || o.status === 'WAITING_PICKUP' || o.status === 'DELIVERING'
+  ).length
 );
 
 function isCollapsed(orderId: number) {
@@ -217,6 +219,7 @@ function goMap(orderId: number) {
 function statusText(s?: string): string {
   return (
     {
+      ACCEPTED: '商家备餐中',
       WAITING_PICKUP: '待取餐',
       DELIVERING: '配送中',
       DELIVERED: '已送达',
@@ -280,7 +283,7 @@ async function load() {
       apiRiderInfo().catch(() => null),
     ]);
     orders.value = ((list as any[]) || []).filter(
-      (o) => o.status === 'WAITING_PICKUP' || o.status === 'DELIVERING'
+      (o) => o.status === 'ACCEPTED' || o.status === 'WAITING_PICKUP' || o.status === 'DELIVERING'
     );
     if (info) riderInfo.value = info;
   } catch (e: any) {

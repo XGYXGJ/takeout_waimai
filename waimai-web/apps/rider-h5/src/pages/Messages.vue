@@ -187,7 +187,7 @@ function onAnnUnread(e: Event) {
 
 const STATUS_MAP: Record<string, string> = {
   PAID: '待接单',
-  ACCEPTED: '备餐中',
+  ACCEPTED: '商家备餐中',
   WAITING_PICKUP: '待取餐',
   DELIVERING: '配送中',
   DELIVERED: '已送达',

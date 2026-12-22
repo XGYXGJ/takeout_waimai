@@ -173,7 +173,7 @@ public class AdminService {
                         durationSumMin += mins;
                         durationCnt++;
                     }
-                } else if ("WAITING_PICKUP".equals(o.getStatus()) || "DELIVERING".equals(o.getStatus())) {
+                } else if ("ACCEPTED".equals(o.getStatus()) || "WAITING_PICKUP".equals(o.getStatus()) || "DELIVERING".equals(o.getStatus())) {
                     active++;
                 }
             }
@@ -252,7 +252,7 @@ public class AdminService {
                     durationSumMin += mins;
                     durationCnt++;
                 }
-            } else if ("WAITING_PICKUP".equals(o.getStatus()) || "DELIVERING".equals(o.getStatus())) {
+            } else if ("ACCEPTED".equals(o.getStatus()) || "WAITING_PICKUP".equals(o.getStatus()) || "DELIVERING".equals(o.getStatus())) {
                 active++;
             } else if ("CANCELLED".equals(o.getStatus()) || "REFUNDED".equals(o.getStatus())) {
                 cancelled++;
@@ -1224,7 +1224,7 @@ public class AdminService {
         result.put("riderBusy", riderMapper.selectCount(new QueryWrapper<Rider>().eq("work_status", 2)));
         result.put("riderResting", riderMapper.selectCount(new QueryWrapper<Rider>().eq("work_status", 0)));
         result.put("riderInFlight", ordersMapper.selectCount(new QueryWrapper<Orders>()
-                .isNotNull("rider_id").in("status", "WAITING_PICKUP", "DELIVERING")));
+                .isNotNull("rider_id").in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING")));
         result.put("userCount", userMapper.selectCount(null));
         result.put("orderCount", ordersMapper.selectCount(null));
         // 收入构成（平台/商家/骑手），大屏与「收入结算」页共用同一套口径

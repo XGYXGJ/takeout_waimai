@@ -114,6 +114,7 @@ const totalKm = computed(() => orders.value.reduce((s, o) => s + Number(totalDis
 function statusText(s?: string): string {
   return (
     {
+      ACCEPTED: '商家备餐中',
       WAITING_PICKUP: '待取餐',
       DELIVERING: '配送中',
       DELIVERED: '已送达',

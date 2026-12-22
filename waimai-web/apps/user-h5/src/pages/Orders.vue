@@ -108,7 +108,7 @@
                 去支付
               </van-button>
               <van-button
-                v-if="o.status === 'WAITING_PICKUP' || o.status === 'DELIVERING'"
+                v-if="(o.status === 'ACCEPTED' && o.riderId) || o.status === 'WAITING_PICKUP' || o.status === 'DELIVERING'"
                 size="small"
                 round
                 type="primary"

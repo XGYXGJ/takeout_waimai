@@ -256,7 +256,7 @@ public class ScheduleJobs {
             while (true) {
                 List<Orders> active = ordersMapper.selectList(new QueryWrapper<Orders>()
                         .isNotNull("rider_id")
-                        .in("status", "WAITING_PICKUP", "DELIVERING")
+                        .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING")
                         .gt("id", lastId)
                         .orderByAsc("id")
                         .last("limit " + batchSize));

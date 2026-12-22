@@ -705,7 +705,7 @@ public class OrderService {
                 "很抱歉，订单 " + order.getOrderNo() + " 商家已拒单，支付金额将自动退回");
     }
 
-    /** 备餐完成：ACCEPTED → WAITING_PICKUP（骑手可抢单） */
+    /** 备餐完成：ACCEPTED → WAITING_PICKUP（不改动 rider_id；若已有骑手抢单则同步推送出餐提醒） */
     @Transactional
     public void ready(Long merchantUserId, Long orderId) {
         Orders order = requireMerchantOrder(merchantUserId, orderId);
@@ -713,6 +713,12 @@ public class OrderService {
             throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更");
         }
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "ACCEPTED", "WAITING_PICKUP");
+        if (order.getRiderId() != null) {
+            Rider rider = riderMapper.selectById(order.getRiderId());
+            if (rider != null && rider.getUserId() != null) {
+                wsPusher.pushOrderStatus(rider.getUserId(), orderId, order.getOrderNo(), "ACCEPTED", "WAITING_PICKUP");
+            }
+        }
     }
 
     /* ================= 查询 ================= */
@@ -867,19 +873,18 @@ public class OrderService {
             throw new BizException(ResultCode.GRAB_FAILED, "订单不存在或已取消");
         }
         String prevStatus = before.getStatus();
-        // 单条原子条件更新同时抢占 rider_id 并流转状态，杜绝并发退款产生 REFUNDED+rider_id 脏单
+        // 解耦商家备餐状态与骑手抢单：仅原子绑定 rider_id，不强行跳态到 WAITING_PICKUP，避免打断商家「备餐完成」按钮
         int rows = ordersMapper.update(null,
                 new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Orders>()
                         .set("rider_id", riderId)
-                        .set("status", "WAITING_PICKUP")
                         .eq("id", orderId)
                         .isNull("rider_id")
                         .in("status", "ACCEPTED", "WAITING_PICKUP"));
         if (rows == 0) {
             throw new BizException(ResultCode.GRAB_FAILED, "手慢了，订单已被其他骑手接取或已取消");
         }
-        logStatus(orderId, prevStatus, "WAITING_PICKUP", "rider:" + riderId);
-        wsPusher.pushOrderStatus(before.getUserId(), orderId, before.getOrderNo(), prevStatus, "WAITING_PICKUP");
+        logStatus(orderId, prevStatus, prevStatus, "rider:" + riderId);
+        wsPusher.pushOrderStatus(before.getUserId(), orderId, before.getOrderNo(), prevStatus, prevStatus);
         notificationService.notify(before.getUserId(), "ORDER_STATUS", "骑手已接单",
                 "订单 " + before.getOrderNo() + " 已有骑手接单");
     }
@@ -887,14 +892,26 @@ public class OrderService {
     @Transactional(rollbackFor = Exception.class)
     public void pickup(Long orderId, Long riderId) {
         Orders order = requireRiderOrder(orderId, riderId);
-        if (!transit(orderId, "WAITING_PICKUP", "DELIVERING", "rider:" + riderId)) {
+        String fromStatus = order.getStatus();
+        // 兼容商家已点「备餐完成」(WAITING_PICKUP) 与商家忘点但骑手已到店拿到餐 (ACCEPTED) 两种情况，单条 SQL 原子推进
+        int rows = ordersMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Orders>()
+                        .set("status", "DELIVERING")
+                        .set("pickup_time", LocalDateTime.now())
+                        .eq("id", orderId)
+                        .eq("rider_id", riderId)
+                        .in("status", "ACCEPTED", "WAITING_PICKUP"));
+        if (rows == 0) {
             throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更");
         }
-        Orders upd = new Orders();
-        upd.setId(orderId);
-        upd.setPickupTime(LocalDateTime.now());
-        ordersMapper.updateById(upd);
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "WAITING_PICKUP", "DELIVERING");
+        if ("ACCEPTED".equals(fromStatus)) {
+            logStatus(orderId, "ACCEPTED", "WAITING_PICKUP", "rider:" + riderId + "(auto-ready)");
+            logStatus(orderId, "WAITING_PICKUP", "DELIVERING", "rider:" + riderId);
+        } else {
+            logStatus(orderId, fromStatus == null ? "WAITING_PICKUP" : fromStatus, "DELIVERING", "rider:" + riderId);
+        }
+        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(),
+                fromStatus == null ? "WAITING_PICKUP" : fromStatus, "DELIVERING");
     }
 
     @Transactional(rollbackFor = Exception.class)

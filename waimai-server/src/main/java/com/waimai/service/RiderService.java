@@ -107,9 +107,9 @@ public class RiderService {
         return brief(list, riderPoint(userId), false);
     }
 
-    /** 我的进行中配送订单（仅含待取餐与配送中，已送达归入历史订单） */
+    /** 我的进行中配送订单（含商家备餐中、待取餐与配送中，已送达归入历史订单） */
     public List<Map<String, Object>> myDeliveries(Long riderId) {
-        return deliveries(riderId, List.of("WAITING_PICKUP", "DELIVERING"));
+        return deliveries(riderId, List.of("ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
     }
 
     /**
@@ -175,7 +175,7 @@ public class RiderService {
                 : Math.max(1, sysConfigService.getInt("rider.max_in_flight_orders", DEFAULT_MAX_IN_FLIGHT_ORDERS));
         Long inFlightCount = ordersMapper.selectCount(new QueryWrapper<Orders>()
                 .eq("rider_id", riderId)
-                .in("status", "WAITING_PICKUP", "DELIVERING"));
+                .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
         if (inFlightCount != null && inFlightCount >= maxInFlight) {
             throw new BizException(ResultCode.GRAB_FAILED,
                     "当前同时配送单量已达上限（" + maxInFlight + " 单），请先完成手头订单");
@@ -256,14 +256,14 @@ public class RiderService {
         }
     }
 
-    /** 取餐：先校验订单处于待取餐状态并归档取餐前轨迹，再写入 pickupTime，避免失败调用污染归档 */
+    /** 取餐：先校验订单处于备餐中/待取餐状态并归档取餐前轨迹，再写入 pickupTime，避免失败调用污染归档 */
     public void pickup(Long userId, Long orderId) {
         Long riderId = riderIdOf(userId);
         Orders order = ordersMapper.selectById(orderId);
         if (order == null || !Objects.equals(order.getRiderId(), riderId)) {
             throw new BizException(ResultCode.FORBIDDEN, "无权操作该订单");
         }
-        if (!"WAITING_PICKUP".equals(order.getStatus())) {
+        if (!"ACCEPTED".equals(order.getStatus()) && !"WAITING_PICKUP".equals(order.getStatus())) {
             throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更，无法取餐");
         }
         trackService.archive(riderId, orderId);
@@ -291,7 +291,7 @@ public class RiderService {
     private void refreshWorkStatus(Long riderId) {
         Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
                 .eq("rider_id", riderId)
-                .in("status", "WAITING_PICKUP", "DELIVERING"));
+                .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
         int target = inFlight != null && inFlight > 0 ? WORK_BUSY : WORK_IDLE;
         Rider r = riderMapper.selectById(riderId);
         if (r == null || Objects.equals(r.getWorkStatus(), target)) return;
@@ -332,10 +332,10 @@ public class RiderService {
         Rider r = riderOf(userId);
         Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
                 .eq("rider_id", riderId)
-                .in("status", "WAITING_PICKUP", "DELIVERING"));
+                .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
         Long today = ordersMapper.selectCount(new QueryWrapper<Orders>()
                 .eq("rider_id", riderId)
-                .in("status", "WAITING_PICKUP", "DELIVERING", "DELIVERED")
+                .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING", "DELIVERED")
                 .ge("created_at", LocalDate.now().atStartOfDay()));
         boolean wsOnline = WaimaiWsHandler.isUserOnline(userId);
 
@@ -369,7 +369,7 @@ public class RiderService {
         if (!online) {
             Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
                     .eq("rider_id", riderId)
-                    .in("status", "WAITING_PICKUP", "DELIVERING"));
+                    .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
             if (inFlight != null && inFlight > 0) {
                 throw new BizException("还有 " + inFlight + " 单在配送中，请先完成再下线");
             }
@@ -378,7 +378,7 @@ public class RiderService {
             // 直接设为空闲（1），不调 refreshWorkStatus，避免 updateById 覆盖
             Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
                     .eq("rider_id", riderId)
-                    .in("status", "WAITING_PICKUP", "DELIVERING"));
+                    .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
             r.setWorkStatus(inFlight != null && inFlight > 0 ? WORK_BUSY : WORK_IDLE);
         }
         riderMapper.updateById(r);

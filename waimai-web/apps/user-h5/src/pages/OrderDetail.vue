@@ -120,7 +120,7 @@
     <section class="actions" v-if="order.status === 'PAID'">
       <van-button round block plain type="danger" class="act-btn" :loading="cancelling" :disabled="cancelling" @click="cancel">取消并原路退款</van-button>
     </section>
-    <section class="actions" v-if="order.status === 'DELIVERING' || order.status === 'WAITING_PICKUP'">
+    <section class="actions" v-if="(order.status === 'ACCEPTED' && (order.riderId || order.rider)) || order.status === 'DELIVERING' || order.status === 'WAITING_PICKUP'">
       <van-button round block type="primary" color="var(--wm-primary)" class="act-btn" @click="track">追踪骑手</van-button>
     </section>
     <section class="actions" v-if="order.status === 'DELIVERED' && !order.reviewed">

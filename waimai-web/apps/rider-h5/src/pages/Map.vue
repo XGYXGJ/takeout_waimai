@@ -35,14 +35,14 @@
         <div class="map-ops liquid-glass-strong">
           <van-button size="small" round plain icon="chat-o" @click="go(`/chat/${orderId}`)">沟通</van-button>
           <van-button
-            v-if="order?.status === 'WAITING_PICKUP'"
+            v-if="order?.status === 'ACCEPTED' || order?.status === 'WAITING_PICKUP'"
             size="small"
             round
             type="primary"
             color="var(--rider-primary)"
             :loading="acting"
             @click="doPickup"
-          >确认取餐</van-button>
+          >{{ order?.status === 'ACCEPTED' ? '我已取餐' : '确认取餐' }}</van-button>
           <van-button
             v-else-if="order?.status === 'DELIVERING'"
             size="small"
@@ -805,7 +805,7 @@ onMounted(async () => {
   if (unmounted) return;
 
   const st = order.value?.status;
-  if (st === 'WAITING_PICKUP' || st === 'DELIVERING') {
+  if (st === 'ACCEPTED' || st === 'WAITING_PICKUP' || st === 'DELIVERING') {
     startSimulate();
   } else {
     simulate.value = false;

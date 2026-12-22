@@ -607,4 +607,73 @@ class DeepAuditSecurityAndMoneyFixTest {
         assertNull(WaimaiWsHandler.ORDER_SUBSCRIBERS.get(8001L));
         verify(wsPusher, times(1)).unwatchAll(501L);
     }
+
+    @Test
+    @DisplayName("备餐与抢单解耦: ACCEPTED 订单被骑手抢单后保持 ACCEPTED 仅绑 riderId，商家点 ready 正常进 WAITING_PICKUP 并推送骑手")
+    void grabOrderDecouplesMerchantPrepAndReadyNotifiesRider() {
+        OrderService svc = new OrderService(
+                ordersMapper, orderItemMapper, orderStatusLogMapper, merchantMapper, dishMapper,
+                addressMapper, userMapper, riderMapper, paymentMapper, null, reviewMapper,
+                null, null, null, couponService, null, pricingService, notificationService,
+                null, wsPusher, orderNoUtil, paymentClient, redis, null, null, sysConfigService);
+
+        Orders accepted = new Orders();
+        accepted.setId(901L);
+        accepted.setOrderNo("ORD901");
+        accepted.setUserId(1001L);
+        accepted.setMerchantId(10L);
+        accepted.setStatus("ACCEPTED");
+        when(ordersMapper.selectById(901L)).thenReturn(accepted);
+        when(ordersMapper.update(isNull(), any())).thenReturn(1);
+
+        // 1) 骑手抢单：保持 ACCEPTED 不虚报 WAITING_PICKUP
+        svc.grabOrder(901L, 77L);
+        verify(wsPusher, times(1)).pushOrderStatus(1001L, 901L, "ORD901", "ACCEPTED", "ACCEPTED");
+        verify(notificationService, times(1)).notify(eq(1001L), eq("ORDER_STATUS"), eq("骑手已接单"), anyString());
+
+        // 2) 商家随后点「备餐完成」：正常 ACCEPTED -> WAITING_PICKUP，并通知顾客与已抢单骑手
+        Merchant m = new Merchant();
+        m.setId(10L);
+        m.setUserId(2001L);
+        when(merchantMapper.selectOne(any())).thenReturn(m);
+        accepted.setRiderId(77L);
+        Rider r = new Rider();
+        r.setId(77L);
+        r.setUserId(3001L);
+        when(riderMapper.selectById(77L)).thenReturn(r);
+
+        svc.ready(2001L, 901L);
+        verify(wsPusher, times(1)).pushOrderStatus(1001L, 901L, "ORD901", "ACCEPTED", "WAITING_PICKUP");
+        verify(wsPusher, times(1)).pushOrderStatus(3001L, 901L, "ORD901", "ACCEPTED", "WAITING_PICKUP");
+    }
+
+    @Test
+    @DisplayName("取餐兜底自动出餐: ACCEPTED 订单已绑骑手且商家未点 ready 时，骑手 pickup 原子推进至 DELIVERING 并记 pickupTime")
+    void pickupAllowsAcceptedAutoReadyFallbackAndWritesPickupTime() {
+        OrderService svc = new OrderService(
+                ordersMapper, orderItemMapper, orderStatusLogMapper, merchantMapper, dishMapper,
+                addressMapper, userMapper, riderMapper, paymentMapper, null, reviewMapper,
+                null, null, null, couponService, null, pricingService, notificationService,
+                null, wsPusher, orderNoUtil, paymentClient, redis, null, null, sysConfigService);
+
+        Orders acceptedWithRider = new Orders();
+        acceptedWithRider.setId(902L);
+        acceptedWithRider.setOrderNo("ORD902");
+        acceptedWithRider.setUserId(1002L);
+        acceptedWithRider.setMerchantId(10L);
+        acceptedWithRider.setRiderId(77L);
+        acceptedWithRider.setStatus("ACCEPTED");
+        when(ordersMapper.selectById(902L)).thenReturn(acceptedWithRider);
+        when(ordersMapper.update(isNull(), any())).thenReturn(1);
+
+        svc.pickup(902L, 77L);
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Orders>> uwCap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper.class);
+        verify(ordersMapper, times(1)).update(isNull(), uwCap.capture());
+        String setSql = uwCap.getValue().getSqlSet();
+        assertTrue(setSql.contains("status") && setSql.contains("pickup_time"));
+        verify(orderStatusLogMapper, times(2)).insert(any());
+        verify(wsPusher, times(1)).pushOrderStatus(1002L, 902L, "ORD902", "ACCEPTED", "DELIVERING");
+    }
 }

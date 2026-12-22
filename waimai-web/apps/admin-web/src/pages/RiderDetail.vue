@@ -231,7 +231,9 @@ const filteredOrders = computed(() => {
   const f = orderStatusFilter.value;
   if (!f) return recentOrders.value;
   if (f === 'ACTIVE') {
-    return recentOrders.value.filter((o: any) => o.status === 'WAITING_PICKUP' || o.status === 'DELIVERING');
+    return recentOrders.value.filter(
+      (o: any) => o.status === 'ACCEPTED' || o.status === 'WAITING_PICKUP' || o.status === 'DELIVERING'
+    );
   }
   if (f === 'CANCELLED') {
     return recentOrders.value.filter((o: any) => o.status === 'CANCELLED' || o.status === 'REFUNDED');
@@ -259,6 +261,7 @@ function auditTag(s?: number): any {
 function statusText(s?: string) {
   return (
     {
+      ACCEPTED: '商家备餐中',
       WAITING_PICKUP: '待取餐',
       DELIVERING: '配送中',
       DELIVERED: '已送达',
@@ -271,6 +274,7 @@ function statusText(s?: string) {
 function statusTag(s?: string): any {
   return (
     {
+      ACCEPTED: 'warning',
       WAITING_PICKUP: 'warning',
       DELIVERING: 'primary',
       DELIVERED: 'success',
