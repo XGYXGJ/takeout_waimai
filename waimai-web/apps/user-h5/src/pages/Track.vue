@@ -31,7 +31,8 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
-import { WsClient, loadAmap } from '@waimai/shared';
+import { getSharedWs, loadAmap } from '@waimai/shared';
+import type { WsClient } from '@waimai/shared';
 import { apiOrderDetail } from '@/api';
 
 const route = useRoute();
@@ -39,7 +40,9 @@ const route = useRoute();
 const orderId = Number(route.params.id || route.params.orderId);
 const riderName = ref('');
 const statusText = ref('骑手正在赶来');
-const ws = new WsClient();
+let ws: WsClient | null = null;
+let offLoc: (() => void) | null = null;
+let offStatus: (() => void) | null = null;
 let map: any = null;
 let riderMarker: any = null;
 let trackLine: any = null;
@@ -80,10 +83,10 @@ onMounted(async () => {
   }
   if (unmounted) return;
 
-  // 订阅骑手位置（WsClient 会在 onopen 后自动重放订阅，不再因 CONNECTING 丢包）
-  ws.connect();
+  // 复用全局 WS 单例订阅骑手位置（WsClient 会在 onopen 后自动重放订阅，不再因 CONNECTING 丢包或互踢）
+  ws = getSharedWs();
   ws.subscribeOrder(orderId);
-  ws.on('RIDER_LOCATION', (msg) => {
+  offLoc = ws.on('RIDER_LOCATION', (msg) => {
     if (msg?.orderId != null && Number(msg.orderId) !== orderId) return;
     const lng = Number(msg.lng);
     const lat = Number(msg.lat);
@@ -95,7 +98,7 @@ onMounted(async () => {
     }
     if (trackLine) trackLine.setPath([...trackLine.getPath(), [lng, lat]]);
   });
-  ws.on('ORDER_STATUS', (msg) => {
+  offStatus = ws.on('ORDER_STATUS', (msg) => {
     if (msg?.orderId != null && Number(msg.orderId) !== orderId) return;
     if (msg.to === 'DELIVERED' || msg.status === 'DELIVERED') statusText.value = '已送达';
   });
@@ -109,8 +112,9 @@ onMounted(async () => {
 
 onUnmounted(() => {
   unmounted = true;
-  ws.unsubscribeOrder(orderId);
-  ws.close();
+  offLoc?.();
+  offStatus?.();
+  ws?.unsubscribeOrder(orderId);
   if (map) {
     try {
       map.destroy();

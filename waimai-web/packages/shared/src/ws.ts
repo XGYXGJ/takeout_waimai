@@ -237,6 +237,11 @@ export class WsClient {
     }
   }
 
+  /** 当前实例是否已被 close() 主动关闭 */
+  isClosed(): boolean {
+    return this.closedByUser;
+  }
+
   /** 彻底关闭：停心跳、取消重连、解绑全局事件、断开连接（不会自动复活） */
   close() {
     this.closedByUser = true;
@@ -257,4 +262,30 @@ export class WsClient {
       } catch {}
     }
   }
+}
+
+let sharedWs: WsClient | null = null;
+
+/**
+ * 获取当前标签页全局复用的唯一 WsClient 单例（避免 App.vue 与各子页面重复建连互踢）：
+ * - 子页面只需调用 getSharedWs() 绑定事件与订阅，卸载时仅调用 off() 和 unsubscribeOrder()，禁止调用 close()；
+ * - 登出或根组件卸载时统一调用 closeSharedWs() 销毁。
+ */
+export function getSharedWs(): WsClient {
+  if (!sharedWs) {
+    sharedWs = new WsClient();
+  }
+  if (sharedWs.isClosed()) {
+    sharedWs.reopen();
+  } else {
+    void sharedWs.connect();
+  }
+  return sharedWs;
+}
+
+/** 统一关闭并销毁当前标签页的全局共享 WS 连接（仅用于登出 / 根组件卸载） */
+export function closeSharedWs() {
+  if (!sharedWs) return;
+  sharedWs.close();
+  sharedWs = null;
 }

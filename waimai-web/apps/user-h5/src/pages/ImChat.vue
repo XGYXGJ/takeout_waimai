@@ -158,7 +158,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showImagePreview } from 'vant';
 import { apiImMessages, apiImSend, apiImTicketCreate, apiUpload } from '@/api';
-import { WsClient, formatDateTime } from '@waimai/shared';
+import { getSharedWs, formatDateTime } from '@waimai/shared';
 
 const route = useRoute();
 const router = useRouter();
@@ -351,22 +351,21 @@ async function submitTicket() {
 }
 
 let timer: any = null;
-let ws: WsClient | null = null;
+let offIm: (() => void) | null = null;
 let imInFlight = false;   // 增量请求锁，防止 WS 与轮询重复拉同一批消息
 onMounted(async () => {
   await loadNew(true);
-  // 三方频道：WS 收到「有新消息」信号就立刻增量拉一次（内容仍走接口，避免两套渲染逻辑）；
-  // 3 秒轮询保留作兜底（WS 断线时仍能收到消息）。
-  ws = new WsClient();
-  ws.connect();
-  ws.on('IM_MESSAGE', (msg) => {
+  // 复用全局 WS 单例接收「有新消息」信号（避免与 App.vue 互踢）；3 秒轮询保留作兜底
+  const ws = getSharedWs();
+  offIm = ws.on('IM_MESSAGE', (msg) => {
     if (String(msg.sessionId) === String(sessionId)) loadNew(false);
   });
   timer = setInterval(() => loadNew(false), 3000);
 });
 onUnmounted(() => {
   if (timer) clearInterval(timer);
-  ws?.close();
+  offIm?.();
+  offIm = null;
 });
 </script>
 

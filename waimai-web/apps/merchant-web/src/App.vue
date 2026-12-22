@@ -125,7 +125,8 @@ import {
   apiChangePassword,
   clearAuth,
   get,
-  WsClient,
+  getSharedWs,
+  closeSharedWs,
   buildBrandLogoSvg,
   resolveTheme,
   toggleTheme,
@@ -201,7 +202,8 @@ function onAnnUnreadChange(count: number) {
   annUnread.value = count;
 }
 
-let ws: WsClient | null = null;
+let wsUnsubList: Array<() => void> = [];
+let wsConnected = false;
 let pollTimer: number | null = null;
 let sharedAudioCtx: AudioContext | null = null;
 
@@ -258,68 +260,72 @@ async function refreshBadges() {
 }
 
 function connectWs() {
-  if (ws || !hasRoleSession('MERCHANT')) return;
-  ws = new WsClient();
-  ws.connect();
-  ws.on('NEW_ORDER', (msg: any) => {
-    refreshBadges();
-    window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'NEW_ORDER', msg } }));
-    playChime();
-    ElNotification({
-      title: '收到新订单',
-      message: `订单 ${msg?.orderNo || ''} 待接单，点击前往处理`,
-      type: 'warning',
-      duration: 5000,
-      onClick: () => router.push('/orders'),
-    });
-  });
-  ws.on('ORDER_STATUS', (msg: any) => {
-    refreshBadges();
-    window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'ORDER_STATUS', msg } }));
-    if (msg?.status === 'PAID') {
+  if (wsConnected || !hasRoleSession('MERCHANT')) return;
+  const ws = getSharedWs();
+  wsConnected = true;
+  wsUnsubList = [
+    ws.on('NEW_ORDER', (msg: any) => {
+      refreshBadges();
+      window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'NEW_ORDER', msg } }));
       playChime();
       ElNotification({
-        title: '有新订单待接单',
-        message: '顾客已完成支付，请及时接单备餐',
+        title: '收到新订单',
+        message: `订单 ${msg?.orderNo || ''} 待接单，点击前往处理`,
         type: 'warning',
         duration: 5000,
         onClick: () => router.push('/orders'),
       });
-    }
-  });
-  ws.on('IM_MESSAGE', (msg: any) => {
-    refreshBadges();
-    window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'IM_MESSAGE', msg } }));
-    if (route.path !== '/im') {
-      playChime();
-      ElNotification({
-        title: '收到新的顾客/骑手消息',
-        message: '点击查看并回复三方订单会话',
-        type: 'info',
-        duration: 4500,
-        onClick: () => router.push('/im'),
-      });
-    }
-  });
-  ws.on('TICKET_UPDATE', (msg: any) => {
-    refreshBadges();
-    window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'TICKET_UPDATE', msg } }));
-    if (route.path !== '/im') {
-      playChime();
-      ElNotification({
-        title: '有新的售后工单动态',
-        message: '顾客发起或更新了售后退款/赔偿工单，请及时处理',
-        type: 'warning',
-        duration: 5000,
-        onClick: () => router.push('/im'),
-      });
-    }
-  });
+    }),
+    ws.on('ORDER_STATUS', (msg: any) => {
+      refreshBadges();
+      window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'ORDER_STATUS', msg } }));
+      if (msg?.status === 'PAID') {
+        playChime();
+        ElNotification({
+          title: '有新订单待接单',
+          message: '顾客已完成支付，请及时接单备餐',
+          type: 'warning',
+          duration: 5000,
+          onClick: () => router.push('/orders'),
+        });
+      }
+    }),
+    ws.on('IM_MESSAGE', (msg: any) => {
+      refreshBadges();
+      window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'IM_MESSAGE', msg } }));
+      if (route.path !== '/im') {
+        playChime();
+        ElNotification({
+          title: '收到新的顾客/骑手消息',
+          message: '点击查看并回复三方订单会话',
+          type: 'info',
+          duration: 4500,
+          onClick: () => router.push('/im'),
+        });
+      }
+    }),
+    ws.on('TICKET_UPDATE', (msg: any) => {
+      refreshBadges();
+      window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'TICKET_UPDATE', msg } }));
+      if (route.path !== '/im') {
+        playChime();
+        ElNotification({
+          title: '有新的售后工单动态',
+          message: '顾客发起或更新了售后退款/赔偿工单，请及时处理',
+          type: 'warning',
+          duration: 5000,
+          onClick: () => router.push('/im'),
+        });
+      }
+    }),
+  ];
 }
 
 function disconnectWs() {
-  ws?.close();
-  ws = null;
+  wsUnsubList.forEach((off) => off());
+  wsUnsubList = [];
+  wsConnected = false;
+  closeSharedWs();
 }
 
 function syncAuth() {

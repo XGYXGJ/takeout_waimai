@@ -206,7 +206,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import {
-  WsClient,
+  getSharedWs,
   loadAmap,
   formatDistance,
   distanceKm,
@@ -251,7 +251,6 @@ const remainKm = ref<number | null>(null);
 const pickupLeg = ref<RouteLeg | null>(null);
 const deliveryLeg = ref<RouteLeg | null>(null);
 const routeSource = ref<'amap' | 'linear' | 'none'>('none');
-const ws = new WsClient();
 
 let map: any = null;
 let selfMarker: any = null;
@@ -770,7 +769,8 @@ onMounted(async () => {
   unsubTheme = subscribeTheme(({ resolved }) => {
     map?.setMapStyle?.(mapStyleFor(resolved));
   });
-  ws.connect();
+  // 复用全局 WS 单例保持在线态，不新建独立连接也不在子页卸载时关闭
+  getSharedWs();
   await Promise.all([
     loadOrder(),
     apiRiderInfo().then((r) => { riderProfile.value = r; }).catch(() => {}),
@@ -819,7 +819,6 @@ onUnmounted(() => {
   unsubTheme?.();
   stopSimulate();
   if (geoWatch != null) navigator.geolocation.clearWatch(geoWatch);
-  ws.close();
   map?.destroy?.();
   map = null;
 });

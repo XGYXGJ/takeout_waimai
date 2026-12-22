@@ -38,20 +38,42 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
         activeWsPusher = wsPusher;
     }
 
-    // userId -> session（一个用户一处登录，重复登录顶号）
-    public static final Map<Long, WebSocketSession> USER_SESSIONS = new ConcurrentHashMap<>();
+    // userId -> 该用户当前活跃的全部 WebSocket 会话集合（支持同账号多标签页 / 多端共存，避免互踢重连循环）
+    public static final Map<Long, java.util.Set<WebSocketSession>> USER_SESSIONS = new ConcurrentHashMap<>();
     // orderId -> 订阅该订单骑手位置的用户集合
     public static final Map<Long, java.util.Set<Long>> ORDER_SUBSCRIBERS = new ConcurrentHashMap<>();
 
+    /** 判断指定用户是否至少存在一条活跃在线 WebSocket 会话 */
+    public static boolean isUserOnline(Long userId) {
+        if (userId == null) return false;
+        java.util.Set<WebSocketSession> sessions = USER_SESSIONS.get(userId);
+        if (sessions == null || sessions.isEmpty()) return false;
+        for (WebSocketSession s : sessions) {
+            if (s != null && s.isOpen()) return true;
+        }
+        return false;
+    }
+
+    /** 登记用户会话（同时顺手清理同用户集合中的已关闭僵尸会话） */
+    public static void registerSession(Long userId, WebSocketSession session) {
+        if (userId == null || session == null) return;
+        USER_SESSIONS.compute(userId, (k, set) -> {
+            java.util.Set<WebSocketSession> target = set != null ? set : ConcurrentHashMap.newKeySet();
+            target.removeIf(s -> s == null || !s.isOpen());
+            target.add(session);
+            return target;
+        });
+    }
+
     /**
-     * 主动踢出指定用户的在线 WebSocket 会话（如账号被管理员封禁时立即切断实时推送与上行）：
-     * 1) 先下发 FORCE_LOGOUT 消息帧通知前端立即清空登录态并跳回登录页；
-     * 2) 清理订单订阅与 WsPusher 观察者登记，避免提前 remove 导致 afterConnectionClosed 漏清；
-     * 3) 以 POLICY_VIOLATION (1008 / "account banned") 关闭连接兜底。
+     * 主动踢出指定用户的全部在线 WebSocket 会话（如账号被管理员封禁或资质被驳回时立即全端切断）：
+     * 1) 从 USER_SESSIONS 移除该用户全部会话并清理订阅/观察者登记；
+     * 2) 逐一向每条活跃连接下发 FORCE_LOGOUT 消息帧通知前端立即清空登录态跳回登录页；
+     * 3) 以 POLICY_VIOLATION (1008 / "account banned") 关闭全部连接兜底。
      */
     public static void kickUser(Long userId, String reason) {
         if (userId == null) return;
-        WebSocketSession s = USER_SESSIONS.remove(userId);
+        java.util.Set<WebSocketSession> sessions = USER_SESSIONS.remove(userId);
         ORDER_SUBSCRIBERS.forEach((orderId, set) -> {
             set.remove(userId);
             if (set.isEmpty()) ORDER_SUBSCRIBERS.remove(orderId, set);
@@ -62,16 +84,21 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
                 pusher.unwatchAll(userId);
             } catch (Exception ignored) { }
         }
-        if (s != null && s.isOpen()) {
-            String msgText = (reason == null || reason.isBlank()) ? "账号已被管理员封禁" : reason;
-            try {
-                synchronized (s) {
-                    if (s.isOpen()) {
-                        s.sendMessage(new TextMessage(STATIC_MAPPER.writeValueAsString(
-                                Map.of("type", "FORCE_LOGOUT", "reason", msgText))));
+        if (sessions == null || sessions.isEmpty()) return;
+        String msgText = (reason == null || reason.isBlank()) ? "账号已被管理员封禁" : reason;
+        String payload = null;
+        try {
+            payload = STATIC_MAPPER.writeValueAsString(Map.of("type", "FORCE_LOGOUT", "reason", msgText));
+        } catch (Exception ignored) { }
+        for (WebSocketSession s : sessions) {
+            if (s == null || !s.isOpen()) continue;
+            if (payload != null) {
+                try {
+                    synchronized (s) {
+                        if (s.isOpen()) s.sendMessage(new TextMessage(payload));
                     }
-                }
-            } catch (Exception ignored) { }
+                } catch (Exception ignored) { }
+            }
             try {
                 s.close(CloseStatus.POLICY_VIOLATION.withReason("account banned"));
             } catch (Exception ignored) { }
@@ -81,11 +108,9 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         Long userId = (Long) session.getAttributes().get("userId");
-        WebSocketSession old = USER_SESSIONS.put(userId, session);
-        if (old != null && old.isOpen()) {
-            try { old.close(CloseStatus.POLICY_VIOLATION); } catch (Exception ignored) { }
-        }
-        log.info("ws connected: userId={}", userId);
+        registerSession(userId, session);
+        java.util.Set<WebSocketSession> all = USER_SESSIONS.get(userId);
+        log.info("ws connected: userId={}, activeSessions={}", userId, all == null ? 0 : all.size());
     }
 
     @Override
@@ -158,17 +183,25 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         Long userId = (Long) session.getAttributes().get("userId");
-        if (userId != null && USER_SESSIONS.get(userId) == session) {
-            USER_SESSIONS.remove(userId);
-            // 顺带清掉退订后变空的集合。原来只 remove(userId) 不删 key，
-            // 而每次断开都要遍历所有订阅过的订单 —— 演示一天下来会明显变慢。
+        boolean allDisconnected = false;
+        if (userId != null) {
+            java.util.Set<WebSocketSession> remaining = USER_SESSIONS.computeIfPresent(userId, (k, set) -> {
+                set.remove(session);
+                set.removeIf(s -> s == null || !s.isOpen());
+                return set.isEmpty() ? null : set;
+            });
+            allDisconnected = (remaining == null || remaining.isEmpty());
+        }
+        // 仅当该用户的全部连接均已断开时，才清理订单订阅与观察者登记，避免关闭一个标签页误断其他活跃标签的推送
+        if (userId != null && allDisconnected) {
             ORDER_SUBSCRIBERS.forEach((orderId, set) -> {
                 set.remove(userId);
                 if (set.isEmpty()) ORDER_SUBSCRIBERS.remove(orderId, set);
             });
             wsPusher.unwatchAll(userId);
         }
-        log.info("ws closed: userId={}, status={}", userId, status);
+        log.info("ws closed: userId={}, status={}, remaining={}",
+                userId, status, userId == null ? 0 : (USER_SESSIONS.get(userId) == null ? 0 : USER_SESSIONS.get(userId).size()));
     }
 
     private void send(WebSocketSession session, Object payload) {

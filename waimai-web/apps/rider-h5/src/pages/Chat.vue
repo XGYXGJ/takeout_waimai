@@ -137,7 +137,7 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showImagePreview } from 'vant';
 import { apiImOpen, apiImMessages, apiImSend, apiUpload } from '@/api';
-import { WsClient, formatDateTime } from '@waimai/shared';
+import { getSharedWs, formatDateTime } from '@waimai/shared';
 
 const route = useRoute();
 const router = useRouter();
@@ -151,7 +151,7 @@ const sending = ref(false);
 const showMembers = ref(false);
 const listRef = ref<HTMLElement | null>(null);
 
-let ws: WsClient | null = null;
+let offIm: (() => void) | null = null;
 let timer: number | null = null;
 let lastId = 0;
 let inFlight = false;
@@ -302,10 +302,9 @@ onMounted(async () => {
     goBack();
     return;
   }
-  // WS 收到信号就增量拉一次；失败也能靠轮询兜住
-  ws = new WsClient();
-  ws.connect();
-  ws.on('IM_MESSAGE', (msg) => {
+  // 复用全局 WS 单例收到信号即增量拉取；失败也能靠轮询兜住
+  const ws = getSharedWs();
+  offIm = ws.on('IM_MESSAGE', (msg) => {
     if (String(msg.sessionId) === String(session.value?.id)) load(true);
   });
   timer = window.setInterval(() => load(true), 5000);
@@ -313,7 +312,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   if (timer) clearInterval(timer);
-  ws?.close();
+  offIm?.();
+  offIm = null;
 });
 </script>
 

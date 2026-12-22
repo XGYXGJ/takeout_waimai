@@ -18,18 +18,18 @@ public class WsPusher {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
-    /** 推送给指定用户（不在线则忽略，站内信兜底；对 session 加锁防并发推送触发 IllegalStateException） */
+    /** 推送给指定用户的全部在线连接（不在线则忽略，站内信兜底；对每条 session 加锁防并发推送触发 IllegalStateException） */
     public void pushToUser(Long userId, Map<String, Object> payload) {
-        WebSocketSession session = WaimaiWsHandler.USER_SESSIONS.get(userId);
-        if (session == null || !session.isOpen()) return;
+        java.util.Set<WebSocketSession> sessions = WaimaiWsHandler.USER_SESSIONS.get(userId);
+        if (sessions == null || sessions.isEmpty()) return;
+        String json;
         try {
-            String json = mapper.writeValueAsString(payload);
-            synchronized (session) {
-                if (session.isOpen()) session.sendMessage(new TextMessage(json));
-            }
+            json = mapper.writeValueAsString(payload);
         } catch (Exception e) {
-            log.warn("push to {} fail: {}", userId, e.getMessage());
+            log.warn("serialize ws payload for {} fail: {}", userId, e.getMessage());
+            return;
         }
+        sendToUser(userId, json);
     }
 
     /** 推送订单状态变化给相关方 */
@@ -111,13 +111,16 @@ public class WsPusher {
     }
 
     private void sendToUser(Long userId, String json) {
-        WebSocketSession session = WaimaiWsHandler.USER_SESSIONS.get(userId);
-        if (session != null && session.isOpen()) {
-            try {
-                synchronized (session) {
-                    if (session.isOpen()) session.sendMessage(new TextMessage(json));
-                }
-            } catch (Exception ignored) { }
+        java.util.Set<WebSocketSession> sessions = WaimaiWsHandler.USER_SESSIONS.get(userId);
+        if (sessions == null || sessions.isEmpty()) return;
+        for (WebSocketSession session : sessions) {
+            if (session != null && session.isOpen()) {
+                try {
+                    synchronized (session) {
+                        if (session.isOpen()) session.sendMessage(new TextMessage(json));
+                    }
+                } catch (Exception ignored) { }
+            }
         }
     }
 

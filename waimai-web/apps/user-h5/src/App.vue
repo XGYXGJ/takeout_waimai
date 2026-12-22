@@ -148,7 +148,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   hasValidSession,
-  WsClient,
+  getSharedWs,
+  closeSharedWs,
   buildBrandLogoSvg,
   resolveTheme,
   toggleTheme,
@@ -305,22 +306,22 @@ async function refreshUnread() {
   }
 }
 
-let ws: WsClient | null = null;
+let wsOffIm: (() => void) | null = null;
 let timer: number | null = null;
 let unsubTheme: (() => void) | null = null;
 
 function ensureWs() {
   if (!hasValidSession()) {
-    ws?.close();
-    ws = null;
+    wsOffIm?.();
+    wsOffIm = null;
+    closeSharedWs();
     unreadCount.value = 0;
     cartGroups.value = [];
     return;
   }
-  if (!ws) {
-    ws = new WsClient();
-    ws.connect();
-    ws.on('IM_MESSAGE', () => refreshUnread());
+  if (!wsOffIm) {
+    const ws = getSharedWs();
+    wsOffIm = ws.on('IM_MESSAGE', () => refreshUnread());
   }
   refreshUnread();
   if (showWideCartFab.value) {
@@ -381,7 +382,9 @@ onUnmounted(() => {
   window.removeEventListener('waimai:open-cart-drawer', onOpenCartDrawerEvent);
   window.removeEventListener('waimai:cart-updated', onCartUpdatedEvent);
   if (timer) clearInterval(timer);
-  ws?.close();
+  wsOffIm?.();
+  wsOffIm = null;
+  closeSharedWs();
 });
 </script>
 

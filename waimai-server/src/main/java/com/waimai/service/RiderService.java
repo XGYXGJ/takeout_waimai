@@ -337,7 +337,7 @@ public class RiderService {
                 .eq("rider_id", riderId)
                 .in("status", "WAITING_PICKUP", "DELIVERING", "DELIVERED")
                 .ge("created_at", LocalDate.now().atStartOfDay()));
-        boolean wsOnline = WaimaiWsHandler.USER_SESSIONS.containsKey(userId);
+        boolean wsOnline = WaimaiWsHandler.isUserOnline(userId);
 
         Map<String, Object> vo = new LinkedHashMap<>();
         vo.put("id", r.getId());

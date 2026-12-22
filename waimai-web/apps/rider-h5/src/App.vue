@@ -70,7 +70,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import {
   hasValidSession,
-  WsClient,
+  getSharedWs,
+  closeSharedWs,
   buildBrandLogoSvg,
   resolveTheme,
   toggleTheme,
@@ -172,7 +173,7 @@ async function refreshUnread() {
   }
 }
 
-let ws: WsClient | null = null;
+let wsOffIm: (() => void) | null = null;
 let timer: number | null = null;
 let unsubTheme: (() => void) | null = null;
 
@@ -180,15 +181,15 @@ function ensureWs() {
   const authed = hasValidSession() && route.path !== '/login';
   isLoggedIn.value = authed;
   if (!authed) {
-    ws?.close();
-    ws = null;
+    wsOffIm?.();
+    wsOffIm = null;
+    closeSharedWs();
     unreadCount.value = 0;
     return;
   }
-  if (!ws) {
-    ws = new WsClient();
-    ws.connect();
-    ws.on('IM_MESSAGE', (payload) => {
+  if (!wsOffIm) {
+    const ws = getSharedWs();
+    wsOffIm = ws.on('IM_MESSAGE', (payload) => {
       refreshUnread();
       window.dispatchEvent(new CustomEvent('waimai:rider-ws', { detail: { type: 'IM_MESSAGE', payload } }));
       if (!route.path.startsWith('/chat') && route.path !== '/messages') {
@@ -241,7 +242,9 @@ onUnmounted(() => {
   if (timer) clearInterval(timer);
   unsubTheme?.();
   destroyDroplets();
-  ws?.close();
+  wsOffIm?.();
+  wsOffIm = null;
+  closeSharedWs();
 });
 </script>
 

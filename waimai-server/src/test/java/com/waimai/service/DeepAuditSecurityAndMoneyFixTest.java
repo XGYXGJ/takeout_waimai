@@ -423,7 +423,7 @@ class DeepAuditSecurityAndMoneyFixTest {
 
         WebSocketSession wsSession = mock(WebSocketSession.class);
         when(wsSession.isOpen()).thenReturn(true);
-        WaimaiWsHandler.USER_SESSIONS.put(2L, wsSession);
+        WaimaiWsHandler.registerSession(2L, wsSession);
 
         adminService.changeUserStatus(2L, 0);
 
@@ -434,7 +434,7 @@ class DeepAuditSecurityAndMoneyFixTest {
         verify(wsSession, times(1)).sendMessage(msgCap.capture());
         assertTrue(msgCap.getValue().getPayload().contains("FORCE_LOGOUT"));
         verify(wsSession, times(1)).close(any(CloseStatus.class));
-        assertFalse(WaimaiWsHandler.USER_SESSIONS.containsKey(2L));
+        assertFalse(WaimaiWsHandler.isUserOnline(2L));
     }
 
     @Test
@@ -518,7 +518,7 @@ class DeepAuditSecurityAndMoneyFixTest {
         when(merchantMapper.selectById(21L)).thenReturn(m);
         WebSocketSession mWs = mock(WebSocketSession.class);
         when(mWs.isOpen()).thenReturn(true);
-        WaimaiWsHandler.USER_SESSIONS.put(201L, mWs);
+        WaimaiWsHandler.registerSession(201L, mWs);
 
         adminService.auditMerchant(21L, false, "违规");
 
@@ -531,7 +531,7 @@ class DeepAuditSecurityAndMoneyFixTest {
         verify(mWs, times(1)).sendMessage(mMsg.capture());
         assertTrue(mMsg.getValue().getPayload().contains("FORCE_LOGOUT"));
         verify(mWs, times(1)).close(any(CloseStatus.class));
-        assertFalse(WaimaiWsHandler.USER_SESSIONS.containsKey(201L));
+        assertFalse(WaimaiWsHandler.isUserOnline(201L));
 
         // 2) 驳回已过审且在线的骑手
         Rider r = new Rider();
@@ -542,7 +542,7 @@ class DeepAuditSecurityAndMoneyFixTest {
         when(riderMapper.selectById(31L)).thenReturn(r);
         WebSocketSession rWs = mock(WebSocketSession.class);
         when(rWs.isOpen()).thenReturn(true);
-        WaimaiWsHandler.USER_SESSIONS.put(301L, rWs);
+        WaimaiWsHandler.registerSession(301L, rWs);
 
         adminService.auditRider(31L, false);
 
@@ -555,6 +555,56 @@ class DeepAuditSecurityAndMoneyFixTest {
         verify(rWs, times(1)).sendMessage(rMsg.capture());
         assertTrue(rMsg.getValue().getPayload().contains("FORCE_LOGOUT"));
         verify(rWs, times(1)).close(any(CloseStatus.class));
-        assertFalse(WaimaiWsHandler.USER_SESSIONS.containsKey(301L));
+        assertFalse(WaimaiWsHandler.isUserOnline(301L));
+    }
+
+    @Test
+    @DisplayName("WS多连接共存: 同账号多标签不互踢、广播送达全部活跃连接、单连接断开不误清订阅、kickUser全端踢出")
+    void wsMultiSessionCoexistsBroadcastsAndKicksAllSessions() throws Exception {
+        WaimaiWsHandler handler = new WaimaiWsHandler(trackService, orderService, wsPusher);
+        WsPusher realPusher = new WsPusher();
+
+        WebSocketSession s1 = mock(WebSocketSession.class);
+        WebSocketSession s2 = mock(WebSocketSession.class);
+        when(s1.getAttributes()).thenReturn(Map.of("userId", 501L, "role", "USER"));
+        when(s2.getAttributes()).thenReturn(Map.of("userId", 501L, "role", "USER"));
+        when(s1.isOpen()).thenReturn(true);
+        when(s2.isOpen()).thenReturn(true);
+
+        // 1) 同账号连上两条连接，彼此不互踢
+        handler.afterConnectionEstablished(s1);
+        handler.afterConnectionEstablished(s2);
+        verify(s1, never()).close(any());
+        verify(s2, never()).close(any());
+        assertTrue(WaimaiWsHandler.isUserOnline(501L));
+        assertEquals(2, WaimaiWsHandler.USER_SESSIONS.get(501L).size());
+
+        // 2) WsPusher 广播推送同时送达两条连接
+        realPusher.pushNotification(501L, "测试标题", "测试内容");
+        verify(s1, times(1)).sendMessage(any(org.springframework.web.socket.TextMessage.class));
+        verify(s2, times(1)).sendMessage(any(org.springframework.web.socket.TextMessage.class));
+
+        // 3) 仅断开 s1 时 s2 仍在线，且订单订阅不被误清
+        WaimaiWsHandler.ORDER_SUBSCRIBERS.computeIfAbsent(8001L, k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(501L);
+        handler.afterConnectionClosed(s1, CloseStatus.NORMAL);
+        assertTrue(WaimaiWsHandler.isUserOnline(501L));
+        assertTrue(WaimaiWsHandler.ORDER_SUBSCRIBERS.get(8001L).contains(501L));
+        verify(wsPusher, never()).unwatchAll(501L);
+
+        // 4) 重新建立 s3 后执行 kickUser，全部活跃连接收到 FORCE_LOGOUT 并被关闭，订阅清空
+        WebSocketSession s3 = mock(WebSocketSession.class);
+        when(s3.getAttributes()).thenReturn(Map.of("userId", 501L, "role", "USER"));
+        when(s3.isOpen()).thenReturn(true);
+        handler.afterConnectionEstablished(s3);
+        clearInvocations(s2, s3);
+
+        WaimaiWsHandler.kickUser(501L, "账号已被管理员封禁");
+        verify(s2, times(1)).sendMessage(any(org.springframework.web.socket.TextMessage.class));
+        verify(s3, times(1)).sendMessage(any(org.springframework.web.socket.TextMessage.class));
+        verify(s2, times(1)).close(any(CloseStatus.class));
+        verify(s3, times(1)).close(any(CloseStatus.class));
+        assertFalse(WaimaiWsHandler.isUserOnline(501L));
+        assertNull(WaimaiWsHandler.ORDER_SUBSCRIBERS.get(8001L));
+        verify(wsPusher, times(1)).unwatchAll(501L);
     }
 }
