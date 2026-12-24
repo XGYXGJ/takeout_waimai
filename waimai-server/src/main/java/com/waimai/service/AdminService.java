@@ -811,7 +811,8 @@ public class AdminService {
         Set<Long> kwMerchantIds = Collections.emptySet();
         Set<Long> kwUserIds = Collections.emptySet();
         if (!kw.isEmpty()) {
-            kwMerchantIds = merchantMapper.selectList(new QueryWrapper<Merchant>().like("shop_name", kw))
+            kwMerchantIds = merchantMapper.selectList(new QueryWrapper<Merchant>()
+                            .like("shop_name", kw).or().like("address", kw))
                     .stream().map(Merchant::getId).collect(Collectors.toSet());
             kwUserIds = userMapper.selectList(new QueryWrapper<User>()
                             .like("nickname", kw).or().like("phone", kw))
@@ -880,6 +881,7 @@ public class AdminService {
             vo.put("userPhone", u != null ? u.getPhone() : "");
             vo.put("merchantId", o.getMerchantId());
             vo.put("shopName", shopName);
+            vo.put("merchantAddress", m != null && m.getAddress() != null ? m.getAddress() : "");
             vo.put("merchantLogo", m != null ? m.getLogo() : null);
             vo.put("riderId", o.getRiderId());
             vo.put("riderName", r != null ? r.getRealName() : null);
@@ -898,6 +900,7 @@ public class AdminService {
                 Map<String, Object> g = new LinkedHashMap<>();
                 g.put("merchantId", o.getMerchantId());
                 g.put("shopName", shopName);
+                g.put("address", m != null && m.getAddress() != null ? m.getAddress() : "");
                 g.put("logo", m != null ? m.getLogo() : null);
                 g.put("phone", m != null ? m.getPhone() : "");
                 g.put("orderCount", 0);

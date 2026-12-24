@@ -21,9 +21,9 @@
         <el-input
           v-model="keyword"
           size="small"
-          placeholder="搜订单号 / 商户 / 点单人 / 地址"
+          placeholder="搜订单号 / 商户 / 店铺地址 / 点单人"
           clearable
-          style="width: 230px"
+          style="width: 250px"
           @keyup.enter="onSearch"
           @clear="onSearch"
         />
@@ -97,6 +97,7 @@
               </div>
               <div class="gh-sub tabular-nums">
                 有效成交 ¥{{ money(g.validGmv) }} · 最近下单 {{ fmtTime(g.latestOrderAt) }}
+                <span v-if="g.address" class="gh-addr" :title="g.address"> · 📍 {{ g.address }}</span>
               </div>
             </div>
           </div>
@@ -181,9 +182,14 @@
         @row-click="openDetail"
         empty-text="当前筛选条件下暂无订单"
       >
-        <el-table-column label="所属商户" min-width="150" show-overflow-tooltip>
+        <el-table-column label="所属商户与店铺地址" min-width="220">
           <template #default="{ row }">
-            <span class="shop-link">{{ row.shopName }}</span>
+            <div class="shop-cell">
+              <span class="shop-link">{{ row.shopName }}</span>
+              <span v-if="row.merchantAddress" class="shop-addr" :title="row.merchantAddress">
+                📍 {{ row.merchantAddress }}
+              </span>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="点单人" width="150">
@@ -524,12 +530,14 @@ async function onExportCsv() {
       ElMessage.warning('当前筛选条件下没有可导出的订单');
       return;
     }
-    const headers = ['订单号', '状态', '商户', '顾客', '菜品金额', '配送费', '优惠金额', '用户实付', '商家实得', '骑手实得', '平台抽成', '下单时间'];
+    const headers = ['订单号', '状态', '商户', '店铺地址', '顾客', '收货地址', '菜品金额', '配送费', '优惠金额', '用户实付', '商家实得', '骑手实得', '平台抽成', '下单时间'];
     const data = list.map((o: any) => [
       o.orderNo,
       statusMap[o.status] || o.status,
       o.merchantName || o.shopName || `#${o.merchantId}`,
+      o.merchantAddress || '',
       o.userNickname || o.userName || o.customerName || `#${o.userId}`,
+      o.addressText || '',
       money(o.dishAmount),
       money(o.deliveryFee),
       money(o.discountAmount),
@@ -791,6 +799,22 @@ onMounted(load);
 .shop-link {
   font-weight: 600;
   color: var(--app-text-primary);
+}
+.shop-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.shop-addr {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gh-addr {
+  color: var(--app-text-secondary);
 }
 
 .buyer-cell {

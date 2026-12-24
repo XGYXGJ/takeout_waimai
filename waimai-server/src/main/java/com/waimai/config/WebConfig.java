@@ -18,6 +18,9 @@ public class WebConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.interceptor.PlatformLogInterceptor platformLogInterceptor;
+
     @Value("${waimai.upload.dir:./uploads}")
     private String uploadDir;
 
@@ -76,6 +79,12 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/ai-tools/**");
         // 其余公开浏览接口（商家详情、推荐、评价等）通过 @PublicApi 注解标记，
         // 由 AuthInterceptor 在方法级判断，避免用宽泛通配符误伤需登录的接口。
+        // PlatformLogInterceptor 注册在 AuthInterceptor 之后，其 afterCompletion 逆序先执行，
+        // 可在 AuthInterceptor 清理 UserContext 前准确读取操作人身份与角色。
+        if (platformLogInterceptor != null) {
+            registry.addInterceptor(platformLogInterceptor)
+                    .addPathPatterns("/api/**");
+        }
     }
 
     @org.springframework.beans.factory.annotation.Value("${waimai.cors.allowed-origin-patterns:*}")

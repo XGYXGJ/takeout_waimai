@@ -205,7 +205,7 @@ stateDiagram-v2
 | **多路召回 vs HOT 基线（Top-10）** | 优于单一基线 | Recall@10 **51.62%**（↑16.2pp）、HitRate@10 **100%**、新用户冷启动命中率 **100%** | ✅ 显著领先 |
 | **Holt 阻尼双指数销量预测** | 误差可控 | 168 样本滚动回测 MAE 由 **8.40 → 2.68**（↓68.1%），MAPE **13.98%** | ✅ 显著优化 |
 | **AI 三级降级与混合 SSE 流式** | 核心业务 0 阻塞 / 流式一致 | 主模型 401 秒切备用（60s 冷却降耗 206 ms）；全池故障 301 ms 内走降级打字机兜底；断流 0 脏落库 | ✅ 达标 |
-| **全量自动化单元测试** | 核心链路 100% 回归 | `waimai-ai-tool` **27 项** + `waimai-server` **118 项** = **145 项全绿**（含并发锁、钱包/退款安全、多连接 WS、SSE 边界） | ✅ 达标 |
+| **全量自动化单元测试** | 核心链路 100% 回归 | `waimai-ai-tool` **27 项** + `waimai-server` **119 项** = **146 项全绿**（含并发锁、钱包/退款安全、多连接 WS、平台日志、SSE 边界） | ✅ 达标 |
 
 ---
 
@@ -273,7 +273,7 @@ OSS_ACCESS_KEY_SECRET=your_oss_access_key_secret
 
 ### 2. 初始化数据库
 
-项目已整合全量幂等建表脚本 `sql/init_full.sql`（包含全部 43 张最新表结构与索引，且已挂载进 `docker-compose.yml`）：
+项目已整合全量幂等建表脚本 `sql/init_full.sql`（包含全部 44 张最新表结构与索引，且已挂载进 `docker-compose.yml`）：
 
 ```bash
 mysql -u root -p < sql/init_full.sql
@@ -407,7 +407,7 @@ waimai/
 ### 常用测试与构建命令
 
 ```bash
-# 运行后端全量单元测试（waimai-ai-tool 27 项 + waimai-server 118 项，共 145 项）
+# 运行后端全量单元测试（waimai-ai-tool 27 项 + waimai-server 119 项，共 146 项）
 mvn test -pl waimai-server -am
 
 # 前端模板静态引用校验 + 四端生产构建

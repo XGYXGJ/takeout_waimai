@@ -27,7 +27,10 @@ public class OperationLogService {
 
     private final OperationLogMapper operationLogMapper;
 
-    /** 记录一条操作日志；detail 超长截断到 500 字 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformLogService platformLogService;
+
+    /** 记录一条操作日志；detail 超长截断到 500 字，并同步桥接至全平台日志 */
     public void record(String action, String targetType, Long targetId, String detail) {
         try {
             OperationLog row = new OperationLog();
@@ -39,18 +42,53 @@ public class OperationLogService {
                     : detail.substring(0, Math.min(detail.length(), 500)));
             row.setIp(currentIp());
             operationLogMapper.insert(row);
+
+            if (platformLogService != null) {
+                platformLogService.recordAsync(
+                        row.getAdminId(),
+                        "ADMIN",
+                        "ADMIN",
+                        action,
+                        "[管理操作] " + (row.getDetail() != null ? row.getDetail() : action),
+                        "PUT",
+                        "/api/admin/" + (targetType == null ? "" : targetType.toLowerCase()),
+                        targetType,
+                        targetId == null ? null : String.valueOf(targetId),
+                        200,
+                        0L,
+                        row.getIp()
+                );
+            }
         } catch (Exception e) {
             log.warn("写操作日志失败 action={} target={}#{}", action, targetType, targetId, e);
         }
     }
 
-    /** 分页查询（管理端），可按动作码过滤 */
+    /** 分页查询（管理端），支持动作码、关键词、日期范围过滤 */
     public Map<String, Object> page(String action, int page, int size) {
+        return page(action, null, null, null, page, size);
+    }
+
+    public Map<String, Object> page(String action, String keyword, String startDate, String endDate, int page, int size) {
         int p = Math.max(page, 1);
-        int s = Math.min(Math.max(size, 1), 200);
+        int s = Math.min(Math.max(size, 1), 500);
         QueryWrapper<OperationLog> qw = new QueryWrapper<OperationLog>()
-                .eq(action != null && !action.isBlank(), "action", action)
-                .orderByDesc("created_at").orderByDesc("id");
+                .eq(action != null && !action.isBlank(), "action", action);
+        if (startDate != null && !startDate.isBlank()) {
+            try {
+                qw.ge("created_at", java.time.LocalDate.parse(startDate.trim()).atStartOfDay());
+            } catch (Exception ignored) { }
+        }
+        if (endDate != null && !endDate.isBlank()) {
+            try {
+                qw.lt("created_at", java.time.LocalDate.parse(endDate.trim()).plusDays(1).atStartOfDay());
+            } catch (Exception ignored) { }
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String kw = keyword.trim();
+            qw.and(w -> w.like("detail", kw).or().like("ip", kw).or().like("action", kw).or().like("target_type", kw));
+        }
+        qw.orderByDesc("created_at").orderByDesc("id");
         long total = operationLogMapper.selectCount(qw);
         List<OperationLog> records = operationLogMapper.selectList(
                 qw.last("limit " + ((p - 1) * s) + "," + s));

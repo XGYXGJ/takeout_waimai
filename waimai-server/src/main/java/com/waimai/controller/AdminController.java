@@ -23,6 +23,9 @@ public class AdminController {
     private final com.waimai.ai.engine.BehaviorStatsService behaviorStatsService;
     private final com.waimai.storage.HybridStorageService hybridStorageService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.service.PlatformLogService platformLogService;
+
     /* ---------- 商户 ---------- */
 
     @GetMapping("/merchants")
@@ -192,14 +195,34 @@ public class AdminController {
         return R.ok(adminService.incomeByMerchant(page, size));
     }
 
-    /* ---------- 操作日志 ---------- */
+    /* ---------- 操作日志 & 全平台行为日志 ---------- */
 
     /** 管理端操作流水：审核/退款/封禁/删评的留痕（设计文档第 9 章） */
     @GetMapping("/operation-logs")
     public R<Map<String, Object>> operationLogs(@RequestParam(required = false) String action,
+                                                @RequestParam(required = false) String keyword,
+                                                @RequestParam(required = false) String startDate,
+                                                @RequestParam(required = false) String endDate,
                                                 @RequestParam(defaultValue = "1") int page,
                                                 @RequestParam(defaultValue = "20") int size) {
-        return R.ok(operationLogService.page(action, page, size));
+        return R.ok(operationLogService.page(action, keyword, startDate, endDate, page, size));
+    }
+
+    /** 全平台用户点击与业务行为日志（支持关键词 / 角色 / 模块 / 结果 / 日期范围筛选与导出） */
+    @GetMapping("/platform-logs")
+    public R<Map<String, Object>> platformLogs(@RequestParam(required = false) String keyword,
+                                               @RequestParam(required = false) String role,
+                                               @RequestParam(required = false) String module,
+                                               @RequestParam(required = false) String action,
+                                               @RequestParam(required = false) String result,
+                                               @RequestParam(required = false) String startDate,
+                                               @RequestParam(required = false) String endDate,
+                                               @RequestParam(defaultValue = "1") int page,
+                                               @RequestParam(defaultValue = "20") int size) {
+        if (platformLogService == null) {
+            return R.ok(Map.of("total", 0, "records", java.util.List.of()));
+        }
+        return R.ok(platformLogService.page(keyword, role, module, action, result, startDate, endDate, page, size));
     }
 
     /* ---------- 推荐系统监控 ---------- */

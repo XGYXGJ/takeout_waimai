@@ -818,4 +818,29 @@ CREATE TABLE IF NOT EXISTS `announcement_read` (
   KEY `idx_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='平台公告阅读与不再弹出记录';
 
+-- ----------------------------
+-- Table: platform_log
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `platform_log` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `user_id` bigint DEFAULT NULL COMMENT '操作人 user.id（匿名访客可空）',
+  `actor_name` varchar(80) NOT NULL DEFAULT '匿名访客' COMMENT '操作人昵称/手机号',
+  `actor_role` varchar(16) NOT NULL DEFAULT 'GUEST' COMMENT 'USER/MERCHANT/RIDER/ADMIN/GUEST',
+  `module` varchar(32) NOT NULL DEFAULT 'BROWSE' COMMENT '业务模块',
+  `action` varchar(64) NOT NULL COMMENT '行为动作码',
+  `summary` varchar(500) NOT NULL COMMENT '可读中文摘要',
+  `method` varchar(12) DEFAULT NULL COMMENT 'HTTP方法',
+  `path` varchar(200) DEFAULT NULL COMMENT '请求路径',
+  `target_type` varchar(32) DEFAULT NULL COMMENT '目标类型',
+  `target_id` varchar(64) DEFAULT NULL COMMENT '目标ID',
+  `status_code` int NOT NULL DEFAULT '200' COMMENT '状态码',
+  `duration_ms` bigint NOT NULL DEFAULT '0' COMMENT '耗时(ms)',
+  `ip` varchar(64) DEFAULT NULL COMMENT '来源IP',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发生时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_created` (`created_at`),
+  KEY `idx_role_module` (`actor_role`,`module`,`created_at`),
+  KEY `idx_user_time` (`user_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='全平台用户点击与业务行为日志';
+
 SET FOREIGN_KEY_CHECKS = 1;

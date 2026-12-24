@@ -117,9 +117,26 @@ export const apiStorageStatus = () => get<Record<string, any>>('/admin/storage/s
 export const apiStorageSyncLocal = (overwrite = false) =>
   post<Record<string, any>>('/admin/storage/sync-local', null, { params: { overwrite } });
 
-// ---- 审计操作日志 & 推荐监控 ----
-export const apiOperationLogs = (params: { action?: string; page?: number; size?: number }) =>
-  get<Record<string, any>>('/admin/operation-logs', params);
+// ---- 平台日志、审计操作日志 & 推荐监控 ----
+export const apiOperationLogs = (params: {
+  action?: string;
+  keyword?: string;
+  startDate?: string;
+  endDate?: string;
+  page?: number;
+  size?: number;
+}) => get<Record<string, any>>('/admin/operation-logs', params);
+export const apiPlatformLogs = (params: {
+  keyword?: string;
+  role?: string;
+  module?: string;
+  action?: string;
+  result?: string;
+  startDate?: string;
+  endDate?: string;
+  page?: number;
+  size?: number;
+}) => get<Record<string, any>>('/admin/platform-logs', params);
 export const apiRecommendSourceStats = () => get<any[]>('/admin/recommend/source-stats');
 export const apiRecommendFunnel = () => get<Record<string, any>>('/admin/recommend/funnel');
 

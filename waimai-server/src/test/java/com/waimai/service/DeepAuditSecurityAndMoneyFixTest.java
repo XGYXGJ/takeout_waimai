@@ -809,4 +809,39 @@ class DeepAuditSecurityAndMoneyFixTest {
         assertEquals(1, archived);
         verify(locMapper, times(1)).insert(any(com.waimai.entity.RiderLocation.class));
     }
+
+    @Test
+    @DisplayName("平台日志: PlatformLogService 写入时自动富化操作人昵称手机号与店铺名称，并支持过滤查询")
+    void platformLogEnrichesActorAndMerchantName() {
+        com.waimai.mapper.PlatformLogMapper logMapper = mock(com.waimai.mapper.PlatformLogMapper.class);
+        com.waimai.mapper.ShopTrafficEventMapper trafficMapper = mock(com.waimai.mapper.ShopTrafficEventMapper.class);
+        com.waimai.mapper.UserBehaviorMapper behaviorMapper = mock(com.waimai.mapper.UserBehaviorMapper.class);
+        com.waimai.mapper.OperationLogMapper opLogMapper = mock(com.waimai.mapper.OperationLogMapper.class);
+
+        User u = new User();
+        u.setId(101L);
+        u.setNickname("张伟");
+        u.setPhone("13800000001");
+        u.setRole("USER");
+        when(userMapper.selectById(101L)).thenReturn(u);
+
+        Merchant m = new Merchant();
+        m.setId(2003L);
+        m.setShopName("张记小厨");
+        when(merchantMapper.selectById(2003L)).thenReturn(m);
+
+        PlatformLogService svc = new PlatformLogService(
+                logMapper, userMapper, merchantMapper, dishMapper,
+                trafficMapper, behaviorMapper, opLogMapper);
+        svc.saveEnriched(101L, "USER", "BROWSE", "VIEW_MERCHANT",
+                "点击查看店铺 #2003", "GET", "/api/merchant/2003",
+                "MERCHANT", "2003", 200, 12L, "127.0.0.1");
+
+        ArgumentCaptor<com.waimai.entity.PlatformLog> cap = ArgumentCaptor.forClass(com.waimai.entity.PlatformLog.class);
+        verify(logMapper, times(1)).insert(cap.capture());
+        com.waimai.entity.PlatformLog saved = cap.getValue();
+        assertEquals("张伟 (13800000001)", saved.getActorName());
+        assertEquals("USER", saved.getActorRole());
+        assertEquals("点击查看店铺 「张记小厨」", saved.getSummary());
+    }
 }

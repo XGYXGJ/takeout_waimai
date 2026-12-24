@@ -32,7 +32,7 @@
         <el-menu :default-active="route.path" class="apple-menu" router>
           <el-menu-item index="/ai-models"><el-icon><Cpu /></el-icon><span>AI 模型</span></el-menu-item>
           <el-menu-item index="/recommend-monitor"><el-icon><DataAnalysis /></el-icon><span>推荐监控</span></el-menu-item>
-          <el-menu-item index="/operation-logs"><el-icon><Document /></el-icon><span>操作日志</span></el-menu-item>
+          <el-menu-item index="/operation-logs"><el-icon><Document /></el-icon><span>平台日志</span></el-menu-item>
           <el-menu-item index="/config"><el-icon><Setting /></el-icon><span>系统参数</span></el-menu-item>
         </el-menu>
       </div>
@@ -56,19 +56,25 @@
         <div class="header-left">
           <h1 class="page-heading">{{ currentTitle }}</h1>
         </div>
-        <el-dropdown @command="handleCommand" trigger="click">
-          <div class="account-pill">
-            <span class="account-avatar">管</span>
-            <span class="account-name">管理员</span>
-            <el-icon class="account-chevron"><ArrowDown /></el-icon>
-          </div>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="password">修改密码</el-dropdown-item>
-              <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <div class="header-right">
+          <button type="button" class="bigscreen-entry-btn" @click="router.push('/screen')">
+            <el-icon><Monitor /></el-icon>
+            <span>实时指挥大屏</span>
+          </button>
+          <el-dropdown @command="handleCommand" trigger="click">
+            <div class="account-pill">
+              <span class="account-avatar">管</span>
+              <span class="account-name">管理员</span>
+              <el-icon class="account-chevron"><ArrowDown /></el-icon>
+            </div>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="password">修改密码</el-dropdown-item>
+                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
       </el-header>
 
       <el-main class="apple-main">
@@ -103,7 +109,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import {
   Odometer, Shop, User, Van, List, Money, ChatDotRound,
-  TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown, PieChart, Document, Bell,
+  TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown, PieChart, Document, Bell, Monitor,
 } from '@element-plus/icons-vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -167,7 +173,7 @@ const TITLE_MAP: Record<string, string> = {
   '/config': '系统参数',
   '/ai-models': 'AI 模型管理',
   '/recommend-monitor': '推荐系统监控',
-  '/operation-logs': '审计操作日志',
+  '/operation-logs': '平台日志',
   '/screen': '全屏指挥大屏',
 };
 
@@ -322,6 +328,38 @@ onUnmounted(() => {
 .theme-toggle-ico {
   font-size: 15px;
   line-height: 1;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bigscreen-entry-btn {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 122, 255, 0.28);
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.bigscreen-entry-btn:hover {
+  background: var(--app-accent);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.28);
+}
+
+.bigscreen-entry-btn:active {
+  transform: scale(0.97);
 }
 
 .brand {
