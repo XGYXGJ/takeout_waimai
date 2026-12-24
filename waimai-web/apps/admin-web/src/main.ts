@@ -5,11 +5,12 @@ import 'element-plus/dist/index.css';
 import 'element-plus/theme-chalk/dark/css-vars.css';
 import './style.css';
 import * as ElementPlusIconsVue from '@element-plus/icons-vue';
-import { installAssetFallback, initTheme } from '@waimai/shared';
+import { installAssetFallback, initTheme, installLiquidGlass } from '@waimai/shared';
 import App from './App.vue';
 import router from './router';
 
 initTheme();
+installLiquidGlass();
 installAssetFallback();
 const app = createApp(App);
 app.use(createPinia());

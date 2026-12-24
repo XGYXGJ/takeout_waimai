@@ -9,3 +9,4 @@ export * from './asset';
 export * from './brand';
 export * from './theme';
 export * from './droplet';
+export * from './liquidGlass';

@@ -30,17 +30,17 @@
   --wm-border: rgba(60, 60, 67, 0.07);
   --wm-hairline: rgba(60, 60, 67, 0.07);
 
-  /* ---------- 液态玻璃材质 Token（Light · 晴空晶透）---------- */
-  --wm-glass-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.80), rgba(255, 255, 255, 0.50));
-  --wm-glass-bg-strong: linear-gradient(140deg, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.62));
-  --wm-glass-blur: blur(28px) saturate(200%);
-  --wm-glass-border: 1px solid rgba(255, 255, 255, 0.88);
-  --wm-glass-highlight: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.05);
-  --wm-glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
+  /* ---------- 液态玻璃材质 Token（Light · Apple Music 克制光学版）---------- */
+  --wm-glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(248, 249, 252, 0.46) 100%);
+  --wm-glass-bg-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(248, 249, 252, 0.60) 100%);
+  --wm-glass-blur: blur(18px) saturate(165%) brightness(1.02);
+  --wm-glass-border: 1px solid rgba(255, 255, 255, 0.55);
+  --wm-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -0.5px 0 rgba(15, 23, 42, 0.06);
+  --wm-glass-shadow: 0 8px 26px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
 
   /* 兼容旧材质变量 */
-  --wm-material-bg: rgba(255, 255, 255, 0.78);
-  --wm-material-blur: blur(28px) saturate(200%);
+  --wm-material-bg: rgba(252, 252, 254, 0.66);
+  --wm-material-blur: blur(18px) saturate(165%);
 
   /* ---------- 语义色 ---------- */
   --wm-success: #34c759;
@@ -152,14 +152,14 @@ html[data-theme="dark"] {
   --wm-border: rgba(255, 255, 255, 0.09);
   --wm-hairline: rgba(255, 255, 255, 0.09);
 
-  --wm-glass-bg: linear-gradient(140deg, rgba(46, 48, 56, 0.74), rgba(24, 25, 30, 0.54));
-  --wm-glass-bg-strong: linear-gradient(140deg, rgba(52, 54, 64, 0.84), rgba(28, 29, 36, 0.68));
-  --wm-glass-blur: blur(28px) saturate(200%);
-  --wm-glass-border: 1px solid rgba(255, 255, 255, 0.22);
-  --wm-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.24);
-  --wm-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.46), 0 2px 10px rgba(0, 0, 0, 0.30);
+  --wm-glass-bg: linear-gradient(180deg, rgba(38, 38, 44, 0.62) 0%, rgba(24, 24, 28, 0.52) 100%);
+  --wm-glass-bg-strong: linear-gradient(180deg, rgba(44, 44, 52, 0.76) 0%, rgba(26, 26, 32, 0.66) 100%);
+  --wm-glass-blur: blur(20px) saturate(165%) brightness(1.04);
+  --wm-glass-border: 1px solid rgba(255, 255, 255, 0.12);
+  --wm-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -0.5px 0 rgba(0, 0, 0, 0.36);
+  --wm-glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.26);
 
-  --wm-material-bg: rgba(28, 28, 34, 0.78);
+  --wm-material-bg: rgba(28, 28, 34, 0.66);
   --wm-shadow-1: 0 2px 10px rgba(0, 0, 0, 0.32);
   --wm-shadow-2: 0 10px 28px rgba(0, 0, 0, 0.42);
   --wm-shadow-3: 0 18px 42px rgba(0, 0, 0, 0.56);

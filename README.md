@@ -53,6 +53,44 @@
 | 定位选址 · 附近筛选 · 商品富详情<br/>多规格选配 · 店铺满减 · 领券大厅<br/>多店独立购物车 · 扫码收银台<br/>骑手实时追踪 · **AI 流式客服** · 公告箱 | 首页定位确认与地图选点<br/>隐私脱敏抢单大厅 & 可展开备注<br/>**骑手钱包（扫码提现/充值/账单）**<br/>高德分段骑行路线 · **必读公告弹窗** | 实时来单语音/弹窗与接单出餐<br/>**统一经营钱包（扫码充提/售后补差）**<br/>店铺满减 · 平台统一定价 CPC 竞价<br/>流量归因 · 销量预测 · **必读公告弹窗** | 经营看板 & 暗色全屏指挥大屏<br/>商家/骑手详情审核 · **公告管理** · 审计日志<br/>AI 模型池拖拽排序 & 探活熔断<br/>**系统参数搜索筛选** · 分账结算 & OSS 管理 |
 | 演示号 `13800000001` / `123456` | 演示号 `13800000003` / `123456` | 演示号 `13800000002` / `123456` | 演示号 `admin` / `admin123` |
 
+### 🖼️ 四端界面实景（Apple Music 风格液态玻璃 · 浅/暗双模）
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/user-h5-light.png" alt="用户端 H5 浅色模式" width="240" /><br/>
+      <sub><b>用户端 H5 · 浅色模式</b>（顶/底液态玻璃胶囊 & 本周星选）</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/user-h5-dark.png" alt="用户端 H5 暗色模式" width="240" /><br/>
+      <sub><b>用户端 H5 · 暗色模式</b>（曜石通透玻璃 & 水波换肤）</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/rider-h5-light.png" alt="骑手端 H5 抢单大厅" width="240" /><br/>
+      <sub><b>骑手端 H5 · 脱敏抢单大厅</b>（15km 同城过滤 & 全程里程）</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/merchant-web-light.png" alt="商户端 Web 订单中心" /><br/>
+      <sub><b>商户端 Web · 订单中心</b>（macOS 悬浮液态玻璃侧栏 & 公告箱）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/admin-web-light.png" alt="管理端 Web 数据看板" /><br/>
+      <sub><b>管理端 Web · 数据概览</b>（经营趋势 & 平台/商家/骑手三方收益）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="docs/screenshots/admin-bigscreen.png" alt="管理端实时运营指挥大屏" /><br/>
+      <sub><b>管理端 Web · 实时运营指挥大屏</b>（全屏暗色监控 · 多路推荐召回占比 & 转化漏斗）</sub>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## ✨ 核心亮点
@@ -87,7 +125,7 @@
 - **账号安全闭环 & 原子限流**：内置若依风格图形验证码（管理端实时开关 + `math`/`char` 双模式）、**`RateLimitUtil` 单条原子 Lua 脚本限流**（含 `TTL == -1` 自动自愈，杜绝无过期封禁）、连续 5 次密码错误锁定 10 分钟、主动登出 Token 黑名单、修改密码全端历史凭证吊销；集成 **Swagger / OpenAPI 3**（`/swagger-ui.html`）与 GitHub Actions 自动化 CI。
 - **四端平台公告系统**：管理端按角色定向发布/置顶/下线公告并统计已读与不再显示人数；商家端与骑手端登录自动弹出必读公告（长文需下滑读完、短文需读满倒计时后才解锁「不再显示」），三端均配「公告箱」（用户端位于消息中心与 AI 客服页右上角）。
 - **可插拔对象存储**：通过 `ObjectStorageProvider` 抽象默认支持阿里云 OSS 优先 + 本地 `uploads/` 双写兜底，配套前端全局图片裂图兜底与管理端一键同步。
-- **Apple Liquid Glass 交互与双端零侵入 Android APK**：四端支持浅/暗双模水波扩散主题切换、水滴流动聚合导航及平板/PC 宽屏自适应；独立 `android-shell/` 工程通过 Gradle 双 Flavor 一键打包 **小饿外卖（用户端）** 与 **小饿骑手（骑手端）** 两个 ~37 KB 极轻 APK，完整保留 H5 属性（免重打切换服务器地址、自动同步状态栏深浅主题、支持 GPS 定位与文件上传），配套 `start-mumu-demo.bat` 实现 **两台 MuMu 竖屏模拟器 + 电脑网页版四端同屏演示**。
+- **Apple Liquid Glass 物理光学折射引擎与双端零侵入 Android APK**：四端统一接入自研 Snell 光学折射引擎（`liquidGlass.ts`，Canvas 动态生成凸面斜角法线位移图与 45° 菲涅尔镜面高光边 + SVG `<feDisplacementMap>` 硬件加速边缘折射与微量 RGB 色散，非 Chromium 自动无损降级），配合浅/暗双模水波扩散换肤、水滴流态导航与宽屏自适应；独立 `android-shell/` 工程通过 Gradle 双 Flavor 一键打包 **小饿外卖（用户端）** 与 **小饿骑手（骑手端）** 两个 ~38 KB 极轻 APK，完整保留 H5 属性（免重打切换服务器地址、自动同步状态栏深浅主题、支持 GPS 定位与文件上传），配套 `start-mumu-demo.bat` 实现 **两台 MuMu 竖屏模拟器 + 电脑网页版四端同屏演示**。
 - **一键式开发与零成本公网 HTTPS 演示**：启动 `WaimaiApplication` 自动前置拉起 Docker `redis` / `rabbitmq`、校验增量表结构并启动四端 Vite Dev Server；配套 `start-demo-tunnel.ps1` 一键聚合四端并签发免费公网 HTTPS 演示地址（支持手机扫码支付与真实 GPS 定位）。
 
 ---
@@ -139,12 +177,13 @@ flowchart TB
 stateDiagram-v2
     [*] --> PENDING_PAYMENT: 幂等下单 (Lua扣库存)
     PENDING_PAYMENT --> PAID: 支付网关回调成功
-    PENDING_PAYMENT --> CANCELLED: 用户取消 / 15min超时自动取消
-    PAID --> ACCEPTED: 商家接单
-    PAID --> REFUNDED: 用户取消 / 商家拒单 / 30min未接单自动退款+客服提醒
-    ACCEPTED --> WAITING_PICKUP: 商家出餐 / 骑手抢单
+    PENDING_PAYMENT --> CANCELLED: 用户取消 / 超时自动取消(动态配置)
+    PAID --> ACCEPTED: 商家接单 (可同步被骑手抢单绑定)
+    PAID --> REFUNDED: 用户取消 / 商家拒单 / 超时未接单自动退款+客服提醒
+    ACCEPTED --> WAITING_PICKUP: 商家点击备餐完成(通知已抢单骑手)
+    ACCEPTED --> DELIVERING: 骑手到店取餐(商家忘点出餐时自动兜底)
     WAITING_PICKUP --> DELIVERING: 骑手确认取餐
-    DELIVERING --> DELIVERED: 骑手确认送达
+    DELIVERING --> DELIVERED: 骑手确认送达(同步结算商家/骑手钱包)
     DELIVERED --> [*]: 评价 & 15天售后沟通窗口
     CANCELLED --> [*]
     REFUNDED --> [*]
@@ -166,7 +205,7 @@ stateDiagram-v2
 | **多路召回 vs HOT 基线（Top-10）** | 优于单一基线 | Recall@10 **51.62%**（↑16.2pp）、HitRate@10 **100%**、新用户冷启动命中率 **100%** | ✅ 显著领先 |
 | **Holt 阻尼双指数销量预测** | 误差可控 | 168 样本滚动回测 MAE 由 **8.40 → 2.68**（↓68.1%），MAPE **13.98%** | ✅ 显著优化 |
 | **AI 三级降级与混合 SSE 流式** | 核心业务 0 阻塞 / 流式一致 | 主模型 401 秒切备用（60s 冷却降耗 206 ms）；全池故障 301 ms 内走降级打字机兜底；断流 0 脏落库 | ✅ 达标 |
-| **全量自动化单元测试** | 核心链路 100% 回归 | `waimai-ai-tool` **25 项** + `waimai-server` **74 项** = **99 项全绿**（含事务回滚、原子 Lua、SSE 边界） | ✅ 达标 |
+| **全量自动化单元测试** | 核心链路 100% 回归 | `waimai-ai-tool` **27 项** + `waimai-server` **118 项** = **145 项全绿**（含并发锁、钱包/退款安全、多连接 WS、SSE 边界） | ✅ 达标 |
 
 ---
 
@@ -193,9 +232,14 @@ cp .env.example .env
 <summary>📋 点击查看完整 <code>.env</code> 环境变量说明</summary>
 
 ```dotenv
-# 数据库（本地开发 MySQL）
+# 数据库（本地开发 MySQL / docker-compose 必填）
 MYSQL_USERNAME=root
 MYSQL_PASSWORD=your_mysql_password
+
+# 中间件鉴权（docker-compose 强制必填，请替换为强随机密码）
+REDIS_PASSWORD=your_redis_strong_password
+RABBITMQ_USERNAME=waimai_mq
+RABBITMQ_PASSWORD=your_rabbitmq_strong_password
 
 # 高德地图开放平台（https://open.amap.com 个人开发者免费额度即可）
 AMAP_JS_KEY=your_amap_js_key
@@ -209,6 +253,9 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 # 平台鉴权与 AI 工具内部调用密钥（生产环境请务必替换为随机强密钥）
 WAIMAI_JWT_SECRET=please-change-this-to-a-long-random-secret-key-32-chars-min
 AI_TOOL_INTERNAL_KEY=please-change-this-internal-key
+# WebSocket / REST 允许的跨域 Origin 列表（逗号分隔；生产经 Nginx 同源代理可留空，不回退为 *）
+WAIMAI_WS_ALLOWED_ORIGINS=
+WAIMAI_CORS_ALLOWED_ORIGINS=
 
 # 对象存储（默认阿里云 OSS 优先 + 本地 uploads 双写兜底）
 STORAGE_PROVIDER=aliyun-oss
@@ -226,7 +273,7 @@ OSS_ACCESS_KEY_SECRET=your_oss_access_key_secret
 
 ### 2. 初始化数据库
 
-项目已整合全量幂等建表脚本 `sql/init_full.sql`（包含全部 37 张最新表结构与索引，且已挂载进 `docker-compose.yml`）：
+项目已整合全量幂等建表脚本 `sql/init_full.sql`（包含全部 43 张最新表结构与索引，且已挂载进 `docker-compose.yml`）：
 
 ```bash
 mysql -u root -p < sql/init_full.sql
@@ -360,7 +407,7 @@ waimai/
 ### 常用测试与构建命令
 
 ```bash
-# 运行后端全量单元测试（waimai-ai-tool 25 项 + waimai-server 74 项，共 99 项）
+# 运行后端全量单元测试（waimai-ai-tool 27 项 + waimai-server 118 项，共 145 项）
 mvn test -pl waimai-server -am
 
 # 前端模板静态引用校验 + 四端生产构建
@@ -405,6 +452,6 @@ npm run build:nginx     # 子路径构建（/、/rider/、/merchant/、/admin/�
 - [x] 四端平台公告系统（管理端定向发布统计 + 商家/骑手登录必读校验弹窗 + 全端公告箱）
 - [x] 事务同步边界与高并发加固（`afterCommit` 发 MQ/清购物车、`afterCompletion` 防重复仅补 Redis、`RateLimitUtil` 单条原子 Lua）
 - [x] AI 智能客服混合 SSE 流式打字机（独立异步线程池 + 多模型池首 token 降级 + `fetch + ReadableStream` 401 续期 + Nginx/Vite 防缓冲）
-- [x] Apple Liquid Glass（晴空晶透浅/暗双模）UI 升级（按钮水波扩散换肤 + 水滴流态导航 + 宽屏侧栏与抽屉自适应）
+- [x] Apple Liquid Glass（Snell 物理光学折射 + 45° 菲涅尔镜面边 · 浅/暗双模）UI 升级（按钮水波扩散换肤 + 水滴流态导航 + 宽屏侧栏与抽屉自适应）
 - [x] 同城「本周星选」周榜与下周盲拍（独立 `/star-hall` 展示页、商户自选 3 道招牌菜、首登公告弹窗与 `STAR_HALL` 转化统计）
 - [x] 零侵入 Android 双端 WebView APK 壳子（`android-shell/` 双 Flavor、`start-mumu-demo.bat` 双 MuMu 模拟器 + 电脑网页版四端一键演示）

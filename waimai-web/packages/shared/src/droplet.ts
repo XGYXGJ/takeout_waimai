@@ -61,77 +61,74 @@ function ensureDropletStyles() {
       opacity: 0;
     }
     .wm-droplet-main {
+      /* Apple Music 悬浮底栏选中胶囊：极轻盈的低对比晶透微凸层，不抢前景文字 */
       background: linear-gradient(
-        155deg,
-        rgba(255, 255, 255, 0.88) 0%,
-        color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 14%, rgba(255, 255, 255, 0.50)) 58%,
-        color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 24%, rgba(255, 255, 255, 0.62)) 100%
+        180deg,
+        rgba(255, 255, 255, 0.68) 0%,
+        color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 8%, rgba(255, 255, 255, 0.44)) 100%
       );
-      border: 1px solid rgba(255, 255, 255, 0.94);
+      border: 0.5px solid rgba(255, 255, 255, 0.72);
       box-shadow:
-        inset 0 2px 3px rgba(255, 255, 255, 0.98),
-        inset 0 -2px 5px color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 22%, transparent),
-        0 5px 16px color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 22%, rgba(15, 23, 42, 0.08)),
-        0 1px 3px rgba(15, 23, 42, 0.06);
-      backdrop-filter: blur(12px) saturate(190%);
-      -webkit-backdrop-filter: blur(12px) saturate(190%);
+        inset 0 1px 0 rgba(255, 255, 255, 0.85),
+        inset 0 -0.5px 0 rgba(15, 23, 42, 0.05),
+        0 2px 10px rgba(15, 23, 42, 0.06),
+        0 1px 2px rgba(15, 23, 42, 0.04);
+      backdrop-filter: blur(12px) saturate(165%);
+      -webkit-backdrop-filter: blur(12px) saturate(165%);
       overflow: hidden;
     }
-    /* 水滴顶部弯月高光 */
+    /* 顶部极淡丝滑高光（不再出现夸张白块） */
     .wm-droplet-main::before {
       content: '';
       position: absolute;
-      top: 2px;
-      left: 12%;
-      right: 12%;
-      height: 40%;
+      top: 0;
+      left: 14%;
+      right: 14%;
+      height: 36%;
       border-radius: 999px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0) 100%);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 100%);
       pointer-events: none;
     }
-    /* 水滴底部品牌色折射微光 */
+    /* 底部极微弱品牌色调光 */
     .wm-droplet-main::after {
       content: '';
       position: absolute;
-      bottom: 2px;
-      left: 18%;
-      right: 18%;
-      height: 28%;
+      bottom: 0;
+      left: 20%;
+      right: 20%;
+      height: 24%;
       border-radius: 999px;
       background: radial-gradient(
         ellipse at center,
-        color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 36%, rgba(255, 255, 255, 0.3)) 0%,
-        transparent 74%
+        color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 16%, transparent) 0%,
+        transparent 75%
       );
       pointer-events: none;
     }
     .wm-droplet-trail {
       background: radial-gradient(
         circle at 35% 30%,
-        rgba(255, 255, 255, 0.92) 0%,
-        color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 32%, rgba(255, 255, 255, 0.45)) 65%,
-        color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 20%, transparent) 100%
+        rgba(255, 255, 255, 0.65) 0%,
+        color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 14%, rgba(255, 255, 255, 0.25)) 68%,
+        transparent 100%
       );
-      border: 1px solid rgba(255, 255, 255, 0.85);
-      box-shadow:
-        inset 0 1.5px 2px rgba(255, 255, 255, 0.9),
-        0 4px 12px color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 28%, transparent);
+      border: 0.5px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
     }
 
-    /* 暗色模式下的晶透液态水滴 */
+    /* 暗色模式下的 Apple Music 选中胶囊 */
     html[data-theme="dark"] .wm-droplet-main,
     html.dark .wm-droplet-main {
       background: linear-gradient(
-        155deg,
-        rgba(255, 255, 255, 0.24) 0%,
-        color-mix(in srgb, var(--wm-droplet-accent, #ff453a) 26%, rgba(255, 255, 255, 0.08)) 56%,
-        color-mix(in srgb, var(--wm-droplet-accent, #ff453a) 38%, rgba(255, 255, 255, 0.14)) 100%
+        180deg,
+        rgba(255, 255, 255, 0.16) 0%,
+        color-mix(in srgb, var(--wm-droplet-accent, #ff453a) 12%, rgba(255, 255, 255, 0.09)) 100%
       );
-      border: 1px solid rgba(255, 255, 255, 0.34);
+      border: 0.5px solid rgba(255, 255, 255, 0.18);
       box-shadow:
-        inset 0 1.5px 2px rgba(255, 255, 255, 0.50),
-        inset 0 -2px 6px color-mix(in srgb, var(--wm-droplet-accent, #ff453a) 40%, transparent),
-        0 6px 20px color-mix(in srgb, var(--wm-droplet-accent, #ff453a) 34%, rgba(0, 0, 0, 0.48));
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        inset 0 -0.5px 0 rgba(0, 0, 0, 0.35),
+        0 4px 14px rgba(0, 0, 0, 0.32);
     }
     html[data-theme="dark"] .wm-droplet-main::before,
     html.dark .wm-droplet-main::before {

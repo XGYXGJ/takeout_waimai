@@ -36,16 +36,16 @@
   --rider-border: rgba(60, 60, 67, 0.07);
   --rider-hairline: rgba(60, 60, 67, 0.07);
 
-  /* ---------- Apple Liquid Glass 液态玻璃材质 ---------- */
-  --glass-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.80), rgba(255, 255, 255, 0.50));
-  --glass-bg-strong: linear-gradient(140deg, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.62));
-  --glass-blur: blur(28px) saturate(200%);
-  --glass-border: 1px solid rgba(255, 255, 255, 0.88);
-  --glass-inset: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.05);
-  --glass-shadow: 0 10px 30px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  /* ---------- Apple Music 克制光学液态玻璃材质 ---------- */
+  --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(248, 249, 252, 0.46) 100%);
+  --glass-bg-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(248, 249, 252, 0.60) 100%);
+  --glass-blur: blur(18px) saturate(165%) brightness(1.02);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.55);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -0.5px 0 rgba(15, 23, 42, 0.06);
+  --glass-shadow: 0 8px 26px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
 
-  --rider-material-bg: rgba(255, 255, 255, 0.78);
-  --rider-material-blur: blur(28px) saturate(200%);
+  --rider-material-bg: rgba(252, 252, 254, 0.66);
+  --rider-material-blur: blur(18px) saturate(165%);
 
   /* ---------- 圆角与阴影 ---------- */
   --rider-radius-sm: 10px;
@@ -125,13 +125,13 @@ html[data-theme="dark"] {
   --rider-border: rgba(255, 255, 255, 0.09);
   --rider-hairline: rgba(255, 255, 255, 0.09);
 
-  --glass-bg: linear-gradient(140deg, rgba(46, 48, 56, 0.74), rgba(24, 25, 30, 0.54));
-  --glass-bg-strong: linear-gradient(140deg, rgba(48, 50, 60, 0.84), rgba(24, 25, 30, 0.70));
-  --glass-border: 1px solid rgba(255, 255, 255, 0.22);
-  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.26);
-  --glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.32);
+  --glass-bg: linear-gradient(180deg, rgba(38, 38, 44, 0.62) 0%, rgba(24, 24, 28, 0.52) 100%);
+  --glass-bg-strong: linear-gradient(180deg, rgba(44, 44, 52, 0.76) 0%, rgba(26, 26, 32, 0.66) 100%);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.12);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -0.5px 0 rgba(0, 0, 0, 0.36);
+  --glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.26);
 
-  --rider-material-bg: rgba(24, 25, 30, 0.76);
+  --rider-material-bg: rgba(28, 28, 34, 0.66);
   --rider-shadow-1: 0 4px 16px rgba(0, 0, 0, 0.34);
   --rider-shadow-2: 0 10px 28px rgba(0, 0, 0, 0.48);
   --rider-shadow-primary: 0 6px 18px rgba(48, 209, 88, 0.28);

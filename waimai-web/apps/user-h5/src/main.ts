@@ -2,12 +2,13 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import Vant from 'vant';
 import 'vant/lib/index.css';
-import { installAssetFallback, initTheme } from '@waimai/shared';
+import { installAssetFallback, initTheme, installLiquidGlass } from '@waimai/shared';
 import App from './App.vue';
 import router from './router';
 import './style.css';
 
 initTheme();
+installLiquidGlass();
 installAssetFallback();
 const app = createApp(App);
 app.use(createPinia());
