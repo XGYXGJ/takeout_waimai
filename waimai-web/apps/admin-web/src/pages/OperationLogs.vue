@@ -334,8 +334,10 @@ const pfPage = ref(1);
 const pfSize = 20;
 const pfLoading = ref(false);
 const stats = ref<any>({ totalAll: 0, todayCount: 0, failCount: 0, roleCounts: {} });
+let pfLoadSeq = 0;
 
 async function loadPlatform() {
+  const seq = ++pfLoadSeq;
   pfLoading.value = true;
   try {
     const res: any = await apiPlatformLogs({
@@ -348,13 +350,14 @@ async function loadPlatform() {
       page: pfPage.value,
       size: pfSize,
     });
+    if (seq !== pfLoadSeq) return;
     pfRows.value = res?.records || [];
     pfTotal.value = Number(res?.total || 0);
     if (res?.stats) stats.value = res.stats;
   } catch (e: any) {
-    ElMessage.error(e?.message || '加载平台日志失败');
+    if (seq === pfLoadSeq) ElMessage.error(e?.message || '加载平台日志失败');
   } finally {
-    pfLoading.value = false;
+    if (seq === pfLoadSeq) pfLoading.value = false;
   }
 }
 
@@ -383,8 +386,10 @@ const auditTotal = ref(0);
 const auditPage = ref(1);
 const auditSize = 20;
 const auditLoading = ref(false);
+let auditLoadSeq = 0;
 
 async function loadAudit() {
+  const seq = ++auditLoadSeq;
   auditLoading.value = true;
   try {
     const res: any = await apiOperationLogs({
@@ -395,12 +400,13 @@ async function loadAudit() {
       page: auditPage.value,
       size: auditSize,
     });
+    if (seq !== auditLoadSeq) return;
     auditRows.value = res?.records || [];
     auditTotal.value = Number(res?.total || 0);
   } catch (e: any) {
-    ElMessage.error(e?.message || '加载审计日志失败');
+    if (seq === auditLoadSeq) ElMessage.error(e?.message || '加载审计日志失败');
   } finally {
-    auditLoading.value = false;
+    if (seq === auditLoadSeq) auditLoading.value = false;
   }
 }
 
@@ -428,7 +434,8 @@ function onTabChange() {
 async function onExport() {
   exporting.value = true;
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     if (activeTab.value === 'platform') {
       const res: any = await apiPlatformLogs({
         keyword: pf.keyword.trim() || undefined,
@@ -441,6 +448,7 @@ async function onExport() {
         size: 500,
       });
       const list = res?.records || [];
+      const total = Number(res?.total || list.length);
       if (!list.length) {
         ElMessage.warning('当前筛选条件下暂无可导出的平台日志');
         return;
@@ -461,7 +469,11 @@ async function onExport() {
         r.ip || '',
       ]);
       exportCsv(`全平台行为日志_${today}.csv`, headers, data);
-      ElMessage.success(`已导出 ${list.length} 条全平台行为日志`);
+      if (total > list.length) {
+        ElMessage.success(`已导出最新 ${list.length} 条（当前筛选共 ${total} 条，可缩小日期范围分批导出）`);
+      } else {
+        ElMessage.success(`已导出 ${list.length} 条全平台行为日志`);
+      }
     } else {
       const res: any = await apiOperationLogs({
         action: audit.action || undefined,
@@ -472,6 +484,7 @@ async function onExport() {
         size: 500,
       });
       const list = res?.records || [];
+      const total = Number(res?.total || list.length);
       if (!list.length) {
         ElMessage.warning('当前筛选条件下暂无可导出的审计日志');
         return;
@@ -488,7 +501,11 @@ async function onExport() {
         formatDateTime(r.createdAt),
       ]);
       exportCsv(`管理员审计日志_${today}.csv`, headers, data);
-      ElMessage.success(`已导出 ${list.length} 条审计日志`);
+      if (total > list.length) {
+        ElMessage.success(`已导出最新 ${list.length} 条（当前筛选共 ${total} 条，可缩小日期范围分批导出）`);
+      } else {
+        ElMessage.success(`已导出 ${list.length} 条审计日志`);
+      }
     }
   } catch (e: any) {
     ElMessage.error(e?.message || '导出失败');

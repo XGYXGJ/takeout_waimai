@@ -208,6 +208,15 @@ public class AuthService {
     }
 
     private Map<String, Object> issueLoginResult(User user, boolean remember) {
+        // 将已认证身份挂到当前请求，供 PlatformLogInterceptor 记录登录/注册日志时识别真实操作人
+        try {
+            var attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+            if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes sra && user != null) {
+                sra.getRequest().setAttribute("_wm_plog_user_id", user.getId());
+                sra.getRequest().setAttribute("_wm_plog_user_role", user.getRole());
+            }
+        } catch (Exception ignored) { }
+
         String refreshToken = remember
                 ? jwtUtil.genRefreshToken(user.getId(), user.getRole(), REMEMBER_REFRESH_DAYS)
                 : jwtUtil.genRefreshToken(user.getId(), user.getRole());

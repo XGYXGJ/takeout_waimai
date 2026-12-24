@@ -231,7 +231,7 @@ public class PlatformLogService {
                         p.setSummary("经「" + srcName + "」在「" + shopName + "」提交订单"
                                 + (e.getAmount() != null ? "（实付 ¥" + e.getAmount() + "）" : ""));
                         p.setMethod("POST");
-                        p.setPath("/api/orders");
+                        p.setPath("/api/order");
                         p.setTargetType("ORDER");
                         p.setTargetId(e.getOrderId() == null ? null : String.valueOf(e.getOrderId()));
                     } else if ("CART_ADD".equals(e.getEventType())) {
@@ -240,7 +240,7 @@ public class PlatformLogService {
                         p.setSummary("在「" + shopName + "」加购菜品"
                                 + (d != null ? "「" + d.getName() + "」" : ""));
                         p.setMethod("POST");
-                        p.setPath("/api/cart");
+                        p.setPath("/api/cart/add");
                         p.setTargetType("DISH");
                         p.setTargetId(e.getDishId() == null ? null : String.valueOf(e.getDishId()));
                     } else {
@@ -249,7 +249,7 @@ public class PlatformLogService {
                                 : "SEARCH_AD".equals(e.getSource()) ? "CLICK_AD" : "ENTER_SHOP");
                         p.setSummary("经「" + srcName + "」点击进入店铺「" + shopName + "」");
                         p.setMethod("POST");
-                        p.setPath("/api/traffic/event");
+                        p.setPath("/api/traffic/track");
                         p.setTargetType("MERCHANT");
                         p.setTargetId(e.getMerchantId() == null ? null : String.valueOf(e.getMerchantId()));
                     }
@@ -279,7 +279,7 @@ public class PlatformLogService {
                             ? "发表了对「" + shopName + "」的订单评价"
                             : "浏览了「" + shopName + "」" + (d != null ? "的「" + d.getName() + "」" : ""));
                     p.setMethod("GET");
-                    p.setPath(d != null ? ("/api/dish/" + d.getId()) : ("/api/merchant/" + b.getMerchantId()));
+                    p.setPath(d != null ? ("/api/merchant/dish/" + d.getId()) : ("/api/merchant/" + b.getMerchantId()));
                     p.setTargetType(d != null ? "DISH" : "MERCHANT");
                     p.setTargetId(String.valueOf(d != null ? d.getId() : b.getMerchantId()));
                     p.setStatusCode(200);

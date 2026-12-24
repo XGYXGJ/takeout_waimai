@@ -844,4 +844,77 @@ class DeepAuditSecurityAndMoneyFixTest {
         assertEquals("USER", saved.getActorRole());
         assertEquals("点击查看店铺 「张记小厨」", saved.getSummary());
     }
+
+    @Test
+    @DisplayName("平台日志拦截器: 准确记录业务异常失败、登录真实操作人，并屏蔽 /api/traffic/track 曝光刷屏")
+    void platformLogInterceptorCapturesBizErrorLoginActorAndSkipsTrafficSpam() {
+        PlatformLogService logSvc = mock(PlatformLogService.class);
+        com.waimai.interceptor.PlatformLogInterceptor interceptor =
+                new com.waimai.interceptor.PlatformLogInterceptor(logSvc);
+
+        // 1) /api/traffic/track 不应被拦截器兜底刷屏（已由 TrafficController 按非曝光事件精准记录）
+        org.springframework.mock.web.MockHttpServletRequest trackReq =
+                new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/traffic/track");
+        org.springframework.mock.web.MockHttpServletResponse trackResp =
+                new org.springframework.mock.web.MockHttpServletResponse();
+        interceptor.preHandle(trackReq, trackResp, new Object());
+        interceptor.afterCompletion(trackReq, trackResp, new Object(), null);
+        verify(logSvc, never()).recordAsync(any(), any(), any(), any(), any(), any(), eq("/api/traffic/track"),
+                any(), any(), anyInt(), anyLong(), any());
+
+        // 2) /api/auth/login 成功时从请求属性取到真实登录人，不再记为匿名访客
+        org.springframework.mock.web.MockHttpServletRequest loginReq =
+                new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/auth/login");
+        loginReq.setRemoteAddr("127.0.0.1");
+        loginReq.setAttribute("_wm_plog_user_id", 1L);
+        loginReq.setAttribute("_wm_plog_user_role", "ADMIN");
+        org.springframework.mock.web.MockHttpServletResponse loginResp =
+                new org.springframework.mock.web.MockHttpServletResponse();
+        interceptor.preHandle(loginReq, loginResp, new Object());
+        interceptor.afterCompletion(loginReq, loginResp, new Object(), null);
+        verify(logSvc, times(1)).recordAsync(eq(1L), eq("ADMIN"), eq("AUTH"), eq("LOGIN"),
+                eq("登录系统"), eq("POST"), eq("/api/auth/login"), eq("AUTH"), isNull(), eq(200), anyLong(), eq("127.0.0.1"));
+
+        // 3) BizException（HTTP 200 + _wm_plog_biz_error）应被记为失败并附带原因
+        org.springframework.mock.web.MockHttpServletRequest failReq =
+                new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/order/88/accept");
+        failReq.setRemoteAddr("127.0.0.1");
+        failReq.setAttribute("_wm_plog_biz_error", 40001);
+        failReq.setAttribute("_wm_plog_biz_msg", "订单状态已变更");
+        org.springframework.mock.web.MockHttpServletResponse failResp =
+                new org.springframework.mock.web.MockHttpServletResponse();
+        interceptor.preHandle(failReq, failResp, new Object());
+        interceptor.afterCompletion(failReq, failResp, new Object(), null);
+        verify(logSvc, times(1)).recordAsync(isNull(), isNull(), eq("ORDER"), eq("MERCHANT_ACCEPT"),
+                eq("商户接单 #88（失败：订单状态已变更）"), eq("POST"), eq("/api/order/88/accept"),
+                eq("ORDER"), eq("88"), eq(40001), anyLong(), eq("127.0.0.1"));
+
+        // 4) 菜品详情 / CPC 推广计划 / 菜品分类 / 清空 AI 历史均应精确匹配对应业务模块
+        org.springframework.mock.web.MockHttpServletRequest dishReq =
+                new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/merchant/dish/5061");
+        dishReq.setRemoteAddr("127.0.0.1");
+        interceptor.preHandle(dishReq, new org.springframework.mock.web.MockHttpServletResponse(), new Object());
+        interceptor.afterCompletion(dishReq, new org.springframework.mock.web.MockHttpServletResponse(), new Object(), null);
+        verify(logSvc, times(1)).recordAsync(isNull(), isNull(), eq("BROWSE"), eq("VIEW_DISH"),
+                eq("点击查看菜品 #5061"), eq("GET"), eq("/api/merchant/dish/5061"),
+                eq("DISH"), eq("5061"), eq(200), anyLong(), eq("127.0.0.1"));
+
+        org.springframework.mock.web.MockHttpServletRequest campReq =
+                new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/merchant/campaign");
+        campReq.setRemoteAddr("127.0.0.1");
+        interceptor.preHandle(campReq, new org.springframework.mock.web.MockHttpServletResponse(), new Object());
+        interceptor.afterCompletion(campReq, new org.springframework.mock.web.MockHttpServletResponse(), new Object(), null);
+        verify(logSvc, times(1)).recordAsync(isNull(), isNull(), eq("MARKETING"), eq("CPC_BID"),
+                eq("商户创建/调整搜索 CPC 推广计划"), eq("POST"), eq("/api/merchant/campaign"),
+                eq("BID_CAMPAIGN"), isNull(), eq(200), anyLong(), eq("127.0.0.1"));
+
+        org.springframework.mock.web.MockHttpServletRequest aiClearReq =
+                new org.springframework.mock.web.MockHttpServletRequest("DELETE", "/api/ai/history");
+        aiClearReq.setRemoteAddr("127.0.0.1");
+        interceptor.preHandle(aiClearReq, new org.springframework.mock.web.MockHttpServletResponse(), new Object());
+        interceptor.afterCompletion(aiClearReq, new org.springframework.mock.web.MockHttpServletResponse(), new Object(), null);
+        verify(logSvc, times(1)).recordAsync(isNull(), isNull(), eq("IM_AI"), eq("AI_CLEAR_HISTORY"),
+                eq("清空 AI 智能客服对话历史"), eq("DELETE"), eq("/api/ai/history"),
+                eq("AI"), isNull(), eq(200), anyLong(), eq("127.0.0.1"));
+    }
 }

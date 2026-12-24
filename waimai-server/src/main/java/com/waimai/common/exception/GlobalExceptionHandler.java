@@ -19,8 +19,23 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    /** 将业务异常码与原因挂到当前请求属性，供 PlatformLogInterceptor 准确识别失败（而非 HTTP 200 误判成功） */
+    private void markRequestError(int code, String message) {
+        try {
+            var attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+            if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes sra) {
+                jakarta.servlet.http.HttpServletRequest req = sra.getRequest();
+                req.setAttribute("_wm_plog_biz_error", code >= 400 ? code : 400);
+                if (message != null && !message.isBlank()) {
+                    req.setAttribute("_wm_plog_biz_msg", message);
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
     @ExceptionHandler(BizException.class)
     public R<Void> handleBiz(BizException e) {
+        markRequestError(e.getCode(), e.getMessage());
         return R.fail(e.getCode(), e.getMessage());
     }
 
@@ -35,6 +50,7 @@ public class GlobalExceptionHandler {
         String msg = String.valueOf(e.getMessage()).contains("uk_user_client_token")
                 ? "订单已提交，请勿重复下单，可到「我的订单」查看"
                 : "数据已存在，请勿重复提交";
+        markRequestError(ResultCode.REPEAT_SUBMIT, msg);
         return R.fail(ResultCode.REPEAT_SUBMIT, msg);
     }
 
@@ -42,6 +58,7 @@ public class GlobalExceptionHandler {
     public R<Void> handleValid(MethodArgumentNotValidException e) {
         String msg = e.getBindingResult().getFieldErrors().isEmpty() ? "参数错误"
                 : e.getBindingResult().getFieldErrors().get(0).getDefaultMessage();
+        markRequestError(ResultCode.PARAM_ERROR, msg);
         return R.fail(ResultCode.PARAM_ERROR, msg);
     }
 
@@ -57,7 +74,9 @@ public class GlobalExceptionHandler {
     public R<Void> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         log.warn("type mismatch: {}", e.getMessage());
         String name = e.getName() == null ? "参数" : e.getName();
-        return R.fail(ResultCode.PARAM_ERROR, "参数格式不正确：" + name);
+        String msg = "参数格式不正确：" + name;
+        markRequestError(ResultCode.PARAM_ERROR, msg);
+        return R.fail(ResultCode.PARAM_ERROR, msg);
     }
 
     /**
@@ -67,6 +86,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public R<Void> handleUnreadable(HttpMessageNotReadableException e) {
         log.warn("unreadable body: {}", e.getMessage());
+        markRequestError(ResultCode.PARAM_ERROR, "请求体格式不正确");
         return R.fail(ResultCode.PARAM_ERROR, "请求体格式不正确");
     }
 
@@ -79,6 +99,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
     public ResponseEntity<R<Void>> handleNotFound(Exception e) {
         log.warn("not found: {}", e.getMessage());
+        markRequestError(ResultCode.NOT_FOUND, "资源不存在");
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(R.fail(ResultCode.NOT_FOUND, "资源不存在"));
     }
@@ -91,6 +112,7 @@ public class GlobalExceptionHandler {
         String msg = supported.isEmpty()
                 ? "不支持的请求方法：" + e.getMethod()
                 : "不支持的请求方法：" + e.getMethod() + "（仅支持 " + supported + "）";
+        markRequestError(HttpStatus.METHOD_NOT_ALLOWED.value(), msg);
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
                 .body(R.fail(HttpStatus.METHOD_NOT_ALLOWED.value(), msg));
     }
@@ -98,6 +120,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public R<Void> handleOther(Exception e) {
         log.error("system error", e);
+        markRequestError(ResultCode.SYSTEM_ERROR, "系统繁忙，请稍后再试");
         return R.fail(ResultCode.SYSTEM_ERROR, "系统繁忙，请稍后再试");
     }
 }

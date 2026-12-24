@@ -24,10 +24,14 @@ export function formatMoney(v?: number | string | null): string {
   return `¥${n.toFixed(2)}`;
 }
 
-/** 通用 CSV 报表导出（带 UTF-8 BOM，Windows Excel 直接双击打开无中文乱码） */
+/** 通用 CSV 报表导出（带 UTF-8 BOM + CSV 公式注入防护，Windows Excel 直接双击打开无中文乱码） */
 export function exportCsv(filename: string, headers: string[], rows: Array<Array<unknown>>): void {
   const escapeCell = (val: unknown): string => {
-    const s = val === null || val === undefined ? '' : String(val);
+    let s = val === null || val === undefined ? '' : String(val);
+    // 防止表格公式注入：以 = / + / @ / Tab 或非纯数字的 - 开头时前置单引号中和
+    if (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && !/^-\d+(\.\d+)?$/.test(s))) {
+      s = `'${s}`;
+    }
     if (/[",\r\n]/.test(s)) {
       return '"' + s.replace(/"/g, '""') + '"';
     }
