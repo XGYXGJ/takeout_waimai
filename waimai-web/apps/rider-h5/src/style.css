@@ -272,6 +272,22 @@ body {
   display: none;
 }
 
+/* 覆盖 Vant 4 默认的 .van-theme-dark .van-empty { opacity: .5 }，仅弱化插图，保持文案与按钮清晰 */
+html.van-theme-dark .van-empty,
+html[data-theme="dark"] .van-empty {
+  opacity: 1 !important;
+}
+
+html.van-theme-dark .van-empty__image,
+html[data-theme="dark"] .van-empty__image {
+  opacity: 0.72;
+}
+
+html.van-theme-dark .van-empty__description,
+html[data-theme="dark"] .van-empty__description {
+  color: var(--rider-text-2, #d4d4d8) !important;
+}
+
 /* ========== 宽屏自适应（>= 768px）：左侧 72px 液态玻璃轻侧栏 ========== */
 @media (min-width: 768px) {
   .rider-shell--with-nav {

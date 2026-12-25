@@ -275,6 +275,22 @@ html[data-theme="dark"] .van-submit-bar {
   color: var(--wm-text-1) !important;
 }
 
+/* 覆盖 Vant 4 默认的 .van-theme-dark .van-empty { opacity: .5 }，避免将空状态描述与操作按钮整体压暗 */
+html.van-theme-dark .van-empty,
+html[data-theme="dark"] .van-empty {
+  opacity: 1 !important;
+}
+
+html.van-theme-dark .van-empty__image,
+html[data-theme="dark"] .van-empty__image {
+  opacity: 0.72;
+}
+
+html.van-theme-dark .van-empty__description,
+html[data-theme="dark"] .van-empty__description {
+  color: var(--wm-text-2) !important;
+}
+
 /* 扫码二维码容器：暗色模式下强制纯白高对比底色，防止手机无法扫码 */
 .cashier-qr-wrap,
 .qr-img-wrap,

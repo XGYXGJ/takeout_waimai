@@ -2095,26 +2095,26 @@ onUnmounted(() => {
 
 <style>
 /* 暗色模式：首页店铺红包竖卡与 AI 精选/菜品底部理由胶囊（使用非 scoped 样式确保 html[data-theme="dark"] 稳定命中） */
-html[data-theme="dark"] .home-page .coupon-pillar {
+html[data-theme="dark"] .home .coupon-pillar {
   background: linear-gradient(180deg, rgba(255, 179, 64, 0.20) 0%, rgba(255, 149, 0, 0.11) 100%) !important;
   border-color: rgba(255, 179, 64, 0.34) !important;
 }
 
-html[data-theme="dark"] .home-page .coupon-pillar-top,
-html[data-theme="dark"] .home-page .coupon-pillar-desc {
+html[data-theme="dark"] .home .coupon-pillar-top,
+html[data-theme="dark"] .home .coupon-pillar-desc {
   color: #f5c97a !important;
 }
 
-html[data-theme="dark"] .home-page .coupon-pillar-val {
+html[data-theme="dark"] .home .coupon-pillar-val {
   color: #ffd485 !important;
 }
 
-html[data-theme="dark"] .home-page .coupon-pillar-btn {
+html[data-theme="dark"] .home .coupon-pillar-btn {
   background: rgba(255, 179, 64, 0.28) !important;
   color: #ffe2ad !important;
 }
 
-html[data-theme="dark"] .home-page .thumb-caption {
+html[data-theme="dark"] .home .thumb-caption {
   background: rgba(36, 30, 22, 0.88) !important;
   color: #ffd38a !important;
   border: 0.5px solid rgba(255, 196, 102, 0.28) !important;
