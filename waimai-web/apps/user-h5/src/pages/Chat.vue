@@ -444,10 +444,10 @@ async function clearHistory() {
     return;
   }
   try {
+    await apiAiClearHistory();
     activeAbortController?.abort();
     activeAbortController = null;
     sending.value = false;
-    await apiAiClearHistory();
     messages.value = [];
     showToast('已清空');
   } catch (e: any) {

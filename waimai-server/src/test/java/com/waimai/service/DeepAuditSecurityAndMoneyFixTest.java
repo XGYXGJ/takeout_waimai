@@ -844,7 +844,7 @@ class DeepAuditSecurityAndMoneyFixTest {
         ArgumentCaptor<com.waimai.entity.PlatformLog> cap = ArgumentCaptor.forClass(com.waimai.entity.PlatformLog.class);
         verify(logMapper, times(1)).insert(cap.capture());
         com.waimai.entity.PlatformLog saved = cap.getValue();
-        assertEquals("张伟 (13800000001)", saved.getActorName());
+        assertEquals("张伟 (138****0001)", saved.getActorName());
         assertEquals("USER", saved.getActorRole());
         assertEquals("点击查看店铺 「张记小厨」", saved.getSummary());
     }

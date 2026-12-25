@@ -16,11 +16,13 @@ export interface LiquidGlassInitOptions {
   enableRefraction?: boolean;
 }
 
-/** 检测当前浏览器是否原生支持 backdrop-filter 引用 SVG filter（Chromium / Edge / Android WebView） */
+/** 检测当前浏览器是否原生支持 backdrop-filter 引用 SVG filter（仅桌面 Chromium/Edge 与 Android Chromium WebView；排除 iOS WebKit 系 CriOS/FxiOS） */
 function supportsBackdropSvgFilter(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  const isChromium = /Chrome\/|Edg\/|CriOS\/|Android.*AppleWebKit/.test(ua) && !/Firefox\//.test(ua);
+  const isIosWebKit = /CriOS\/|FxiOS\/|EdgiOS\/|iPhone|iPad|iPod/i.test(ua);
+  if (isIosWebKit) return false;
+  const isChromium = /Chrome\/|Edg\/|Android.*AppleWebKit/.test(ua) && !/Firefox\//.test(ua);
   const isSafariOnly = /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\/|Android/.test(ua);
   if (!isChromium || isSafariOnly) return false;
   return typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
@@ -260,6 +262,20 @@ function injectRuntimeStyles() {
       -webkit-backdrop-filter: blur(18px) url(#wm-lg-pill) saturate(175%) brightness(1.05) !important;
     }
 
+    html.wm-lg-svg[data-theme="dark"] .liquid-glass.lg-circle,
+    html.wm-lg-svg[data-theme="dark"] .glass-circle-btn.liquid-glass,
+    html.wm-lg-svg[data-theme="dark"] .glass-icon-btn.liquid-glass,
+    html.wm-lg-svg[data-theme="dark"] .circle-btn.liquid-glass,
+    html.wm-lg-svg[data-theme="dark"] .theme-btn.liquid-glass,
+    html.wm-lg-svg.dark .liquid-glass.lg-circle,
+    html.wm-lg-svg.dark .glass-circle-btn.liquid-glass,
+    html.wm-lg-svg.dark .glass-icon-btn.liquid-glass,
+    html.wm-lg-svg.dark .circle-btn.liquid-glass,
+    html.wm-lg-svg.dark .theme-btn.liquid-glass {
+      backdrop-filter: blur(16px) url(#wm-lg-circle) saturate(175%) brightness(1.06) !important;
+      -webkit-backdrop-filter: blur(16px) url(#wm-lg-circle) saturate(175%) brightness(1.06) !important;
+    }
+
     /* 导航选中水滴：轻柔微透镜，不抢图标与文字 */
     html.wm-lg-svg .wm-droplet-main {
       backdrop-filter: blur(10px) url(#wm-lg-droplet) saturate(170%) !important;
@@ -286,45 +302,59 @@ export function installLiquidGlass(options: LiquidGlassInitOptions = {}): void {
     return;
   }
 
-  try {
-    // 4 种克制光学预设：极窄斜角 + 低位移幅值（4.5~6.5px），无彩虹畸变
-    const pillMaps = generateOpticalMaps(260, 64, 32, 11, 1.42);
-    const panelMaps = generateOpticalMaps(240, 240, 24, 12, 1.38);
-    const circleMaps = generateOpticalMaps(96, 96, 48, 12, 1.44);
-    const dropletMaps = generateOpticalMaps(160, 56, 28, 12, 1.45);
-
-    if (!pillMaps.displacementUrl || !panelMaps.displacementUrl) {
+  const buildAndMount = () => {
+    if (document.getElementById(SVG_CONTAINER_ID)) {
+      document.documentElement.classList.add('wm-lg-svg');
       return;
     }
+    try {
+      // 4 种克制光学预设：极窄斜角 + 低位移幅值（4.5~6.5px），无彩虹畸变
+      const pillMaps = generateOpticalMaps(260, 64, 32, 11, 1.42);
+      const panelMaps = generateOpticalMaps(240, 240, 24, 12, 1.38);
+      const circleMaps = generateOpticalMaps(96, 96, 48, 12, 1.44);
+      const dropletMaps = generateOpticalMaps(160, 56, 28, 12, 1.45);
 
-    const svgWrap = document.createElement('div');
-    svgWrap.id = SVG_CONTAINER_ID;
-    svgWrap.setAttribute('aria-hidden', 'true');
-    svgWrap.style.cssText = 'position:fixed;width:0;height:0;overflow:hidden;pointer-events:none;z-index:-1;';
-    svgWrap.innerHTML = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0">
-        <defs>
-          ${buildCleanFilterMarkup('wm-lg-pill', pillMaps.displacementUrl, pillMaps.specularUrl, 6.0, 0.24)}
-          ${buildCleanFilterMarkup('wm-lg-panel', panelMaps.displacementUrl, panelMaps.specularUrl, 4.5, 0.16)}
-          ${buildCleanFilterMarkup('wm-lg-circle', circleMaps.displacementUrl, circleMaps.specularUrl, 5.5, 0.26)}
-          ${buildCleanFilterMarkup('wm-lg-droplet', dropletMaps.displacementUrl, dropletMaps.specularUrl, 6.5, 0.22)}
-        </defs>
-      </svg>
-    `;
-
-    const attach = () => {
-      if (!document.getElementById(SVG_CONTAINER_ID) && document.body) {
-        document.body.appendChild(svgWrap);
-        document.documentElement.classList.add('wm-lg-svg');
+      if (!pillMaps.displacementUrl || !panelMaps.displacementUrl) {
+        return;
       }
-    };
 
-    if (document.body) {
-      attach();
-    } else {
-      window.addEventListener('DOMContentLoaded', attach, { once: true });
+      const svgWrap = document.createElement('div');
+      svgWrap.id = SVG_CONTAINER_ID;
+      svgWrap.setAttribute('aria-hidden', 'true');
+      svgWrap.style.cssText = 'position:fixed;width:0;height:0;overflow:hidden;pointer-events:none;z-index:-1;';
+      svgWrap.innerHTML = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0">
+          <defs>
+            ${buildCleanFilterMarkup('wm-lg-pill', pillMaps.displacementUrl, pillMaps.specularUrl, 6.0, 0.24)}
+            ${buildCleanFilterMarkup('wm-lg-panel', panelMaps.displacementUrl, panelMaps.specularUrl, 4.5, 0.16)}
+            ${buildCleanFilterMarkup('wm-lg-circle', circleMaps.displacementUrl, circleMaps.specularUrl, 5.5, 0.26)}
+            ${buildCleanFilterMarkup('wm-lg-droplet', dropletMaps.displacementUrl, dropletMaps.specularUrl, 6.5, 0.22)}
+          </defs>
+        </svg>
+      `;
+
+      const attach = () => {
+        if (!document.getElementById(SVG_CONTAINER_ID) && document.body) {
+          document.body.appendChild(svgWrap);
+          document.documentElement.classList.add('wm-lg-svg');
+        }
+      };
+
+      if (document.body) {
+        attach();
+      } else {
+        window.addEventListener('DOMContentLoaded', attach, { once: true });
+      }
+    } catch {
+      // Canvas 或 SVG 受限时静默回退到纯 CSS 光学玻璃
     }
-  } catch {
-    // Canvas 或 SVG 受限时静默回退到纯 CSS 光学玻璃
+  };
+
+  // 将 Canvas 像素生成与 PNG 编码延后至浏览器空闲帧，避免阻塞首屏 Vue mount
+  const ric = typeof window !== 'undefined' ? (window as any).requestIdleCallback : undefined;
+  if (typeof ric === 'function') {
+    ric(buildAndMount, { timeout: 600 });
+  } else {
+    window.setTimeout(buildAndMount, 0);
   }
 }

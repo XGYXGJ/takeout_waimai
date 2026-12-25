@@ -300,10 +300,11 @@ public class SchemaInitializer implements CommandLineRunner {
                   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发生时间',
                   KEY idx_created (created_at),
                   KEY idx_role_module (actor_role, module, created_at),
-                  KEY idx_user_time (user_id, created_at)
+                  KEY idx_user_time (user_id, created_at),
+                  KEY idx_status_created (status_code, created_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全平台用户点击与业务行为日志'
                 """);
-        jdbcTemplate.execute("UPDATE platform_log SET ip = '127.0.0.1' WHERE ip IS NULL OR ip = ''");
+        ensureIndex("platform_log", "idx_status_created", "status_code, created_at");
     }
 
     private void ensureColumn(String table, String column, String definition) {

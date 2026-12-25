@@ -323,13 +323,17 @@ function pauseNewOrderPopup(uid: number) {
     item.timerId = null;
   }
   const elapsed = Date.now() - item.startedAt;
-  item.remainingMs = Math.max(400, item.remainingMs - elapsed);
+  item.remainingMs = Math.max(0, item.remainingMs - elapsed);
   item.paused = true;
 }
 
 function resumeNewOrderPopup(uid: number) {
   const item = newOrderPopups.value.find((p) => p.uid === uid);
   if (!item || !item.paused) return;
+  if (item.remainingMs <= 120) {
+    dismissNewOrderPopup(uid);
+    return;
+  }
   schedulePopupDismiss(item);
 }
 

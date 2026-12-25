@@ -26,7 +26,7 @@ export function maskPersonName(raw?: string | null): string {
 export function maskPhoneNumber(raw?: string | null): string {
   const s = String(raw || '').trim();
   if (!s) return '暂无电话';
-  const digits = s.replace(/\s+/g, '');
+  const digits = s.replace(/[\s-]+/g, '').replace(/^\+?86/, '');
   if (digits.length >= 11) {
     return `${digits.slice(0, 3)}****${digits.slice(-4)}`;
   }

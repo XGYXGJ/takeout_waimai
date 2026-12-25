@@ -35,8 +35,11 @@ public class PlatformLogService {
     private final OperationLogMapper operationLogMapper;
 
     @Autowired(required = false)
-    @Qualifier("applicationTaskExecutor")
+    @Qualifier("platformLogExecutor")
     private org.springframework.beans.factory.ObjectProvider<TaskExecutor> taskExecutorProvider;
+
+    @Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
     private volatile boolean backfilled = false;
 
@@ -98,8 +101,9 @@ public class PlatformLogService {
                                     int page, int size) {
         ensureInitialBackfill();
 
-        int p = Math.max(page, 1);
+        int p = Math.min(Math.max(page, 1), 100_000);
         int s = Math.min(Math.max(size, 1), 500);
+        long offset = (long) (p - 1) * s;
 
         QueryWrapper<PlatformLog> qw = new QueryWrapper<PlatformLog>()
                 .eq(role != null && !role.isBlank(), "actor_role", role == null ? null : role.trim().toUpperCase())
@@ -135,19 +139,20 @@ public class PlatformLogService {
         qw.orderByDesc("created_at").orderByDesc("id");
         long total = platformLogMapper.selectCount(qw);
         List<PlatformLog> records = platformLogMapper.selectList(
-                qw.last("limit " + ((p - 1) * s) + "," + s));
+                qw.last("limit " + offset + "," + s));
 
-        // 顶部轻量化概览统计
-        long totalAll = platformLogMapper.selectCount(null);
-        long todayCount = platformLogMapper.selectCount(new QueryWrapper<PlatformLog>()
-                .ge("created_at", LocalDate.now().atStartOfDay()));
-        long failCount = platformLogMapper.selectCount(new QueryWrapper<PlatformLog>()
-                .ge("status_code", 400));
+        // 单条条件聚合 SQL 一次拿齐总数、今日数、失败数与五角色统计（替代 8 次独立 COUNT(*)）
+        Map<String, Object> agg = platformLogMapper.selectOverviewStats(LocalDate.now().atStartOfDay());
+        long totalAll = readStatLong(agg, "totalAll");
+        long todayCount = readStatLong(agg, "todayCount");
+        long failCount = readStatLong(agg, "failCount");
 
         Map<String, Long> roleCounts = new LinkedHashMap<>();
-        for (String r : List.of("USER", "MERCHANT", "RIDER", "ADMIN", "GUEST")) {
-            roleCounts.put(r, platformLogMapper.selectCount(new QueryWrapper<PlatformLog>().eq("actor_role", r)));
-        }
+        roleCounts.put("USER", readStatLong(agg, "userCount"));
+        roleCounts.put("MERCHANT", readStatLong(agg, "merchantCount"));
+        roleCounts.put("RIDER", readStatLong(agg, "riderCount"));
+        roleCounts.put("ADMIN", readStatLong(agg, "adminCount"));
+        roleCounts.put("GUEST", readStatLong(agg, "guestCount"));
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("total", total);
@@ -255,7 +260,7 @@ public class PlatformLogService {
                     }
                     p.setStatusCode(200);
                     p.setDurationMs(18L);
-                    p.setIp("127.0.0.1");
+                    p.setIp(null);
                     p.setCreatedAt(e.getCreatedAt() != null ? e.getCreatedAt() : LocalDateTime.now());
                     seed.add(p);
                 }
@@ -284,7 +289,7 @@ public class PlatformLogService {
                     p.setTargetId(String.valueOf(d != null ? d.getId() : b.getMerchantId()));
                     p.setStatusCode(200);
                     p.setDurationMs(15L);
-                    p.setIp("127.0.0.1");
+                    p.setIp(null);
                     p.setCreatedAt(b.getCreatedAt() != null ? b.getCreatedAt() : LocalDateTime.now());
                     seed.add(p);
                 }
@@ -304,14 +309,22 @@ public class PlatformLogService {
                     p.setTargetId(o.getTargetId() == null ? null : String.valueOf(o.getTargetId()));
                     p.setStatusCode(200);
                     p.setDurationMs(22L);
-                    p.setIp(o.getIp() != null && !o.getIp().isBlank() ? normalizeIp(o.getIp()) : "127.0.0.1");
+                    p.setIp(o.getIp() != null && !o.getIp().isBlank() ? normalizeIp(o.getIp()) : null);
                     p.setCreatedAt(o.getCreatedAt() != null ? o.getCreatedAt() : LocalDateTime.now());
                     seed.add(p);
                 }
 
                 seed.sort(Comparator.comparing(PlatformLog::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())));
-                for (PlatformLog row : seed) {
-                    platformLogMapper.insert(row);
+                if (transactionTemplate != null) {
+                    transactionTemplate.executeWithoutResult(status -> {
+                        for (PlatformLog row : seed) {
+                            platformLogMapper.insert(row);
+                        }
+                    });
+                } else {
+                    for (PlatformLog row : seed) {
+                        platformLogMapper.insert(row);
+                    }
                 }
                 backfilled = true;
                 log.info("[PlatformLog] 首次初始化回填完成，共 {} 条历史行为轨迹", seed.size());
@@ -343,8 +356,37 @@ public class PlatformLogService {
     private String formatUser(User u, Long userId) {
         if (u == null) return userId == null ? "匿名访客" : ("用户#" + userId);
         String nick = (u.getNickname() == null || u.getNickname().isBlank()) ? ("用户#" + u.getId()) : u.getNickname();
-        String phone = u.getPhone();
+        String phone = maskPhone(u.getPhone());
         return (phone != null && !phone.isBlank()) ? (nick + " (" + phone + ")") : nick;
+    }
+
+    /** 手机号中间星号脱敏，避免日志表与 CSV 导出暴露完整明文手机号 */
+    public static String maskPhone(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String clean = raw.replaceAll("[\\s-]+", "");
+        if (clean.length() >= 11) {
+            return clean.substring(0, 3) + "****" + clean.substring(clean.length() - 4);
+        }
+        if (clean.length() >= 7) {
+            int mid = Math.max(2, clean.length() - 5);
+            return clean.substring(0, 3) + "*".repeat(mid) + clean.substring(clean.length() - 2);
+        }
+        if (clean.length() >= 3) {
+            return clean.charAt(0) + "*".repeat(clean.length() - 2) + clean.charAt(clean.length() - 1);
+        }
+        return "***";
+    }
+
+    private long readStatLong(Map<String, Object> agg, String key) {
+        if (agg == null || agg.isEmpty()) return 0L;
+        Object v = agg.get(key);
+        if (v == null) v = agg.get(key.toLowerCase(Locale.ROOT));
+        if (v == null) v = agg.get(key.toUpperCase(Locale.ROOT));
+        if (v instanceof Number n) return n.longValue();
+        if (v instanceof String s) {
+            try { return Long.parseLong(s.trim()); } catch (NumberFormatException ignored) { return 0L; }
+        }
+        return 0L;
     }
 
     private String enrichSummary(String summary, String targetType, String targetId) {

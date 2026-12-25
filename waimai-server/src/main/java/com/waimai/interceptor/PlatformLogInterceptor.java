@@ -37,6 +37,9 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
     @Autowired(required = false)
     private JwtUtil jwtUtil;
 
+    @Autowired(required = false)
+    private com.waimai.service.TokenBlacklistService tokenBlacklistService;
+
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         // SSE/Async 二次派发时保留首次进入时间戳，防止流式接口耗时被覆盖为 0ms
@@ -60,6 +63,11 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
         Object bizErr = request.getAttribute("_wm_plog_biz_error");
         boolean isFailure = ex != null || status >= 400 || (bizErr instanceof Integer c && c >= 400);
 
+        // 若本次请求已由 OperationLogService.record() 写入带完整业务详情的审计日志且未失败，直接跳过避免重复记两条
+        if (!isFailure && Boolean.TRUE.equals(request.getAttribute("_wm_oplog_recorded"))) {
+            return;
+        }
+
         LogMeta meta = classify(method, path, request, isFailure);
         if (meta == null) return;
 
@@ -67,6 +75,12 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
         long duration = Math.max(0L, System.currentTimeMillis() - startMs);
 
         String summary = meta.summary;
+        if ("LOGIN".equals(meta.action) && isFailure) {
+            Object maskedTarget = request.getAttribute("_wm_plog_login_target");
+            if (maskedTarget instanceof String mt && !mt.isBlank()) {
+                summary = summary + "（账号：" + mt + "）";
+            }
+        }
         if (bizErr instanceof Integer code && code >= 400) {
             status = code;
             Object bizMsg = request.getAttribute("_wm_plog_biz_msg");
@@ -75,23 +89,27 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
             }
         }
 
-        // 解析真实操作人：优先 UserContext，其次登录/注册签发写入的属性，最后尝试解析 Authorization（如 /api/auth/logout）
-        Long userId = UserContext.userId();
-        String role = UserContext.role();
-        if (userId == null && request.getAttribute("_wm_plog_user_id") instanceof Long uid) {
-            userId = uid;
-        }
-        if (role == null && request.getAttribute("_wm_plog_user_role") instanceof String r) {
-            role = r;
-        }
-        if (userId == null && jwtUtil != null) {
+        // 解析真实操作人：
+        // 1) 优先读取 AuthInterceptor / AuthService 在请求期内写入的已验签属性（因 afterCompletion 逆序执行，UserContext 此时已被清空）；
+        // 2) 其次兜底读 UserContext；
+        // 3) 仅对白名单接口（如 /api/auth/logout）兜底解析 Bearer JWT，并复核黑名单防止已吊销 Token 伪造身份。
+        Long userId = request.getAttribute("_wm_plog_user_id") instanceof Long uid ? uid : UserContext.userId();
+        String role = request.getAttribute("_wm_plog_user_role") instanceof String r ? r : UserContext.role();
+        if (userId == null && jwtUtil != null && isWhitelistJwtFallbackPath(path)) {
             String auth = request.getHeader("Authorization");
             if (auth != null && auth.startsWith("Bearer ")) {
-                String[] parsed = jwtUtil.parseAccess(auth.substring(7));
+                String token = auth.substring(7);
+                String[] parsed = jwtUtil.parseAccess(token);
                 if (parsed != null && parsed.length >= 2) {
                     try {
-                        userId = Long.valueOf(parsed[0]);
-                        role = parsed[1];
+                        Long uid = Long.valueOf(parsed[0]);
+                        boolean revoked = tokenBlacklistService != null
+                                && (tokenBlacklistService.isBlacklisted(token)
+                                || tokenBlacklistService.isRevokedByPasswordChange(uid, jwtUtil.issuedAt(token)));
+                        if (!revoked) {
+                            userId = uid;
+                            role = parsed[1];
+                        }
                     } catch (NumberFormatException ignored) { }
                 }
             }
@@ -327,10 +345,12 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
                 return new LogMeta("ADMIN", "SYNC_OSS", "手动触发本地素材同步至线上 OSS", "STORAGE", null);
             }
             if (path.contains("/audit") || path.contains("/refund") || path.contains("/status") || path.contains("/reviews")) {
-                // 成功时已在 OperationLogService.record 中带完整业务详情桥接，避免重复写两条；
-                // 但若校验失败/抛异常导致未执行到 OperationLogService，必须由此处补记失败审计。
-                if (!isFailure) return null;
-                return new LogMeta("ADMIN", "ADMIN_ACTION_FAIL", "执行管理端高危操作 " + path, "ADMIN", extractTrailingId(path));
+                // 正常情况下由 OperationLogService.record() 写入 _wm_oplog_recorded 去重；
+                // 若未走 OperationLogService 或校验失败抛异常，此处按实际结果补记审计。
+                if (isFailure) {
+                    return new LogMeta("ADMIN", "ADMIN_ACTION_FAIL", "执行管理端高危操作 " + path, "ADMIN", extractTrailingId(path));
+                }
+                return new LogMeta("ADMIN", "ADMIN_ACTION", "执行管理端操作：" + method.toUpperCase() + " " + path, "ADMIN", extractTrailingId(path));
             }
             return new LogMeta("ADMIN", "ADMIN_ACTION", "执行管理端操作：" + method.toUpperCase() + " " + path, "ADMIN", extractTrailingId(path));
         }
@@ -346,6 +366,11 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
             return new LogMeta("BROWSE", "USER_PROFILE", "更新个人资料或收货地址", "USER", extractTrailingId(path));
         }
         return new LogMeta("BROWSE", "API_" + method.toUpperCase(), "执行接口操作 " + path, "API", extractTrailingId(path));
+    }
+
+    /** 仅对 AuthInterceptor 显式放行的登录态相关白名单接口启用 JWT 兜底解析 */
+    private boolean isWhitelistJwtFallbackPath(String path) {
+        return "/api/auth/logout".equals(path);
     }
 
     private String extractTrailingId(String path) {

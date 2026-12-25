@@ -158,6 +158,13 @@ public class AuthService {
             throw new BizException(ResultCode.PARAM_ERROR, "请输入手机号和密码");
         }
         phone = phone.trim();
+        // 预先登记脱敏后的目标登录账号，便于登录失败（密码错/锁定/封禁/驳回）时安全追溯爆破目标且不落明文手机号
+        try {
+            var attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+            if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes sra) {
+                sra.getRequest().setAttribute("_wm_plog_login_target", PlatformLogService.maskPhone(phone));
+            }
+        } catch (Exception ignored) { }
         int failCount = getLoginFailCount(phone);
         if (failCount >= MAX_LOGIN_FAILS) {
             throw new BizException(ResultCode.TOO_MANY_REQUESTS, "密码连续错误次数过多，账号已临时锁定 10 分钟，请稍后再试");

@@ -66,6 +66,19 @@ public class WebConfig implements WebMvcConfigurer {
         return exec;
     }
 
+    /** 全平台行为日志独立有界线程池（满队列静默丢弃），避免高峰期日志写库挤压业务异步任务 */
+    @Bean("platformLogExecutor")
+    public ThreadPoolTaskExecutor platformLogExecutor() {
+        ThreadPoolTaskExecutor exec = new ThreadPoolTaskExecutor();
+        exec.setCorePoolSize(2);
+        exec.setMaxPoolSize(4);
+        exec.setQueueCapacity(500);
+        exec.setThreadNamePrefix("plog-");
+        exec.setRejectedExecutionHandler(new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy());
+        exec.setWaitForTasksToCompleteOnShutdown(false);
+        return exec;
+    }
+
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         // PlatformLogInterceptor 注册在 AuthInterceptor 之前，确保 401/403 鉴权拦截失败也能触发 afterCompletion 留痕；

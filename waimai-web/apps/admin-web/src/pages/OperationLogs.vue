@@ -274,6 +274,7 @@ const MODULE_LABELS: Record<string, string> = {
   MARKETING: '竞价星选',
   IM_AI: '客服与AI',
   ADMIN: '后台治理',
+  SYSTEM: '系统',
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -672,6 +673,26 @@ onMounted(loadPlatform);
 .http-method.m-delete {
   color: #dc2626;
   background: rgba(220, 38, 38, 0.12);
+}
+:global(html[data-theme="dark"]) .http-method.m-get,
+:global(html.dark) .http-method.m-get {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+}
+:global(html[data-theme="dark"]) .http-method.m-post,
+:global(html.dark) .http-method.m-post {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.18);
+}
+:global(html[data-theme="dark"]) .http-method.m-put,
+:global(html.dark) .http-method.m-put {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.20);
+}
+:global(html[data-theme="dark"]) .http-method.m-delete,
+:global(html.dark) .http-method.m-delete {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.20);
 }
 .http-path {
   color: var(--app-text-secondary);

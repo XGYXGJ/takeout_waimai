@@ -61,7 +61,8 @@ function ensureDropletStyles() {
       opacity: 0;
     }
     .wm-droplet-main {
-      /* Apple Music 悬浮底栏选中胶囊：极轻盈的低对比晶透微凸层，不抢前景文字 */
+      /* Apple Music 悬浮底栏选中胶囊：极轻盈的低对比晶透微凸层（含旧版 WebView 纯色回退） */
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.48) 100%);
       background: linear-gradient(
         180deg,
         rgba(255, 255, 255, 0.68) 0%,
@@ -98,6 +99,7 @@ function ensureDropletStyles() {
       right: 20%;
       height: 24%;
       border-radius: 999px;
+      background: radial-gradient(ellipse at center, rgba(255, 59, 48, 0.14) 0%, transparent 75%);
       background: radial-gradient(
         ellipse at center,
         color-mix(in srgb, var(--wm-droplet-accent, #ff3b30) 16%, transparent) 0%,
@@ -106,6 +108,7 @@ function ensureDropletStyles() {
       pointer-events: none;
     }
     .wm-droplet-trail {
+      background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0.28) 68%, transparent 100%);
       background: radial-gradient(
         circle at 35% 30%,
         rgba(255, 255, 255, 0.65) 0%,
@@ -119,6 +122,7 @@ function ensureDropletStyles() {
     /* 暗色模式下的 Apple Music 选中胶囊 */
     html[data-theme="dark"] .wm-droplet-main,
     html.dark .wm-droplet-main {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.10) 100%);
       background: linear-gradient(
         180deg,
         rgba(255, 255, 255, 0.16) 0%,
@@ -136,6 +140,7 @@ function ensureDropletStyles() {
     }
     html[data-theme="dark"] .wm-droplet-trail,
     html.dark .wm-droplet-trail {
+      background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 69, 58, 0.32) 65%, transparent 100%);
       background: radial-gradient(
         circle at 35% 30%,
         rgba(255, 255, 255, 0.55) 0%,
@@ -379,22 +384,31 @@ export function createLiquidDropletController(options: LiquidDropletOptions): Li
     prevBox = next;
   }
 
+  let destroyed = false;
   let ro: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
     ro = new ResizeObserver(() => {
-      sync(false);
+      if (!destroyed) sync(false);
     });
     ro.observe(container);
   }
 
-  const onResize = () => sync(false);
+  const onResize = () => {
+    if (!destroyed) sync(false);
+  };
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', onResize);
+  }
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    document.fonts.ready.then(() => {
+      if (!destroyed) sync(false);
+    }).catch(() => {});
   }
 
   return {
     sync,
     destroy() {
+      destroyed = true;
       mainAnim?.cancel();
       trailAnim?.cancel();
       ro?.disconnect();

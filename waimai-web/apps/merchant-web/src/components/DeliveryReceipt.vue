@@ -70,11 +70,11 @@
                 {{ it.dishName || it.name || '菜品' }}
                 <span v-if="it.specText" class="tk-item-spec">（{{ it.specText }}）</span>
               </div>
-              <span class="tk-col-qty tk-item-qty" :class="{ 'tk-item-qty--multi': Number(it.quantity || 1) > 1 }">
-                ×{{ Number(it.quantity || 1) }}
+              <span class="tk-col-qty tk-item-qty" :class="{ 'tk-item-qty--multi': Number(it.quantity ?? 1) > 1 }">
+                ×{{ Number(it.quantity ?? 1) }}
               </span>
               <span class="tk-col-amt tk-item-amt tabular-nums" v-if="sheet.showPrice">
-                {{ (Number(it.price || 0) * Number(it.quantity || 1)).toFixed(2) }}
+                {{ (Number(it.price || 0) * Number(it.quantity ?? 1)).toFixed(2) }}
               </span>
             </div>
           </div>
@@ -156,7 +156,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onUnmounted } from 'vue';
 import { formatDateTime } from '@waimai/shared';
 import { maskPersonName, maskPhoneNumber } from '@/utils/mask';
 
@@ -202,7 +202,7 @@ const payStatusBanner = computed(() => {
 const items = computed<any[]>(() => (Array.isArray(props.order?.items) ? props.order.items : []));
 
 const totalDishCount = computed(() =>
-  items.value.reduce((sum, it) => sum + Math.max(0, Number(it?.quantity || 1)), 0)
+  items.value.reduce((sum, it) => sum + Math.max(0, Number(it?.quantity ?? 1)), 0)
 );
 
 const remarkText = computed(() => String(props.order?.remark || '').trim());
@@ -305,7 +305,7 @@ function buildPrintHtml(): string {
       const itemRows = items.value.length
         ? items.value
             .map((it) => {
-              const qty = Number(it.quantity || 1);
+              const qty = Number(it.quantity ?? 1);
               const amt = (Number(it.price || 0) * qty).toFixed(2);
               const spec = it.specText ? `<span class="spec">（${escapeHtml(it.specText)}）</span>` : '';
               return `
@@ -622,8 +622,31 @@ function buildPrintHtml(): string {
 </html>`;
 }
 
-function triggerPrint(): boolean {
+let printCooldownUntil = 0;
+let activePrintIframe: HTMLIFrameElement | null = null;
+let printStartTimer: number | null = null;
+let printCleanupTimer: number | null = null;
+let printFallbackTimer: number | null = null;
+
+function disposePrintResources() {
+  if (printStartTimer !== null) { clearTimeout(printStartTimer); printStartTimer = null; }
+  if (printCleanupTimer !== null) { clearTimeout(printCleanupTimer); printCleanupTimer = null; }
+  if (printFallbackTimer !== null) { clearTimeout(printFallbackTimer); printFallbackTimer = null; }
+  if (activePrintIframe && activePrintIframe.parentNode) {
+    activePrintIframe.parentNode.removeChild(activePrintIframe);
+  }
+  activePrintIframe = null;
+}
+
+onUnmounted(disposePrintResources);
+
+function triggerPrint(onError?: (err: unknown) => void): boolean {
   if (typeof document === 'undefined') return false;
+  const now = Date.now();
+  if (now < printCooldownUntil) return false;
+  printCooldownUntil = now + 900;
+
+  disposePrintResources();
   const html = buildPrintHtml();
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
@@ -635,37 +658,54 @@ function triggerPrint(): boolean {
   iframe.style.border = '0';
   iframe.style.visibility = 'hidden';
   document.body.appendChild(iframe);
+  activePrintIframe = iframe;
 
-  const cleanup = () => {
-    window.setTimeout(() => {
-      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-    }, 800);
+  const scheduleCleanup = (delayMs = 800) => {
+    if (printFallbackTimer !== null) { clearTimeout(printFallbackTimer); printFallbackTimer = null; }
+    if (printCleanupTimer !== null) { clearTimeout(printCleanupTimer); printCleanupTimer = null; }
+    printCleanupTimer = window.setTimeout(() => {
+      printCleanupTimer = null;
+      if (activePrintIframe === iframe) {
+        disposePrintResources();
+      } else if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+    }, delayMs);
   };
 
   try {
     const win = iframe.contentWindow;
     const doc = iframe.contentDocument || win?.document;
     if (!win || !doc) {
-      cleanup();
+      disposePrintResources();
       return false;
     }
     doc.open();
     doc.write(html);
     doc.close();
-    win.onafterprint = cleanup;
+    win.onafterprint = () => scheduleCleanup(300);
     // 等待 SVG 与字体排版完成后唤起打印
-    window.setTimeout(() => {
+    printStartTimer = window.setTimeout(() => {
+      printStartTimer = null;
+      if (activePrintIframe !== iframe) return;
       try {
         win.focus();
         win.print();
-      } finally {
-        // 兜底清理（部分浏览器取消打印不触发 onafterprint）
-        window.setTimeout(cleanup, 60_000);
+      } catch (err) {
+        onError?.(err);
+        scheduleCleanup(100);
+        return;
       }
+      // 兜底清理（部分浏览器取消打印不触发 onafterprint）
+      printFallbackTimer = window.setTimeout(() => {
+        printFallbackTimer = null;
+        if (activePrintIframe === iframe) disposePrintResources();
+      }, 60_000);
     }, 120);
     return true;
-  } catch {
-    cleanup();
+  } catch (err) {
+    disposePrintResources();
+    onError?.(err);
     return false;
   }
 }
@@ -687,7 +727,7 @@ defineExpose({
   padding: 14px 10px 18px;
   border-radius: 16px;
   background: var(--app-bg-subtle);
-  border: 1px dashed var(--app-border);
+  border: 1px dashed var(--app-separator-strong);
 }
 
 /* 真实热敏纸：无论商户后台处于浅色还是暗色模式，小票本体永远保持白纸黑字高保真预览 */

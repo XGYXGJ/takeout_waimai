@@ -538,10 +538,7 @@ public class ImService {
                 // 赔付同样受订单实付/商家实收累计封顶约束，扣除历史已赔/已退金额后不得超额扣减商家钱包
                 BigDecimal reqAmt = t.getAmount();
                 if (ord != null) {
-                    BigDecimal payCap = ord.getPayAmount() == null ? BigDecimal.ZERO : ord.getPayAmount().max(BigDecimal.ZERO);
-                    BigDecimal maxCap = ord.getMerchantIncome() != null
-                            ? ord.getMerchantIncome().max(BigDecimal.ZERO).min(payCap)
-                            : payCap;
+                    BigDecimal maxCap = computeOrderRefundCap(ord);
                     BigDecimal already = walletService != null
                             ? walletService.sumRefundDeductedForOrder(merchantId, ord.getOrderNo())
                             : BigDecimal.ZERO;
@@ -622,11 +619,21 @@ public class ImService {
         if (!"DELIVERED".equals(ord.getStatus())) {
             return !"REFUNDED".equals(ord.getStatus()) && !"CANCELLED".equals(ord.getStatus());
         }
-        BigDecimal baseIncome = ord.getMerchantIncome() != null
-                ? ord.getMerchantIncome() : BigDecimal.ZERO;
+        BigDecimal maxCap = computeOrderRefundCap(ord);
         BigDecimal alreadyDeducted = walletService.sumRefundDeductedForOrder(ord.getMerchantId(), ord.getOrderNo());
-        BigDecimal remaining = baseIncome.subtract(alreadyDeducted).max(BigDecimal.ZERO);
+        BigDecimal remaining = maxCap.subtract(alreadyDeducted).max(BigDecimal.ZERO);
         return remaining.compareTo(requestedDeduct) >= 0;
+    }
+
+    /** 统一计算单笔订单的累计退赔扣款上限（与 handleTicket 和补差回调保持严格一致） */
+    BigDecimal computeOrderRefundCap(Orders ord) {
+        if (ord == null) return BigDecimal.ZERO;
+        BigDecimal payCap = ord.getPayAmount() == null ? null : ord.getPayAmount().max(BigDecimal.ZERO);
+        if (ord.getMerchantIncome() != null) {
+            BigDecimal incomeCap = ord.getMerchantIncome().max(BigDecimal.ZERO);
+            return payCap == null ? incomeCap : incomeCap.min(payCap);
+        }
+        return payCap == null ? BigDecimal.ZERO : payCap;
     }
 
     /** 供钱包补差回调在扣款前判断工单是否仍处于可审批的非终态 */

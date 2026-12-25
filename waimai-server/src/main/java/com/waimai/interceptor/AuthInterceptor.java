@@ -45,6 +45,8 @@ public class AuthInterceptor implements HandlerInterceptor {
                     if (!tokenBlacklistService.isBlacklisted(token)
                             && !tokenBlacklistService.isRevokedByPasswordChange(uid, jwtUtil.issuedAt(token))) {
                         UserContext.set(uid, parsed[1]);
+                        request.setAttribute("_wm_plog_user_id", uid);
+                        request.setAttribute("_wm_plog_user_role", parsed[1]);
                     }
                 }
             }
@@ -64,6 +66,8 @@ public class AuthInterceptor implements HandlerInterceptor {
             throw new BizException(ResultCode.UNAUTHORIZED, "登录凭证已失效，请重新登录");
         }
         UserContext.set(uid, parsed[1]);
+        request.setAttribute("_wm_plog_user_id", uid);
+        request.setAttribute("_wm_plog_user_role", parsed[1]);
 
         // 角色校验：方法级注解优先，其次类级
         RequireRole anno = method.getMethodAnnotation(RequireRole.class);

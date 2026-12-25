@@ -66,8 +66,8 @@
         <el-table-column label="顾客与地址" min-width="190">
           <template #default="{ row }">
             <div v-if="row.address?.contact || row.address?.phone" class="cell-buyer">
-              {{ maskPersonName(row.address?.contact) }}
-              <span class="tabular-nums cell-muted-inline">{{ maskPhoneNumber(row.address?.phone) }}</span>
+              {{ row.address?.contact || '顾客' }}
+              <span class="tabular-nums cell-muted-inline">{{ row.address?.phone || '' }}</span>
             </div>
             <div class="cell-addr" :title="row.addressText">{{ row.addressText || '—' }}</div>
             <div v-if="row.remark" class="cell-remark">备注：{{ row.remark }}</div>
@@ -147,7 +147,6 @@ import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { exportCsv, formatDateTime } from '@waimai/shared';
 import { apiMerchantOrders, apiAcceptOrder, apiRejectOrder, apiReadyOrder } from '@/api';
-import { maskPersonName, maskPhoneNumber } from '@/utils/mask';
 
 const router = useRouter();
 const activeStatus = ref('');

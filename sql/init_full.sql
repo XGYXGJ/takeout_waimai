@@ -840,7 +840,8 @@ CREATE TABLE IF NOT EXISTS `platform_log` (
   PRIMARY KEY (`id`),
   KEY `idx_created` (`created_at`),
   KEY `idx_role_module` (`actor_role`,`module`,`created_at`),
-  KEY `idx_user_time` (`user_id`,`created_at`)
+  KEY `idx_user_time` (`user_id`,`created_at`),
+  KEY `idx_status_created` (`status_code`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='全平台用户点击与业务行为日志';
 
 SET FOREIGN_KEY_CHECKS = 1;

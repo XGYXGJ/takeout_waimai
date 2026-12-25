@@ -106,15 +106,15 @@
             </el-table-column>
             <el-table-column label="数量" width="80" align="center">
               <template #default="{ row }">
-                <span class="qty-badge tabular-nums" :class="{ 'qty-badge--multi': Number(row.quantity || 1) > 1 }">
-                  ×{{ Number(row.quantity || 1) }}
+                <span class="qty-badge tabular-nums" :class="{ 'qty-badge--multi': Number(row.quantity ?? 1) > 1 }">
+                  ×{{ Number(row.quantity ?? 1) }}
                 </span>
               </template>
             </el-table-column>
             <el-table-column label="小计" width="106" align="right">
               <template #default="{ row }">
                 <span class="subtotal-text tabular-nums">
-                  ¥{{ (Number(row.price || 0) * Number(row.quantity || 1)).toFixed(2) }}
+                  ¥{{ (Number(row.price || 0) * Number(row.quantity ?? 1)).toFixed(2) }}
                 </span>
               </template>
             </el-table-column>
@@ -150,30 +150,23 @@
           </div>
         </el-card>
 
-        <!-- 4. 收货与配送信息（默认星号脱敏防泄露，打印小票始终强制脱敏） -->
+        <!-- 4. 收货与配送信息（商户管理界面直接显示完整联系方式，右侧与打印贴袋小票严格星号脱敏） -->
         <el-card class="section-card">
           <template #header>
             <div class="card-head">
               <div class="card-title-group">
                 <span class="card-title">顾客与配送信息</span>
-                <el-tag size="small" type="success" effect="plain">隐私号保护</el-tag>
+                <el-tag size="small" type="info" effect="plain">仅商户后台可见 · 小票自动脱敏</el-tag>
               </div>
-              <el-button link size="small" type="primary" @click="revealContact = !revealContact">
-                {{ revealContact ? '隐藏原信息' : '核对完整联系' }}
-              </el-button>
             </div>
           </template>
 
           <el-descriptions :column="2" border size="small">
             <el-descriptions-item label="收货人">
-              <span class="strong-val">
-                {{ revealContact ? (order.address?.contact || '匿名顾客') : maskPersonName(order.address?.contact) }}
-              </span>
+              <span class="strong-val">{{ order.address?.contact || '匿名顾客' }}</span>
             </el-descriptions-item>
             <el-descriptions-item label="联系电话">
-              <span class="tabular-nums strong-val">
-                {{ revealContact ? (order.address?.phone || '—') : maskPhoneNumber(order.address?.phone) }}
-              </span>
+              <span class="tabular-nums strong-val">{{ order.address?.phone || '—' }}</span>
             </el-descriptions-item>
             <el-descriptions-item label="配送地址" :span="2">
               {{ order.address?.detail || order.addressText || '—' }}
@@ -185,9 +178,9 @@
             </el-descriptions-item>
             <el-descriptions-item label="配送骑手">
               <template v-if="order.rider">
-                {{ revealContact ? (order.rider.realName || '骑手') : maskPersonName(order.rider.realName || '骑手') }}
+                {{ order.rider.realName || '骑手' }}
                 <span class="tabular-nums rider-phone">
-                  （{{ revealContact ? (order.rider.phone || '暂无电话') : maskPhoneNumber(order.rider.phone) }}）
+                  （{{ order.rider.phone || '—' }}）
                 </span>
               </template>
               <span v-else class="muted-val">待骑手抢单</span>
@@ -287,7 +280,6 @@ const router = useRouter();
 const loading = ref(false);
 const acting = ref(false);
 const order = ref<Record<string, any>>({});
-const revealContact = ref(false);
 const paperWidth = ref<ReceiptPaperWidth>('58mm');
 const copyMode = ref<ReceiptCopyMode>('combined');
 const receiptRef = ref<InstanceType<typeof DeliveryReceipt> | null>(null);
@@ -309,7 +301,7 @@ const pickupNo = computed(() => {
 });
 
 const totalDishCount = computed(() =>
-  (order.value?.items || []).reduce((sum: number, it: any) => sum + Math.max(0, Number(it?.quantity || 1)), 0)
+  (order.value?.items || []).reduce((sum: number, it: any) => sum + Math.max(0, Number(it?.quantity ?? 1)), 0)
 );
 
 const activeStep = computed(() => {
@@ -370,9 +362,11 @@ function goBack() {
 
 function handlePrint() {
   if (!order.value?.id) return;
-  const ok = receiptRef.value?.triggerPrint();
+  const ok = receiptRef.value?.triggerPrint(() => {
+    ElMessage.warning('拉起打印对话框失败，请检查浏览器打印权限后重试');
+  });
   if (!ok) {
-    ElMessage.warning('当前浏览器拦截了打印窗口，请允许打印弹窗后重试');
+    ElMessage.warning('正在拉起打印或浏览器拦截了打印窗口，请稍候重试');
   }
 }
 
@@ -407,13 +401,16 @@ async function loadOrder() {
 }
 
 async function accept() {
-  if (acting.value || !order.value?.id) return;
+  const targetId = Number(order.value?.id || 0);
+  if (acting.value || !targetId) return;
   acting.value = true;
   try {
-    await apiAcceptOrder(order.value.id);
+    await apiAcceptOrder(targetId);
     ElMessage.success('已接单，可打印出餐单据');
     window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
-    await loadOrder();
+    if (!unmounted && orderId.value === targetId) {
+      await loadOrder();
+    }
   } catch (e: any) {
     ElMessage.error(e?.message || '接单失败');
   } finally {
@@ -422,7 +419,8 @@ async function accept() {
 }
 
 async function reject() {
-  if (acting.value || !order.value?.id) return;
+  const targetId = Number(order.value?.id || 0);
+  if (acting.value || !targetId) return;
   let reason = '商家拒单';
   try {
     const res: any = await ElMessageBox.prompt('请输入拒单原因（将自动全额退款给顾客）', '确认拒单', {
@@ -434,12 +432,15 @@ async function reject() {
   } catch {
     return;
   }
+  if (unmounted) return;
   acting.value = true;
   try {
-    await apiRejectOrder(order.value.id, reason);
+    await apiRejectOrder(targetId, reason);
     ElMessage.success('已拒单并退款');
     window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
-    await loadOrder();
+    if (!unmounted && orderId.value === targetId) {
+      await loadOrder();
+    }
   } catch (e: any) {
     ElMessage.error(e?.message || '拒单失败');
   } finally {
@@ -448,13 +449,16 @@ async function reject() {
 }
 
 async function ready() {
-  if (acting.value || !order.value?.id) return;
+  const targetId = Number(order.value?.id || 0);
+  if (acting.value || !targetId) return;
   acting.value = true;
   try {
-    await apiReadyOrder(order.value.id);
+    await apiReadyOrder(targetId);
     ElMessage.success('已确认出餐，等待骑手核对取餐');
     window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
-    await loadOrder();
+    if (!unmounted && orderId.value === targetId) {
+      await loadOrder();
+    }
   } catch (e: any) {
     ElMessage.error(e?.message || '操作失败');
   } finally {
@@ -464,17 +468,13 @@ async function ready() {
 
 function onMerchantWs(ev: Event) {
   const detail = (ev as CustomEvent)?.detail;
-  if (!detail) return;
-  if (
-    detail.type === 'ORDER_STATUS' &&
-    (!detail.orderId || Number(detail.orderId) === orderId.value)
-  ) {
-    loadOrder();
-  }
+  if (!detail || detail.type !== 'ORDER_STATUS') return;
+  const targetId = Number(detail.msg?.orderId ?? detail.msg?.id ?? 0);
+  if (targetId > 0 && targetId !== orderId.value) return;
+  loadOrder();
 }
 
 watch(orderId, () => {
-  revealContact.value = false;
   loadOrder();
 });
 
@@ -643,7 +643,7 @@ onUnmounted(() => {
   border-radius: 10px;
   object-fit: cover;
   flex-shrink: 0;
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-separator-strong);
 }
 
 .dish-thumb--fallback {
@@ -714,7 +714,7 @@ onUnmounted(() => {
 }
 
 .fee-divider {
-  border-top: 1px dashed var(--app-border);
+  border-top: 1px dashed var(--app-separator-strong);
   margin: 4px 0;
 }
 

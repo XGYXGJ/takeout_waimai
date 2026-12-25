@@ -58,6 +58,7 @@ public class OperationLogService {
                         0L,
                         row.getIp()
                 );
+                markRequestOperationLogged();
             }
         } catch (Exception e) {
             log.warn("写操作日志失败 action={} target={}#{}", action, targetType, targetId, e);
@@ -70,8 +71,9 @@ public class OperationLogService {
     }
 
     public Map<String, Object> page(String action, String keyword, String startDate, String endDate, int page, int size) {
-        int p = Math.max(page, 1);
+        int p = Math.min(Math.max(page, 1), 100_000);
         int s = Math.min(Math.max(size, 1), 500);
+        long offset = (long) (p - 1) * s;
         QueryWrapper<OperationLog> qw = new QueryWrapper<OperationLog>()
                 .eq(action != null && !action.isBlank(), "action", action);
         if (startDate != null && !startDate.isBlank()) {
@@ -91,8 +93,18 @@ public class OperationLogService {
         qw.orderByDesc("created_at").orderByDesc("id");
         long total = operationLogMapper.selectCount(qw);
         List<OperationLog> records = operationLogMapper.selectList(
-                qw.last("limit " + ((p - 1) * s) + "," + s));
+                qw.last("limit " + offset + "," + s));
         return Map.of("total", total, "records", records);
+    }
+
+    private void markRequestOperationLogged() {
+        try {
+            ServletRequestAttributes attrs =
+                    (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+            if (attrs != null) {
+                attrs.getRequest().setAttribute("_wm_oplog_recorded", Boolean.TRUE);
+            }
+        } catch (Exception ignored) { }
     }
 
     private String currentIp() {
