@@ -25,13 +25,19 @@
             <el-tag v-else type="info" size="small">全部已处理</el-tag>
           </div>
           <div style="display:flex;gap:8px;">
-            <el-button size="small" plain :loading="loadingOrders" @click="loadOrders">刷新</el-button>
+            <el-button size="small" plain :loading="loadingOrders" @click="loadOrders()">刷新</el-button>
             <el-button size="small" type="primary" link @click="$router.push('/orders')">查看全部订单 →</el-button>
           </div>
         </div>
       </template>
-      <el-table :data="pendingOrders" v-loading="loadingOrders" empty-text="暂无待处理订单">
-        <el-table-column prop="orderNo" label="订单号" width="165" />
+      <el-table :data="pendingOrders" row-key="id" :row-class-name="tableRowClassName" v-loading="loadingOrders" empty-text="暂无待处理订单">
+        <el-table-column label="订单号" width="172">
+          <template #default="{ row }">
+            <button type="button" class="dash-order-link tabular-nums" @click="$router.push(`/orders/${row.id}`)">
+              {{ row.orderNo }}
+            </button>
+          </template>
+        </el-table-column>
         <el-table-column label="所点菜品与规格" min-width="200">
           <template #default="{ row }">
             <div v-if="(row.items || []).length" style="display:flex;flex-direction:column;gap:2px;">
@@ -87,6 +93,40 @@ const cards = ref([
 const pendingOrders = ref<any[]>([]);
 const loadingOrders = ref(false);
 const actingId = ref<number | null>(null);
+const freshOrderIds = ref<Set<number>>(new Set());
+const freshTimers = new Map<number, number>();
+let ordersSeq = 0;
+let hasLoadedOrdersOnce = false;
+let unmounted = false;
+
+function tableRowClassName({ row }: { row: any }): string {
+  return freshOrderIds.value.has(Number(row?.id)) ? 'order-row--slide-in' : '';
+}
+
+function markFreshOrders(ids: number[]) {
+  if (!ids.length) return;
+  const next = new Set(freshOrderIds.value);
+  for (const id of ids) {
+    next.add(id);
+    const oldTimer = freshTimers.get(id);
+    if (oldTimer !== undefined) clearTimeout(oldTimer);
+    const tid = window.setTimeout(() => {
+      freshTimers.delete(id);
+      if (unmounted) return;
+      const updated = new Set(freshOrderIds.value);
+      updated.delete(id);
+      freshOrderIds.value = updated;
+    }, 3800);
+    freshTimers.set(id, tid);
+  }
+  freshOrderIds.value = next;
+}
+
+function clearFreshTimers() {
+  freshTimers.forEach((tid) => clearTimeout(tid));
+  freshTimers.clear();
+  freshOrderIds.value = new Set();
+}
 
 /** 订单状态文案。必须是函数（模板插槽里按 statusText(row.status) 调用）。 */
 function statusText(s?: string): string {
@@ -136,16 +176,32 @@ async function loadDashboard() {
   }
 }
 
-async function loadOrders() {
-  loadingOrders.value = true;
+async function loadOrders(opts?: { silent?: boolean; highlightNew?: boolean }) {
+  const silent = Boolean(opts?.silent);
+  const seq = ++ordersSeq;
+  if (!silent) loadingOrders.value = true;
+  const prevIds = new Set(pendingOrders.value.map((o) => Number(o?.id)));
   try {
     // 直接按 PAID,ACCEPTED 状态拉取待处理订单（最多 50 笔），彻底避免被最近 10 笔已完成订单截断漏单
     const data: any = await apiMerchantOrders('PAID,ACCEPTED', 1, 50);
-    pendingOrders.value = data?.records || [];
+    if (unmounted || seq !== ordersSeq) return;
+    const nextRecords: any[] = data?.records || [];
+    const newlyArrived =
+      silent && opts?.highlightNew && hasLoadedOrdersOnce
+        ? nextRecords.map((r) => Number(r?.id)).filter((id) => id > 0 && !prevIds.has(id))
+        : [];
+    pendingOrders.value = nextRecords;
+    hasLoadedOrdersOnce = true;
+    if (newlyArrived.length) {
+      markFreshOrders(newlyArrived);
+    }
   } catch (e: any) {
-    ElMessage.error(e?.message || '待处理订单加载失败');
+    if (unmounted || seq !== ordersSeq) return;
+    if (!silent) ElMessage.error(e?.message || '待处理订单加载失败');
   } finally {
-    loadingOrders.value = false;
+    if (!silent && !unmounted && seq === ordersSeq) {
+      loadingOrders.value = false;
+    }
   }
 }
 
@@ -160,7 +216,7 @@ async function accept(id: number) {
     ElMessage.error(e?.message || '接单失败');
   } finally {
     actingId.value = null;
-    loadOrders();
+    loadOrders({ silent: true });
     loadDashboard();
   }
 }
@@ -187,7 +243,7 @@ async function reject(id: number) {
     ElMessage.error(e?.message || '拒单失败');
   } finally {
     actingId.value = null;
-    loadOrders();
+    loadOrders({ silent: true });
     loadDashboard();
   }
 }
@@ -203,14 +259,18 @@ async function ready(id: number) {
     ElMessage.error(e?.message || '操作失败');
   } finally {
     actingId.value = null;
-    loadOrders();
+    loadOrders({ silent: true });
   }
 }
 
 function onMerchantWs(ev: Event) {
   const detail = (ev as CustomEvent)?.detail;
-  if (detail?.type === 'NEW_ORDER' || detail?.type === 'ORDER_STATUS') {
-    loadOrders();
+  if (detail?.type === 'NEW_ORDER') {
+    loadOrders({ silent: true, highlightNew: true });
+    loadDashboard();
+  } else if (detail?.type === 'ORDER_STATUS') {
+    const nextStatus = detail?.msg?.to || detail?.msg?.status;
+    loadOrders({ silent: true, highlightNew: nextStatus === 'PAID' });
     loadDashboard();
   }
 }
@@ -222,6 +282,8 @@ onMounted(() => {
   window.addEventListener('waimai:merchant-ws', onMerchantWs);
 });
 onUnmounted(() => {
+  unmounted = true;
+  clearFreshTimers();
   window.removeEventListener('waimai:merchant-ws', onMerchantWs);
 });
 </script>
@@ -257,6 +319,21 @@ onUnmounted(() => {
 .kpi-card:hover {
   transform: translateY(-1px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.045);
+}
+
+.dash-order-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--app-accent);
+  cursor: pointer;
+  text-align: left;
+}
+
+.dash-order-link:hover {
+  text-decoration: underline;
 }
 
 .kpi-top {

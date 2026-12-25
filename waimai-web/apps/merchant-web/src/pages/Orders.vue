@@ -7,7 +7,7 @@
         <span class="head-count tabular-nums">共 {{ total }} 笔</span>
       </div>
       <div class="head-actions">
-        <el-button size="small" plain :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" plain :loading="loading" @click="load()">刷新</el-button>
         <el-button size="small" type="success" plain :loading="exporting" @click="onExportCsv">导出 CSV</el-button>
       </div>
     </header>
@@ -42,10 +42,12 @@
 
     <!-- 3. 22px 实底表格卡 -->
     <el-card class="table-card">
-      <el-table :data="orders" v-loading="loading">
+      <el-table :data="orders" row-key="id" :row-class-name="tableRowClassName" v-loading="loading">
         <el-table-column label="订单号 / 时间" width="180">
           <template #default="{ row }">
-            <div class="tabular-nums cell-strong">{{ row.orderNo }}</div>
+            <button type="button" class="order-link tabular-nums" @click="openDetail(row.id)">
+              {{ row.orderNo }}
+            </button>
             <div class="tabular-nums cell-muted">{{ formatDateTime(row.createdAt) }}</div>
           </template>
         </el-table-column>
@@ -64,7 +66,8 @@
         <el-table-column label="顾客与地址" min-width="190">
           <template #default="{ row }">
             <div v-if="row.address?.contact || row.address?.phone" class="cell-buyer">
-              {{ row.address?.contact || '顾客' }} <span class="tabular-nums cell-muted-inline">{{ row.address?.phone || '' }}</span>
+              {{ maskPersonName(row.address?.contact) }}
+              <span class="tabular-nums cell-muted-inline">{{ maskPhoneNumber(row.address?.phone) }}</span>
             </div>
             <div class="cell-addr" :title="row.addressText">{{ row.addressText || '—' }}</div>
             <div v-if="row.remark" class="cell-remark">备注：{{ row.remark }}</div>
@@ -84,17 +87,18 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="176" fixed="right" align="right">
+        <el-table-column label="操作" width="186" fixed="right" align="right">
           <template #default="{ row }">
             <div class="row-actions">
-              <!-- 待接单有 3 个操作（接单 / 拒单 / 详情）：保留主操作 + 「更多 ▾」收拢 -->
+              <!-- 待接单：保留主操作「接单」+ 「更多 ▾」收拢详情/打印/拒单 -->
               <template v-if="row.status === 'PAID'">
                 <el-button size="small" type="primary" :loading="actingId === row.id" :disabled="actingId !== null" @click="accept(row.id)">接单</el-button>
                 <el-dropdown trigger="click" @command="(cmd: string) => onRowCommand(cmd, row)">
                   <el-button size="small" plain>更多 ▾</el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
-                      <el-dropdown-item command="detail">查看详情</el-dropdown-item>
+                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
+                      <el-dropdown-item command="print">打印外卖单据</el-dropdown-item>
                       <el-dropdown-item command="reject" :disabled="actingId !== null" divided>
                         <span style="color: var(--el-color-danger);">拒单并退款</span>
                       </el-dropdown-item>
@@ -102,14 +106,23 @@
                   </template>
                 </el-dropdown>
               </template>
-              <!-- 备餐中：出餐 + 详情（2 个按钮直接平铺） -->
+              <!-- 备餐中：出餐 + 更多（详情 / 打印单据） -->
               <template v-else-if="row.status === 'ACCEPTED'">
                 <el-button size="small" type="success" :loading="actingId === row.id" :disabled="actingId !== null" @click="ready(row.id)">出餐</el-button>
-                <el-button size="small" plain @click="openDetail(row.id)">详情</el-button>
+                <el-dropdown trigger="click" @command="(cmd: string) => onRowCommand(cmd, row)">
+                  <el-button size="small" plain>更多 ▾</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
+                      <el-dropdown-item command="print">打印外卖单据</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </template>
-              <!-- 其余状态仅详情 -->
+              <!-- 其余状态：详情 + 打印单据 -->
               <template v-else>
                 <el-button size="small" plain @click="openDetail(row.id)">详情</el-button>
+                <el-button size="small" type="primary" plain @click="openPrint(row.id)">打印</el-button>
               </template>
             </div>
           </template>
@@ -125,70 +138,18 @@
         />
       </div>
     </el-card>
-
-    <!-- 商户订单详情抽屉（完整菜品规格、顾客与骑手联系、费用分账与状态时间轴） -->
-    <el-drawer v-model="detailVisible" :title="detailOrder.orderNo ? `订单详情 · ${detailOrder.orderNo}` : '订单详情'" size="560px">
-      <div v-loading="detailLoading" style="display:flex;flex-direction:column;gap:16px;">
-        <el-descriptions :column="2" border size="small" v-if="detailOrder.id">
-          <el-descriptions-item label="状态">
-            <el-tag size="small" :type="statusTagType(detailOrder.status)">{{ statusText(detailOrder.status) }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="下单时间">{{ formatDateTime(detailOrder.createdAt) }}</el-descriptions-item>
-          <el-descriptions-item label="收货人">{{ detailOrder.address?.contact || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="联系电话">{{ detailOrder.address?.phone || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="配送地址" :span="2">{{ detailOrder.address?.detail || detailOrder.addressText || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="配送骑手" :span="2">
-            {{ detailOrder.rider ? `${detailOrder.rider.realName || '骑手'}（${detailOrder.rider.phone || '暂无电话'}）` : '暂未分配骑手' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="顾客备注" :span="2">{{ detailOrder.remark || '无' }}</el-descriptions-item>
-          <el-descriptions-item v-if="detailOrder.cancelReason" label="取消/退款原因" :span="2">
-            <span style="color:#d93025;">{{ detailOrder.cancelReason }}</span>
-          </el-descriptions-item>
-        </el-descriptions>
-
-        <el-table :data="detailOrder.items || []" size="small" border>
-          <el-table-column prop="dishName" label="菜品" min-width="130" />
-          <el-table-column label="规格" min-width="100">
-            <template #default="{ row }">
-              <el-tag v-if="row.specText" size="small" type="warning" effect="plain">{{ row.specText }}</el-tag>
-              <span v-else style="color:#999;">标准</span>
-            </template>
-          </el-table-column>
-          <el-table-column prop="quantity" label="数量" width="65" />
-          <el-table-column label="小计" width="90" align="right">
-            <template #default="{ row }">¥{{ (Number(row.price || 0) * Number(row.quantity || 1)).toFixed(2) }}</template>
-          </el-table-column>
-        </el-table>
-
-        <el-descriptions :column="2" border size="small" v-if="detailOrder.id">
-          <el-descriptions-item label="商品金额">¥{{ Number(detailOrder.dishAmount || 0).toFixed(2) }}</el-descriptions-item>
-          <el-descriptions-item label="打包/配送">¥{{ (Number(detailOrder.packageFee || 0) + Number(detailOrder.deliveryFee || 0)).toFixed(2) }}</el-descriptions-item>
-          <el-descriptions-item label="优惠抵扣">-¥{{ Number(detailOrder.discountAmount || 0).toFixed(2) }}</el-descriptions-item>
-          <el-descriptions-item label="顾客实付"><b>¥{{ Number(detailOrder.payAmount || 0).toFixed(2) }}</b></el-descriptions-item>
-          <el-descriptions-item label="预计商家实得" :span="2">
-            <b style="color:#28a745;">¥{{ Number(detailOrder.merchantIncome || 0).toFixed(2) }}</b>
-          </el-descriptions-item>
-        </el-descriptions>
-
-        <div v-if="(detailOrder.statusLogs || []).length">
-          <div style="font-size:13px;font-weight:600;margin-bottom:8px;">状态流转时间轴</div>
-          <el-timeline>
-            <el-timeline-item v-for="l in detailOrder.statusLogs" :key="l.id" :timestamp="formatDateTime(l.createdAt)">
-              {{ l.fromStatus ? `${statusText(l.fromStatus)} → ` : '' }}<b>{{ statusText(l.toStatus) }}</b>
-            </el-timeline-item>
-          </el-timeline>
-        </div>
-      </div>
-    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { exportCsv, formatDateTime } from '@waimai/shared';
-import { apiMerchantOrders, apiOrderDetail, apiAcceptOrder, apiRejectOrder, apiReadyOrder } from '@/api';
+import { apiMerchantOrders, apiAcceptOrder, apiRejectOrder, apiReadyOrder } from '@/api';
+import { maskPersonName, maskPhoneNumber } from '@/utils/mask';
 
+const router = useRouter();
 const activeStatus = ref('');
 const statusTabs = [
   { label: '全部', name: '' },
@@ -206,6 +167,7 @@ function selectStatus(name: string) {
 }
 function onRowCommand(cmd: string, row: any) {
   if (cmd === 'detail') openDetail(row.id);
+  else if (cmd === 'print') openPrint(row.id);
   else if (cmd === 'reject') reject(row.id);
 }
 const keyword = ref('');
@@ -215,9 +177,40 @@ const exporting = ref(false);
 const actingId = ref<number | null>(null);
 const total = ref(0);
 const page = ref(1);
-const detailVisible = ref(false);
-const detailLoading = ref(false);
-const detailOrder = ref<any>({});
+const freshOrderIds = ref<Set<number>>(new Set());
+const freshTimers = new Map<number, number>();
+let loadSeq = 0;
+let hasLoadedOnce = false;
+let unmounted = false;
+
+function tableRowClassName({ row }: { row: any }): string {
+  return freshOrderIds.value.has(Number(row?.id)) ? 'order-row--slide-in' : '';
+}
+
+function markFreshOrders(ids: number[]) {
+  if (!ids.length) return;
+  const next = new Set(freshOrderIds.value);
+  for (const id of ids) {
+    next.add(id);
+    const oldTimer = freshTimers.get(id);
+    if (oldTimer !== undefined) clearTimeout(oldTimer);
+    const tid = window.setTimeout(() => {
+      freshTimers.delete(id);
+      if (unmounted) return;
+      const updated = new Set(freshOrderIds.value);
+      updated.delete(id);
+      freshOrderIds.value = updated;
+    }, 3800);
+    freshTimers.set(id, tid);
+  }
+  freshOrderIds.value = next;
+}
+
+function clearFreshTimers() {
+  freshTimers.forEach((tid) => clearTimeout(tid));
+  freshTimers.clear();
+  freshOrderIds.value = new Set();
+}
 
 /** 订单状态文案。必须是函数（el-table 插槽里按 statusText(row.status) 调用）。 */
 function statusText(s?: string): string {
@@ -243,30 +236,41 @@ function statusTagType(s?: string): any {
   );
 }
 
-async function load() {
-  loading.value = true;
+async function load(opts?: { silent?: boolean; highlightNew?: boolean }) {
+  const silent = Boolean(opts?.silent);
+  const seq = ++loadSeq;
+  if (!silent) loading.value = true;
+  const prevIds = new Set(orders.value.map((o) => Number(o?.id)));
   try {
     const data: any = await apiMerchantOrders(activeStatus.value, page.value, 10, keyword.value.trim() || undefined);
-    orders.value = data.records || [];
+    if (unmounted || seq !== loadSeq) return;
+    const nextRecords: any[] = data.records || [];
+    const newlyArrived =
+      silent && opts?.highlightNew && hasLoadedOnce && page.value === 1
+        ? nextRecords.map((r) => Number(r?.id)).filter((id) => id > 0 && !prevIds.has(id))
+        : [];
+    orders.value = nextRecords;
     total.value = data.total || 0;
+    hasLoadedOnce = true;
+    if (newlyArrived.length) {
+      markFreshOrders(newlyArrived);
+    }
   } catch (e: any) {
-    ElMessage.error(e?.message || '订单加载失败');
+    if (unmounted || seq !== loadSeq) return;
+    if (!silent) ElMessage.error(e?.message || '订单加载失败');
   } finally {
-    loading.value = false;
+    if (!silent && !unmounted && seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
-async function openDetail(id: number) {
-  detailVisible.value = true;
-  detailLoading.value = true;
-  detailOrder.value = {};
-  try {
-    detailOrder.value = (await apiOrderDetail(id)) || {};
-  } catch (e: any) {
-    ElMessage.error(e?.message || '加载订单详情失败');
-  } finally {
-    detailLoading.value = false;
-  }
+function openDetail(id: number) {
+  router.push(`/orders/${id}`);
+}
+
+function openPrint(id: number) {
+  router.push({ path: `/orders/${id}`, query: { print: '1' } });
 }
 
 function onPage(p: number) {
@@ -327,7 +331,7 @@ async function accept(id: number) {
     ElMessage.error(e?.message || '接单失败');
   } finally {
     actingId.value = null;
-    load();
+    load({ silent: true });
   }
 }
 async function reject(id: number) {
@@ -352,7 +356,7 @@ async function reject(id: number) {
     ElMessage.error(e?.message || '拒单失败');
   } finally {
     actingId.value = null;
-    load();
+    load({ silent: true });
   }
 }
 async function ready(id: number) {
@@ -366,14 +370,17 @@ async function ready(id: number) {
     ElMessage.error(e?.message || '操作失败');
   } finally {
     actingId.value = null;
-    load();
+    load({ silent: true });
   }
 }
 
 function onMerchantWs(ev: Event) {
   const detail = (ev as CustomEvent)?.detail;
-  if (detail?.type === 'NEW_ORDER' || detail?.type === 'ORDER_STATUS') {
-    load();
+  if (detail?.type === 'NEW_ORDER') {
+    load({ silent: true, highlightNew: true });
+  } else if (detail?.type === 'ORDER_STATUS') {
+    const nextStatus = detail?.msg?.to || detail?.msg?.status;
+    load({ silent: true, highlightNew: nextStatus === 'PAID' });
   }
 }
 
@@ -382,6 +389,8 @@ onMounted(() => {
   window.addEventListener('waimai:merchant-ws', onMerchantWs);
 });
 onUnmounted(() => {
+  unmounted = true;
+  clearFreshTimers();
   window.removeEventListener('waimai:merchant-ws', onMerchantWs);
 });
 </script>
@@ -481,6 +490,21 @@ onUnmounted(() => {
 
 .table-card :deep(.el-card__body) {
   padding: 16px 18px 18px !important;
+}
+
+.order-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--app-accent);
+  cursor: pointer;
+  text-align: left;
+}
+
+.order-link:hover {
+  text-decoration: underline;
 }
 
 .cell-strong {
