@@ -477,6 +477,12 @@ onMounted(async () => {
   color: var(--wm-text-1);
 }
 
+.search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
 .search-input::placeholder {
   color: var(--wm-text-4);
 }
@@ -492,13 +498,13 @@ onMounted(async () => {
   padding: 0 14px;
   border: none;
   border-radius: 999px;
-  background: linear-gradient(135deg, #ff7a18 0%, #ff5500 100%);
+  background: linear-gradient(135deg, var(--wm-primary) 0%, #ff5a4f 100%);
   color: #fff;
   font-size: 13px;
   font-weight: 600;
   flex-shrink: 0;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(255, 96, 20, 0.24);
+  box-shadow: 0 4px 12px rgba(255, 59, 48, 0.24);
 }
 
 .page-inner {

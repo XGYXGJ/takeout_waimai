@@ -416,13 +416,18 @@ async function handleCommand(cmd: string) {
   }
   if (cmd === 'logout') {
     try {
-      await ElMessageBox.confirm('确定要退出当前商户账号吗？', '退出登录', { type: 'warning' });
+      await ElMessageBox.confirm('确定要退出当前商户账号吗？', '退出登录', {
+        type: 'warning',
+        confirmButtonText: '确认退出',
+        cancelButtonText: '取消',
+      });
     } catch {
       return;
     }
+    closeSharedWs();
+    await router.replace('/login');
     await logoutServer();
     syncAuth();
-    router.replace('/login');
   }
 }
 

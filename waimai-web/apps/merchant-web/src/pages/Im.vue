@@ -161,7 +161,7 @@
                     <div v-if="m.msgType === 'ORDER'" class="order-card">
                       <div class="oc-head">
                         <b>订单信息</b>
-                        <span class="oc-st">{{ orderStatusText(m.payload?.status) }}</span>
+                        <span class="oc-st">{{ orderStatusText(currentSession?.orderStatus || m.payload?.status) }}</span>
                       </div>
                       <div v-for="(it, i) in m.payload?.items || []" :key="i" class="oc-item">
                         <span>{{ it.dishName }}</span><span>x{{ it.quantity }}</span>
@@ -175,9 +175,9 @@
                     <!-- 工单卡片 -->
                     <div v-else-if="m.msgType === 'TICKET'" class="ticket-card">
                       <div class="tc-head">
-                        <el-tag size="small" type="warning">{{ m.payload?.typeText }}</el-tag>
+                        <el-tag size="small" type="warning">{{ ticketTypeText(m.payload) }}</el-tag>
                         <b class="price-num">¥{{ m.payload?.amount ?? 0 }}</b>
-                        <el-tag size="small" :type="tagType(m.payload?.status)">{{ m.payload?.statusText }}</el-tag>
+                        <el-tag size="small" :type="tagType(liveTicketStatus(m.payload))">{{ liveTicketStatusText(m.payload) }}</el-tag>
                       </div>
                       <div class="tc-reason">{{ m.payload?.reason }}</div>
                       <div class="tc-images" v-if="(m.payload?.images || []).length">
@@ -186,11 +186,11 @@
                           :preview-src-list="m.payload.images" :initial-index="i"
                           style="width: 64px; height: 64px; margin-right: 6px; border-radius: 6px" fit="cover" />
                       </div>
-                      <div class="tc-reply" v-if="m.payload?.merchantReply">处理意见：{{ m.payload.merchantReply }}</div>
-                      <div class="tc-actions" v-if="m.payload?.status === 'PENDING' || m.payload?.status === 'PROCESSING'">
+                      <div class="tc-reply" v-if="liveTicketReply(m.payload)">处理意见：{{ liveTicketReply(m.payload) }}</div>
+                      <div class="tc-actions" v-if="canHandleTicket(m.payload)">
                         <el-button size="small" type="success" @click="openHandle(m.payload, 'APPROVED')">同意</el-button>
                         <el-button size="small" type="danger" @click="openHandle(m.payload, 'REJECTED')">驳回</el-button>
-                        <el-button v-if="m.payload?.status === 'PENDING'" size="small" @click="openHandle(m.payload, 'PROCESSING')">标记处理中</el-button>
+                        <el-button v-if="liveTicketStatus(m.payload) === 'PENDING'" size="small" @click="openHandle(m.payload, 'PROCESSING')">标记处理中</el-button>
                       </div>
                     </div>
 
@@ -265,8 +265,8 @@
 
         <el-table :data="tickets" border size="small" v-loading="loadingTickets" empty-text="该状态下暂无工单">
           <el-table-column prop="id" label="工单号" width="80" />
-          <el-table-column label="类型" width="90">
-            <template #default="{ row }">{{ row.typeText }}</template>
+          <el-table-column label="类型" width="96">
+            <template #default="{ row }">{{ ticketTypeText(row) }}</template>
           </el-table-column>
           <el-table-column label="金额" width="90">
             <template #default="{ row }"><span class="price-num">¥{{ row.amount }}</span></template>
@@ -417,6 +417,55 @@ const currentSession = computed(() => current.value);
 const handleTitle = computed(() =>
   ({ APPROVED: '同意工单', REJECTED: '驳回工单', PROCESSING: '标记处理中', CLOSED: '关闭工单' } as any)[handleAction.value],
 );
+
+const TICKET_TYPE_CN: Record<string, string> = {
+  REFUND: '退款',
+  COMPENSATE: '餐损补偿',
+  COMPENSATION: '餐损补偿',
+  REISSUE: '补发',
+  OTHER: '其他',
+};
+
+const TICKET_STATUS_CN: Record<string, string> = {
+  PENDING: '待处理',
+  PROCESSING: '处理中',
+  APPROVED: '已同意',
+  REJECTED: '已驳回',
+  CLOSED: '已关闭',
+};
+
+function ticketTypeText(row: any): string {
+  const raw = String(row?.type || row?.typeText || '').toUpperCase();
+  if (TICKET_TYPE_CN[raw]) return TICKET_TYPE_CN[raw];
+  return row?.typeText || raw || '售后工单';
+}
+
+function findLiveTicket(payload: any): any {
+  const tid = payload?.ticketId ?? payload?.id;
+  if (!tid) return null;
+  return tickets.value.find((t) => String(t.id) === String(tid)) || null;
+}
+
+function liveTicketStatus(payload: any): string {
+  return findLiveTicket(payload)?.status || payload?.status || '';
+}
+
+function liveTicketStatusText(payload: any): string {
+  const live = findLiveTicket(payload);
+  if (live?.statusText) return live.statusText;
+  const st = liveTicketStatus(payload);
+  return TICKET_STATUS_CN[st] || payload?.statusText || st;
+}
+
+function liveTicketReply(payload: any): string {
+  return findLiveTicket(payload)?.merchantReply || payload?.merchantReply || '';
+}
+
+function canHandleTicket(payload: any): boolean {
+  if (currentSession.value?.chatOpen === false) return false;
+  const st = liveTicketStatus(payload);
+  return st === 'PENDING' || st === 'PROCESSING';
+}
 
 const orderStatusMap: Record<string, string> = {
   PENDING_PAYMENT: '待支付', PAID: '待接单', ACCEPTED: '备餐中', WAITING_PICKUP: '待取餐',

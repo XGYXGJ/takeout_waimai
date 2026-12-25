@@ -288,6 +288,7 @@ async function checkPendingPopup() {
 }
 
 async function openInbox() {
+  filterMode.value = 'ALL';
   inboxVisible.value = true;
   await loadInbox(false);
 }

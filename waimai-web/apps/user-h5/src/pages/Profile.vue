@@ -395,7 +395,7 @@ onUnmounted(() => {
 .profile-page {
   min-height: 100vh;
   background: var(--wm-bg-page);
-  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  padding-bottom: calc(116px + env(safe-area-inset-bottom));
 }
 
 @media (min-width: 768px) {

@@ -260,9 +260,9 @@ async function handleCommand(cmd: string) {
     } catch {
       return;
     }
+    await router.replace('/login');
     await logoutServer();
     syncAuth();
-    router.replace('/login');
   }
 }
 
@@ -366,7 +366,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 18px 18px 14px;
+  padding: 14px 16px 10px;
 }
 
 .brand-badge {
@@ -401,7 +401,8 @@ onUnmounted(() => {
   position: relative;
   flex: 1;
   overflow-y: auto;
-  padding: 4px 10px 18px;
+  overflow-x: hidden;
+  padding: 2px 10px 14px;
 }
 
 .nav-group-label {
@@ -410,7 +411,7 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 600;
   color: var(--app-text-tertiary);
-  padding: 12px 12px 5px;
+  padding: 8px 12px 4px;
   letter-spacing: 0.02em;
 }
 

@@ -365,8 +365,7 @@ public class OrderService {
         Map<String, Object> snap = new LinkedHashMap<>();
         snap.put("contact", addr.getContact());
         snap.put("phone", addr.getPhone());
-        snap.put("detail", safeStr(addr.getProvince()) + safeStr(addr.getCity())
-                + safeStr(addr.getDistrict()) + safeStr(addr.getDetail()));
+        snap.put("detail", joinAddressNoDup(addr.getProvince(), addr.getCity(), addr.getDistrict(), addr.getDetail()));
         snap.put("lng", addr.getLng());
         snap.put("lat", addr.getLat());
         order.setAddressSnapshot(JsonUtil.toJson(snap));
@@ -1347,5 +1346,25 @@ public class OrderService {
                     Math.max(0, Duration.between(LocalDateTime.now(), deadline).getSeconds()));
         }
         return vo;
+    }
+
+    /** 拼接省市区与详细地址，若 detail 已包含相同行政区前缀则不重复拼接 */
+    private String joinAddressNoDup(String province, String city, String district, String detail) {
+        String p = province == null ? "" : province.trim();
+        String c = city == null ? "" : city.trim();
+        String d = district == null ? "" : district.trim();
+        String dt = detail == null ? "" : detail.trim();
+        StringBuilder prefix = new StringBuilder();
+        if (!p.isEmpty()) prefix.append(p);
+        if (!c.isEmpty() && !prefix.toString().endsWith(c)) prefix.append(c);
+        if (!d.isEmpty() && !prefix.toString().endsWith(d)) prefix.append(d);
+        String pref = prefix.toString();
+        if (dt.isEmpty()) return pref;
+        if (!pref.isEmpty() && dt.startsWith(pref)) return dt;
+        if (!p.isEmpty() && !c.isEmpty() && dt.startsWith(p + c)) return dt;
+        if (!c.isEmpty() && !d.isEmpty() && dt.startsWith(c + d)) {
+            return (p.isEmpty() || dt.startsWith(p)) ? dt : p + dt;
+        }
+        return pref + dt;
     }
 }

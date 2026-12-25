@@ -322,15 +322,24 @@ async function ensureHallMap() {
   renderHallMapMarkers(false);
 }
 
-function buildHallPin(kind: 'self' | 'shop' | 'active', label: string) {
+function buildHallPin(kind: 'self' | 'shop' | 'active', label: string, feeText?: string) {
   const safe = String(label || '').replace(/[<>&"]/g, '');
-  const bg = kind === 'self' ? '#007aff' : kind === 'active' ? '#24b45a' : '#ff7a00';
+  if (kind === 'shop') {
+    const shortFee = feeText ? `¥${feeText}` : '取';
+    return `
+      <div title="${safe}" style="display:flex;align-items:center;gap:3px;padding:3px 7px;border-radius:999px;background:#ff7a00;color:#fff;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 3px 10px rgba(255,122,0,0.34);border:1.5px solid #fff;">
+        <span>${shortFee}</span>
+      </div>
+    `;
+  }
+  const bg = kind === 'self' ? '#007aff' : '#24b45a';
   const tag = kind === 'self' ? '我' : '取';
-  const scale = kind === 'active' ? 'transform:scale(1.08);' : '';
+  const scale = kind === 'active' ? 'transform:scale(1.06);' : '';
+  const shown = safe.length > 10 ? safe.slice(0, 10) + '…' : safe;
   return `
     <div style="${scale}display:flex;align-items:center;gap:4px;padding:4px 8px 4px 5px;border-radius:999px;background:${bg};color:#fff;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.26);border:1.5px solid #fff;">
       <span style="width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,0.24);display:inline-flex;align-items:center;justify-content:center;font-size:10px;">${tag}</span>
-      <span>${safe}</span>
+      <span>${shown}</span>
     </div>
   `;
 }
@@ -360,9 +369,10 @@ function renderHallMapMarkers(panToSelected = false) {
     if (!Number.isFinite(lng) || !Number.isFinite(lat) || (lng === 0 && lat === 0)) continue;
     const isSel = selectedOrder.value?.orderId === o.orderId;
     if (isSel) selectedPos = [lng, lat];
+    const feeVal = o.riderIncome != null ? Number(o.riderIncome).toFixed(1) : (o.deliveryFee != null ? Number(o.deliveryFee).toFixed(1) : '');
     const m = new A.Marker({
       position: [lng, lat],
-      content: buildHallPin(isSel ? 'active' : 'shop', o.merchantName || '取餐点'),
+      content: buildHallPin(isSel ? 'active' : 'shop', o.merchantName || '取餐点', feeVal),
       anchor: 'bottom-center',
       zIndex: isSel ? 130 : 100,
     });
@@ -420,10 +430,21 @@ async function toggleRiderOnline() {
   }
 }
 
+function compactLocLabel(raw: string): string {
+  const text = String(raw || '').trim();
+  if (!text) return '点击确认当前位置';
+  // 去掉冗长的“XX省XX市XX区/县”前缀，窄屏下直接露出街道或商圈名，避免截断成“广东省...”
+  const stripped = text.replace(/^[\u4e00-\u9fa5]{2,8}(?:省|自治区|特别行政区)/, '')
+    .replace(/^[\u4e00-\u9fa5]{2,8}市/, '')
+    .replace(/^[\u4e00-\u9fa5]{2,6}(?:区|县|旗)/, '')
+    .trim();
+  return stripped.length >= 2 ? stripped : text;
+}
+
 const locationText = computed(() => {
   if (locating.value) return '正在获取当前位置…';
   if (!savedLoc.value) return '点击确认当前位置';
-  return locationLabel(savedLoc.value);
+  return compactLocLabel(locationLabel(savedLoc.value));
 });
 
 /** 本地已有定位或后端算出了「骑手 → 商家」距离，说明位置已上报 */
@@ -1081,6 +1102,9 @@ onUnmounted(() => {
     height: 100%;
     border-radius: 26px;
     overflow: hidden;
+    isolation: isolate;
+    transform: translateZ(0);
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
     border: 1px solid var(--rider-border);
     box-shadow: var(--rider-shadow-2);
     background: var(--rider-bg-card);

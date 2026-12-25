@@ -218,7 +218,7 @@
     </van-popup>
 
     <!-- 进店领券 Sheet -->
-    <van-popup v-model:show="couponSheetVisible" position="bottom" round :style="{ padding: '16px 16px 24px', maxHeight: '60vh' }">
+    <van-popup v-model:show="couponSheetVisible" position="bottom" round closeable :style="{ padding: '16px 16px 24px', maxHeight: '60vh' }">
       <div style="font-size:16px;font-weight:700;text-align:center;margin-bottom:12px;color:var(--wm-text-1);">本店专属优惠券</div>
       <div v-if="!shopCoupons.length" style="text-align:center;color:var(--wm-text-3);padding:24px 0;">暂无可领优惠券</div>
       <div v-else style="display:flex;flex-direction:column;gap:10px;max-height:44vh;overflow-y:auto;">

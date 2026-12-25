@@ -95,8 +95,8 @@ const navItems = [
   { to: '/me', icon: 'contact-o', label: '我的' },
 ];
 
-/** 窄屏底部导航仅在主 Tab 页展示；二级页（地图/聊天/定位）保持原有隐藏行为 */
-const showTabbar = computed(() => ['/', '/delivering', '/messages', '/wallet', '/history', '/me'].includes(route.path));
+/** 窄屏底部导航仅在主 Tab 页展示；二级页（历史订单/地图/聊天/定位）保持隐藏避免遮挡内容 */
+const showTabbar = computed(() => ['/', '/delivering', '/messages', '/wallet', '/me'].includes(route.path));
 /** 宽屏下除登录页外常驻左侧 72px 轻侧栏，地图页与列表页无缝切换 */
 const showWideRail = computed(() => route.path !== '/login');
 

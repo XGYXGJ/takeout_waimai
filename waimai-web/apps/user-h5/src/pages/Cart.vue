@@ -42,8 +42,10 @@
             <span v-if="!it.image">{{ (it.dishName || '菜')[0] }}</span>
           </div>
           <div class="ci-main">
-            <div class="ci-name">{{ it.dishName }}</div>
-            <div class="ci-spec" v-if="it.specText" style="font-size:11px;color:#ff6034;margin-top:2px;">{{ it.specText }}</div>
+            <div class="ci-name" :title="it.dishName">
+              <span class="ci-name-text">{{ it.dishName }}</span>
+            </div>
+            <div class="ci-spec" v-if="it.specText">{{ it.specText }}</div>
             <div class="ci-price">
               <span class="price">{{ money(it.price) }}</span>
               <span class="ci-unit"> × {{ Number(it.quantity || 0) }}</span>
@@ -182,12 +184,12 @@
             <span v-if="!item.image">{{ (item.dishName || '菜')[0] }}</span>
           </div>
           <div class="ci-main">
-            <div class="ci-name">
-              {{ item.dishName }}
-              <van-tag v-if="item.specText" type="primary" plain round size="mini">{{ item.specText }}</van-tag>
+            <div class="ci-name" :title="item.dishName">
+              <span class="ci-name-text">{{ item.dishName }}</span>
               <van-tag v-if="item.dishStatus !== undefined && item.dishStatus !== 1" type="danger" round size="mini">已下架</van-tag>
               <van-tag v-else-if="isStockShort(item)" type="warning" round size="mini">库存不足</van-tag>
             </div>
+            <div class="ci-spec" v-if="item.specText">{{ item.specText }}</div>
             <div class="ci-price">
               <span class="price">{{ money(item.price) }}</span>
               <span class="ci-unit"> × {{ qtyOf(item) }}</span>
@@ -1363,16 +1365,34 @@ onUnmounted(() => {
 .ci-main {
   flex: 1;
   min-width: 0;
+  padding-right: 4px;
 }
 
 .ci-name {
   display: flex;
   align-items: center;
-  gap: var(--wm-space-2);
+  gap: 6px;
+  min-width: 0;
+  color: var(--wm-text-1);
+}
+
+.ci-name-text {
+  display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--wm-text-1);
+  font-weight: 500;
+}
+
+.ci-spec {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--wm-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ci-price {
@@ -1611,6 +1631,20 @@ onUnmounted(() => {
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
+}
+
+:global(html[data-theme="dark"]) .cart-page .van-empty__description {
+  color: var(--wm-text-2);
+}
+
+:global(html[data-theme="dark"]) .empty-actions .van-button--primary {
+  color: #ffffff !important;
+}
+
+:global(html[data-theme="dark"]) .empty-actions .van-button--default {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  color: #f5f5f7 !important;
 }
 
 .addr-edit {

@@ -82,7 +82,7 @@
         </el-table-column>
         <el-table-column label="AI 情感分析" width="140">
           <template #default="{ row }">
-            <el-tag :type="row.sentiment === 'NEG' ? 'danger' : row.sentiment === 'POS' ? 'success' : 'info'">
+            <el-tag :type="isNeg(row.sentiment) ? 'danger' : isPos(row.sentiment) ? 'success' : 'info'">
               {{ sentimentText(row.sentiment) }}
               <span v-if="row.sentimentScore != null"> {{ Number(row.sentimentScore).toFixed(2) }}</span>
             </el-tag>
@@ -117,7 +117,7 @@
           <el-descriptions-item label="店铺">{{ current.shopName }}</el-descriptions-item>
           <el-descriptions-item label="评分">⭐ {{ current.rating }}</el-descriptions-item>
           <el-descriptions-item label="AI 情感">
-            <el-tag :type="current.sentiment === 'NEG' ? 'danger' : current.sentiment === 'POS' ? 'success' : 'info'">
+            <el-tag :type="isNeg(current.sentiment) ? 'danger' : isPos(current.sentiment) ? 'success' : 'info'">
               {{ sentimentText(current.sentiment) }}（置信度 {{ current.sentimentScore ?? '—' }}）
             </el-tag>
           </el-descriptions-item>
@@ -170,8 +170,19 @@ const statCards = computed(() => [
   { label: 'AI 识别好评', value: 'POS', count: stats.value.pos, hint: '正向口碑评价', color: '#28a745' },
 ]);
 
-function sentimentText(s: string) {
-  return { POS: '好评', NEU: '中性', NEG: '差评' }[s] || s || '未分析';
+function isNeg(s?: string) {
+  const u = String(s || '').toUpperCase();
+  return u === 'NEG' || u === 'NEGATIVE';
+}
+
+function isPos(s?: string) {
+  const u = String(s || '').toUpperCase();
+  return u === 'POS' || u === 'POSITIVE';
+}
+
+function sentimentText(s?: string) {
+  const u = String(s || '').toUpperCase();
+  return ({ POS: '好评', POSITIVE: '好评', NEU: '中性', NEUTRAL: '中性', NEG: '差评', NEGATIVE: '差评' } as Record<string, string>)[u] || s || '未分析';
 }
 
 function parseImages(images: string): string[] {

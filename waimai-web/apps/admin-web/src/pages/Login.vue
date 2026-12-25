@@ -9,7 +9,7 @@
 
       <el-form @submit.prevent="login">
         <el-form-item>
-          <el-input v-model="phone" size="large" placeholder="请输入管理员手机号" clearable />
+          <el-input v-model="phone" size="large" placeholder="请输入管理员账号 / 手机号" clearable />
         </el-form-item>
         <el-form-item>
           <el-input
@@ -93,7 +93,7 @@ onMounted(refreshCaptcha);
 async function login() {
   if (submitting.value) return;
   if (!phone.value.trim() || !password.value) {
-    ElMessage.warning('请输入管理员手机号和密码');
+    ElMessage.warning('请输入管理员账号和密码');
     return;
   }
   if (captchaEnabled.value && !captchaCode.value.trim()) {

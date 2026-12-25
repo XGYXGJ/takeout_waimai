@@ -85,14 +85,15 @@
       <van-button round block plain type="danger" @click="doLogout">退出登录</van-button>
     </div>
 
-    <van-popup v-model:show="showPwd" position="bottom" round :style="{ padding: '18px 16px 24px' }">
+    <van-popup v-model:show="showPwd" position="bottom" round closeable :style="{ padding: '18px 16px 24px' }">
       <div style="font-size:16px;font-weight:700;text-align:center;margin-bottom:12px;">修改登录密码</div>
       <van-cell-group inset>
         <van-field v-model="pwdForm.oldPassword" type="password" label="原密码" placeholder="请输入原密码" />
         <van-field v-model="pwdForm.newPassword" type="password" label="新密码" placeholder="至少 6 位新密码" />
         <van-field v-model="pwdForm.confirmPassword" type="password" label="确认密码" placeholder="再次输入新密码" />
       </van-cell-group>
-      <div style="margin:16px 12px 0;">
+      <div style="margin:16px 12px 0;display:flex;gap:10px;">
+        <van-button round block plain @click="showPwd = false">取消</van-button>
         <van-button round block type="primary" color="var(--rider-primary)" :loading="savingPwd" @click="submitChangePassword">
           确认修改
         </van-button>
@@ -104,7 +105,7 @@
         <div v-if="!list.length" class="t-empty">暂无工单</div>
         <div v-for="t in list" :key="t.id" class="t-item" style="cursor:pointer;" @click="tickets = false; router.push(`/chat/${t.orderId}`)">
           <div class="t-head">
-            <span>{{ t.typeText }}</span>
+            <span>{{ t.typeText === 'COMPENSATION' ? '餐损补偿' : t.typeText }}</span>
             <span class="t-amt">¥{{ t.amount }}</span>
             <van-tag :type="t.status === 'APPROVED' ? 'success' : t.status === 'REJECTED' || t.status === 'CLOSED' ? 'danger' : 'primary'" size="small">
               {{ t.statusText }}

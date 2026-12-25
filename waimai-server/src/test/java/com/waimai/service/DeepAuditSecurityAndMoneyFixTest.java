@@ -917,4 +917,53 @@ class DeepAuditSecurityAndMoneyFixTest {
                 eq("清空 AI 智能客服对话历史"), eq("DELETE"), eq("/api/ai/history"),
                 eq("AI"), isNull(), eq(200), anyLong(), eq("127.0.0.1"));
     }
+
+    @Test
+    @DisplayName("评价治理: AdminService.reviews 同时兼容 NEG/NEGATIVE 与 POS/POSITIVE 双口径并规范化返回")
+    void adminReviewsSupportsBothShortAndFullSentimentEnums() {
+        com.waimai.mapper.ReviewMapper revMapper = mock(com.waimai.mapper.ReviewMapper.class);
+        AdminService adminSvc = new AdminService(
+                userMapper, merchantMapper, riderMapper,
+                mock(com.waimai.mapper.RiderLocationMapper.class),
+                ordersMapper, orderItemMapper,
+                mock(com.waimai.mapper.OrderStatusLogMapper.class),
+                revMapper, mock(com.waimai.mapper.BidCampaignMapper.class),
+                mock(com.waimai.mapper.AddressMapper.class),
+                mock(com.waimai.mapper.FavoriteMapper.class),
+                mock(com.waimai.mapper.DishFavoriteMapper.class),
+                dishMapper, mock(com.waimai.mapper.ShopTrafficEventMapper.class),
+                mock(OrderService.class), mock(PricingService.class),
+                mock(com.waimai.mapper.RecommendLogMapper.class),
+                mock(OperationLogService.class), mock(TokenBlacklistService.class));
+
+        com.waimai.entity.Review r1 = new com.waimai.entity.Review();
+        r1.setId(1L);
+        r1.setMerchantId(10L);
+        r1.setRating(1);
+        r1.setContent("送太慢凉了");
+        r1.setSentiment("NEGATIVE");
+        r1.setSentimentScore(new BigDecimal("0.22"));
+
+        com.waimai.entity.Review r2 = new com.waimai.entity.Review();
+        r2.setId(2L);
+        r2.setMerchantId(10L);
+        r2.setRating(5);
+        r2.setContent("很好吃");
+        r2.setSentiment("POSITIVE");
+        r2.setSentimentScore(new BigDecimal("0.95"));
+
+        when(revMapper.selectCount(any())).thenReturn(2L, 2L, 1L, 0L, 1L);
+        when(revMapper.selectList(any())).thenReturn(List.of(r1, r2));
+        Merchant m = new Merchant();
+        m.setId(10L);
+        m.setShopName("测试好店");
+        when(merchantMapper.selectBatchIds(any())).thenReturn(List.of(m));
+
+        Map<String, Object> res = adminSvc.reviews(null, "NEG", null, null, 1, 20);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> recs = (List<Map<String, Object>>) res.get("records");
+        assertEquals(2, recs.size());
+        assertEquals("NEG", recs.get(0).get("sentiment"));
+        assertEquals("POS", recs.get(1).get("sentiment"));
+    }
 }

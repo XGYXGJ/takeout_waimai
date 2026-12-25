@@ -305,9 +305,7 @@ const ticketSummary = computed(() => {
   return '暂无售后工单';
 });
 
-const usableCouponCount = computed(() =>
-  coupons.value.filter((c) => c.status === 0 || c.status === 'UNUSED').length,
-);
+const usableCouponCount = computed(() => coupons.value.length);
 
 const orderCountSub = computed(() =>
   orders.value.length ? `近期待看 ${orders.value.length} 笔订单` : '查看全部订单',
@@ -372,7 +370,7 @@ async function loadAll() {
       apiImSessions(),
       apiMyOrders(undefined, 1, 10),
       apiImTickets(),
-      apiMyCoupons(),
+      apiMyCoupons(0),
       apiAiHistory(2),
     ]);
     if (sessRes.status === 'fulfilled') {
@@ -579,21 +577,27 @@ onMounted(loadAll);
 /* 双列柔和分色 Bento 卡片（美团消息中心风格） */
 .bento-grid {
   display: grid;
-  grid-template-columns: 1fr 1.08fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
   gap: 10px;
   margin-bottom: 14px;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .bento-col-left {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .bento-card {
   border-radius: 15px;
   padding: 12px;
   cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
   transition: transform 0.16s var(--wm-spring);
 }
 

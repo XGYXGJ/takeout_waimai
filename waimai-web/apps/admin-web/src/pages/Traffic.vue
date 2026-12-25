@@ -9,7 +9,7 @@
           clearable
           filterable
           style="width: 240px"
-          @change="load"
+          @change="onMerchantChange"
         >
           <el-option
             v-for="m in merchantOptions"
@@ -385,6 +385,14 @@ function funnelWidth(uv: number, idx: number) {
   );
   if (uv <= 0) return idx === 0 ? 4 : 0;
   return Math.max(6, Math.min(100, Math.round((uv / base) * 100)));
+}
+
+function onMerchantChange(val: number | undefined) {
+  const nextQuery = { ...route.query };
+  if (val != null) nextQuery.merchantId = String(val);
+  else delete nextQuery.merchantId;
+  router.replace({ query: nextQuery });
+  load();
 }
 
 function selectShop(id: number) {

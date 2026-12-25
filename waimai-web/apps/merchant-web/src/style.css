@@ -14,6 +14,8 @@
   --app-bg-page: #f2f2f7;
   --app-bg-surface: #ffffff;
   --app-bg-subtle: rgba(118, 118, 128, 0.09);
+  --app-table-header-bg: #f5f6f8;
+  --app-table-hover-bg: #fff5ee;
   --app-material-bg: rgba(255, 255, 255, 0.78);
 
   --app-text-primary: #1d1d1f;
@@ -83,6 +85,8 @@ html.dark {
   --app-bg-page: #0b0c10;
   --app-bg-surface: #1c1c1e;
   --app-bg-subtle: rgba(255, 255, 255, 0.07);
+  --app-table-header-bg: #25262b;
+  --app-table-hover-bg: #2e2520;
   --app-material-bg: rgba(24, 25, 30, 0.76);
 
   --app-text-primary: #f5f5f7;
@@ -209,12 +213,28 @@ body {
   --el-table-bg-color: var(--app-bg-surface);
   --el-table-tr-bg-color: var(--app-bg-surface);
   --el-table-border-color: var(--app-separator);
-  --el-table-header-bg-color: var(--app-bg-subtle);
+  --el-table-header-bg-color: var(--app-table-header-bg);
   --el-table-header-text-color: var(--app-text-secondary);
-  --el-table-row-hover-bg-color: var(--app-accent-soft);
+  --el-table-row-hover-bg-color: var(--app-table-hover-bg);
+  --el-table-fixed-box-shadow: -6px 0 12px rgba(0, 0, 0, 0.08);
   border-radius: var(--app-radius-md);
   overflow: hidden;
   font-size: 13.5px;
+}
+
+.el-table th.el-table-fixed-column--right,
+.el-table th.el-table-fixed-column--left {
+  background-color: var(--app-table-header-bg) !important;
+}
+
+.el-table td.el-table-fixed-column--right,
+.el-table td.el-table-fixed-column--left {
+  background-color: var(--app-bg-surface) !important;
+}
+
+.el-table tr:hover > td.el-table-fixed-column--right,
+.el-table tr:hover > td.el-table-fixed-column--left {
+  background-color: var(--app-table-hover-bg) !important;
 }
 
 .el-table th.el-table__cell {
@@ -272,8 +292,44 @@ body {
 /* ---------- Tags ---------- */
 .el-tag {
   border-radius: 8px !important;
-  border-color: transparent !important;
   font-weight: 500;
+}
+
+html[data-theme="dark"] .el-tag--info,
+html.dark .el-tag--info {
+  background-color: rgba(161, 161, 170, 0.22) !important;
+  color: #e4e4e7 !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+html[data-theme="dark"] .el-tag--primary,
+html.dark .el-tag--primary,
+html[data-theme="dark"] .el-tag:not(.el-tag--success):not(.el-tag--warning):not(.el-tag--danger):not(.el-tag--info),
+html.dark .el-tag:not(.el-tag--success):not(.el-tag--warning):not(.el-tag--danger):not(.el-tag--info) {
+  background-color: rgba(255, 127, 36, 0.22) !important;
+  color: #ffad70 !important;
+  border-color: rgba(255, 127, 36, 0.36) !important;
+}
+
+html[data-theme="dark"] .el-tag--success,
+html.dark .el-tag--success {
+  background-color: rgba(48, 209, 88, 0.20) !important;
+  color: #6ee7a0 !important;
+  border-color: rgba(48, 209, 88, 0.34) !important;
+}
+
+html[data-theme="dark"] .el-tag--warning,
+html.dark .el-tag--warning {
+  background-color: rgba(255, 159, 10, 0.22) !important;
+  color: #ffd080 !important;
+  border-color: rgba(255, 159, 10, 0.36) !important;
+}
+
+html[data-theme="dark"] .el-tag--danger,
+html.dark .el-tag--danger {
+  background-color: rgba(255, 69, 58, 0.22) !important;
+  color: #ff9a94 !important;
+  border-color: rgba(255, 69, 58, 0.36) !important;
 }
 
 /* ---------- Tabs ---------- */
@@ -327,11 +383,21 @@ body {
 }
 
 .el-dialog {
+  --el-dialog-bg-color: var(--app-bg-surface);
   border-radius: 22px !important;
   box-shadow: var(--app-shadow-float) !important;
-  border: 1px solid var(--app-separator);
+  border: 1px solid var(--app-separator-strong);
   background: var(--app-bg-surface) !important;
+  background-color: var(--app-bg-surface) !important;
   overflow: hidden;
+}
+
+html[data-theme="dark"] .el-dialog,
+html.dark .el-dialog {
+  --el-dialog-bg-color: #1c1c1e;
+  background: #1c1c1e !important;
+  background-color: #1c1c1e !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
 }
 
 .el-dialog__header {

@@ -1016,16 +1016,22 @@ public class AdminService {
         return resp;
     }
 
-    /** 从 address_snapshot 取出拼好的地址文本；解析失败退回原文，绝不抛异常 */
+    /** 从 address_snapshot 取出拼好的地址文本；自动折叠历史重复的省市区前缀，解析失败退回原文 */
     private String addressTextOf(String snapshot) {
         if (snapshot == null || snapshot.isBlank()) return "";
         try {
             Map<String, Object> m = JsonUtil.fromJson(snapshot, Map.class);
             Object detail = m == null ? null : m.get("detail");
-            return detail == null ? snapshot : String.valueOf(detail);
+            String text = detail == null ? snapshot : String.valueOf(detail);
+            return dedupRegionPrefix(text);
         } catch (Exception e) {
-            return snapshot;
+            return dedupRegionPrefix(snapshot);
         }
+    }
+
+    private static String dedupRegionPrefix(String raw) {
+        if (raw == null || raw.length() < 6) return raw == null ? "" : raw;
+        return raw.replaceFirst("^([\\u4e00-\\u9fa5]{2,15}?(?:省|市|区|县|旗))\\1", "$1");
     }
 
     public void refund(Long orderId) {
@@ -1039,12 +1045,33 @@ public class AdminService {
 
     /* ---------- 评价治理 ---------- */
 
+    private static List<String> sentimentVariants(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        String s = raw.trim().toUpperCase();
+        return switch (s) {
+            case "NEG", "NEGATIVE" -> List.of("NEG", "NEGATIVE");
+            case "NEU", "NEUTRAL" -> List.of("NEU", "NEUTRAL");
+            case "POS", "POSITIVE" -> List.of("POS", "POSITIVE");
+            default -> List.of(s);
+        };
+    }
+
+    private static String normalizeSentiment(String raw) {
+        if (raw == null || raw.isBlank()) return "NEU";
+        String s = raw.trim().toUpperCase();
+        if ("NEG".equals(s) || "NEGATIVE".equals(s)) return "NEG";
+        if ("POS".equals(s) || "POSITIVE".equals(s)) return "POS";
+        if ("NEU".equals(s) || "NEUTRAL".equals(s)) return "NEU";
+        return s;
+    }
+
     public Map<String, Object> reviews(Long merchantId, String sentiment, String keyword, Integer rating, int page, int size) {
         QueryWrapper<Review> qw = new QueryWrapper<Review>()
                 .eq(merchantId != null, "merchant_id", merchantId);
 
-        if (sentiment != null && !sentiment.isBlank()) {
-            qw.eq("sentiment", sentiment.trim().toUpperCase());
+        List<String> variants = sentimentVariants(sentiment);
+        if (!variants.isEmpty()) {
+            qw.in("sentiment", variants);
         }
         if (rating != null && rating >= 1 && rating <= 5) {
             qw.eq("rating", rating);
@@ -1067,11 +1094,11 @@ public class AdminService {
         int safeSize = Math.max(1, Math.min(size, 100));
         List<Review> list = reviewMapper.selectList(qw.last("limit " + ((safePage - 1) * safeSize) + "," + safeSize));
 
-        // 情感分布概览（便于管理端直观展示 AI 情感分析治理成果）
+        // 情感分布概览（兼容 NEG/NEGATIVE、NEU/NEUTRAL、POS/POSITIVE 历史与实时双口径）
         long allCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId));
-        long negCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).eq("sentiment", "NEG"));
-        long neuCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).eq("sentiment", "NEU"));
-        long posCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).eq("sentiment", "POS"));
+        long negCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).in("sentiment", List.of("NEG", "NEGATIVE")));
+        long neuCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).in("sentiment", List.of("NEU", "NEUTRAL")));
+        long posCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).in("sentiment", List.of("POS", "POSITIVE")));
 
         // 关联查询店铺名
         Set<Long> mids = new HashSet<>();
@@ -1090,7 +1117,7 @@ public class AdminService {
             row.put("rating",       r.getRating());
             row.put("content",      r.getContent());
             row.put("images",       r.getImages());
-            row.put("sentiment",    r.getSentiment());
+            row.put("sentiment",    normalizeSentiment(r.getSentiment()));
             row.put("sentimentScore", r.getSentimentScore());
             row.put("reply",        r.getReply());
             row.put("createdAt",    r.getCreatedAt());

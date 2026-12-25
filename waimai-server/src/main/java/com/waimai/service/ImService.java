@@ -96,7 +96,7 @@ public class ImService {
             SIDE_RIDER, Set.of("TEXT", "IMAGE"));
 
     private static final Map<String, String> TICKET_TYPE_TEXT = Map.of(
-            "REFUND", "退款", "COMPENSATE", "赔偿", "REISSUE", "补发", "OTHER", "其他");
+            "REFUND", "退款", "COMPENSATE", "餐损补偿", "COMPENSATION", "餐损补偿", "REISSUE", "补发", "OTHER", "其他");
     private static final Map<String, String> TICKET_STATUS_TEXT = Map.of(
             "PENDING", "待处理", "PROCESSING", "处理中", "APPROVED", "已同意", "REJECTED", "已驳回", "CLOSED", "已关闭");
 
@@ -518,7 +518,7 @@ public class ImService {
         if ("APPROVED".equals(action) && t.getOrderId() != null) {
             Orders ord = ordersMapper.selectById(t.getOrderId());
             boolean isRefund = "REFUND".equals(t.getType());
-            boolean isCompensate = "COMPENSATE".equals(t.getType());
+            boolean isCompensate = "COMPENSATE".equals(t.getType()) || "COMPENSATION".equals(t.getType());
             BigDecimal deductAmt = BigDecimal.ZERO;
             if (isRefund && ord != null && "DELIVERED".equals(ord.getStatus())) {
                 // 整单退款统一按商家实际入账 merchantIncome 扣回（与 OrderService.refundOrder 口径一致），
