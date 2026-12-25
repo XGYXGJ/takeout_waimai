@@ -319,10 +319,10 @@ public class RiderService {
                 .eq("rider_id", riderId)
                 .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
         int target = inFlight != null && inFlight > 0 ? WORK_BUSY : WORK_IDLE;
-        Rider r = riderMapper.selectById(riderId);
-        if (r == null || Objects.equals(r.getWorkStatus(), target)) return;
-        r.setWorkStatus(target);
-        riderMapper.updateById(r);
+        // 仅更新 work_status 单列，避免并发覆盖 deliver() 累加的 today_orders 或管理端修改的 audit_status
+        riderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Rider>()
+                .set("work_status", target)
+                .eq("id", riderId));
     }
 
     /**
@@ -384,30 +384,33 @@ public class RiderService {
         return vo;
     }
 
-    /** 上下班切换：休息(0) ⇄ 空闲(1)。在途有单时不允许切到休息 */
+    /** 上下班切换：休息(0) ⇄ 空闲(1)。加行锁串行化与 grab() 的并发，在途有单时不允许切到休息 */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void setOnline(Long userId, boolean online) {
         Long riderId = riderIdOf(userId);
-        Rider r = riderMapper.selectById(riderId);
+        Rider r = riderMapper.selectOne(new QueryWrapper<Rider>()
+                .eq("id", riderId)
+                .last("FOR UPDATE"));
+        if (r == null) r = riderMapper.selectById(riderId);
         if (r == null) throw new BizException(ResultCode.FORBIDDEN, "当前账号不是骑手");
         if (online && (r.getAuditStatus() == null || r.getAuditStatus() != 1)) {
             throw new BizException(ResultCode.FORBIDDEN, "骑手资质尚未审核通过，暂不可上线接单");
         }
+        Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
+                .eq("rider_id", riderId)
+                .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
+        int targetStatus;
         if (!online) {
-            Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
-                    .eq("rider_id", riderId)
-                    .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
             if (inFlight != null && inFlight > 0) {
                 throw new BizException("还有 " + inFlight + " 单在配送中，请先完成再下线");
             }
-            r.setWorkStatus(WORK_REST);
+            targetStatus = WORK_REST;
         } else {
-            // 直接设为空闲（1），不调 refreshWorkStatus，避免 updateById 覆盖
-            Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
-                    .eq("rider_id", riderId)
-                    .in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING"));
-            r.setWorkStatus(inFlight != null && inFlight > 0 ? WORK_BUSY : WORK_IDLE);
+            targetStatus = (inFlight != null && inFlight > 0) ? WORK_BUSY : WORK_IDLE;
         }
-        riderMapper.updateById(r);
+        riderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Rider>()
+                .set("work_status", targetStatus)
+                .eq("id", riderId));
     }
 
     /**

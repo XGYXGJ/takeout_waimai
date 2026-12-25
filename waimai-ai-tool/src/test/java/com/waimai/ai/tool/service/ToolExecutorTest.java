@@ -112,6 +112,52 @@ class ToolExecutorTest {
         assertTrue(response.isSuccess());
     }
 
+    @Test
+    void testEarlyReturnBranchesAlwaysPopulateNonNullSuccessAndDuration() {
+        // 1) TOOL_NOT_FOUND 早返回分支必须写入 success=false 与 duration>=0，避免 NOT NULL 约束 SQL 报错
+        ToolRequest missingReq = new ToolRequest();
+        missingReq.setToolName("missing_whitebox_tool");
+        missingReq.setUserId(9901L);
+        missingReq.setSessionId("wb_sess_1");
+        ToolResponse r1 = toolExecutor.execute(missingReq);
+        assertEquals("TOOL_NOT_FOUND", r1.getErrorCode());
+        org.mockito.Mockito.verify(logMapper, org.mockito.Mockito.timeout(2000).times(1))
+                .insert(org.mockito.ArgumentMatchers.argThat(logRow ->
+                        Long.valueOf(9901L).equals(logRow.getUserId())
+                                && Boolean.FALSE.equals(logRow.getSuccess())
+                                && logRow.getDuration() != null && logRow.getDuration() >= 0
+                                && logRow.getErrorMessage() != null));
+
+        // 2) REQUIRES_CONFIRMATION 早返回分支同样必须写入 success=false 与 duration>=0
+        ToolRequest confirmReq = new ToolRequest();
+        confirmReq.setToolName("confirm_required_tool");
+        confirmReq.setUserId(9902L);
+        confirmReq.setSessionId("wb_sess_2");
+        confirmReq.setConfirmed(false);
+        ToolResponse r2 = toolExecutor.execute(confirmReq);
+        assertEquals("REQUIRES_CONFIRMATION", r2.getErrorCode());
+        org.mockito.Mockito.verify(logMapper, org.mockito.Mockito.timeout(2000).times(1))
+                .insert(org.mockito.ArgumentMatchers.argThat(logRow ->
+                        Long.valueOf(9902L).equals(logRow.getUserId())
+                                && Boolean.FALSE.equals(logRow.getSuccess())
+                                && logRow.getDuration() != null && logRow.getDuration() >= 0));
+    }
+
+    @Component("confirmRequiredTestTool")
+    public static class ConfirmRequiredTestTool {
+
+        @AiTool(
+            name = "confirm_required_tool",
+            description = "需要二次确认的测试工具",
+            requiresConfirmation = true,
+            requiredRoles = {},
+            cardType = "test_card"
+        )
+        public ToolResponse execute(ToolRequest request) {
+            return ToolResponse.success(Map.of("ok", true));
+        }
+    }
+
     /**
      * 测试工具示例
      */

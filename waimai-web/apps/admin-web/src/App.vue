@@ -260,8 +260,8 @@ async function handleCommand(cmd: string) {
     } catch {
       return;
     }
-    await router.replace('/login');
     await logoutServer();
+    await router.replace('/login');
     syncAuth();
   }
 }

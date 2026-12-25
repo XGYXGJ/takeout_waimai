@@ -444,6 +444,9 @@ async function clearHistory() {
     return;
   }
   try {
+    activeAbortController?.abort();
+    activeAbortController = null;
+    sending.value = false;
     await apiAiClearHistory();
     messages.value = [];
     showToast('已清空');

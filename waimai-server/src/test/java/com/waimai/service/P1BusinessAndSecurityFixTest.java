@@ -156,7 +156,6 @@ class P1BusinessAndSecurityFixTest {
         ord.setStatus("WAITING_PICKUP");
         when(ordersMapper.selectById(301L)).thenReturn(ord);
         when(ordersMapper.selectCount(any())).thenReturn(1L);
-        when(riderMapper.selectById(9L)).thenReturn(r);
         when(trackService.latest(9L)).thenReturn(Map.of("lng", 113.31, "lat", 23.12));
 
         svc.pickup(90L, 301L);

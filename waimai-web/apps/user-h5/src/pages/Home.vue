@@ -1438,25 +1438,6 @@ onUnmounted(() => {
   font-weight: 700;
 }
 
-:global(html[data-theme="dark"]) .coupon-pillar {
-  background: linear-gradient(180deg, rgba(255, 179, 64, 0.18) 0%, rgba(255, 149, 0, 0.10) 100%);
-  border-color: rgba(255, 179, 64, 0.30);
-}
-
-:global(html[data-theme="dark"]) .coupon-pillar-top,
-:global(html[data-theme="dark"]) .coupon-pillar-desc {
-  color: #f5c97a;
-}
-
-:global(html[data-theme="dark"]) .coupon-pillar-val {
-  color: #ffd485;
-}
-
-:global(html[data-theme="dark"]) .coupon-pillar-btn {
-  background: rgba(255, 179, 64, 0.26);
-  color: #ffe2ad;
-}
-
 /* 横向单个菜品卡 */
 .dish-tile {
   flex: 0 0 102px;
@@ -1523,12 +1504,6 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-:global(html[data-theme="dark"]) .thumb-caption {
-  background: rgba(36, 30, 22, 0.86);
-  color: #ffd38a;
-  border: 0.5px solid rgba(255, 196, 102, 0.26);
 }
 
 .dish-name {
@@ -2115,5 +2090,33 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   filter: drop-shadow(0 3px 8px rgba(255, 59, 68, 0.24));
+}
+</style>
+
+<style>
+/* 暗色模式：首页店铺红包竖卡与 AI 精选/菜品底部理由胶囊（使用非 scoped 样式确保 html[data-theme="dark"] 稳定命中） */
+html[data-theme="dark"] .home-page .coupon-pillar {
+  background: linear-gradient(180deg, rgba(255, 179, 64, 0.20) 0%, rgba(255, 149, 0, 0.11) 100%) !important;
+  border-color: rgba(255, 179, 64, 0.34) !important;
+}
+
+html[data-theme="dark"] .home-page .coupon-pillar-top,
+html[data-theme="dark"] .home-page .coupon-pillar-desc {
+  color: #f5c97a !important;
+}
+
+html[data-theme="dark"] .home-page .coupon-pillar-val {
+  color: #ffd485 !important;
+}
+
+html[data-theme="dark"] .home-page .coupon-pillar-btn {
+  background: rgba(255, 179, 64, 0.28) !important;
+  color: #ffe2ad !important;
+}
+
+html[data-theme="dark"] .home-page .thumb-caption {
+  background: rgba(36, 30, 22, 0.88) !important;
+  color: #ffd38a !important;
+  border: 0.5px solid rgba(255, 196, 102, 0.28) !important;
 }
 </style>

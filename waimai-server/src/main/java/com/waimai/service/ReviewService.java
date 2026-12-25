@@ -131,7 +131,7 @@ public class ReviewService {
     public List<Review> negativeReviews(int limit) {
         int safeLimit = Math.min(Math.max(1, limit), 100);
         return reviewMapper.selectList(new QueryWrapper<Review>()
-                .eq("sentiment", "NEG")
+                .in("sentiment", List.of("NEG", "NEGATIVE"))
                 .isNull("reply")
                 .orderByDesc("created_at").last("limit " + safeLimit));
     }

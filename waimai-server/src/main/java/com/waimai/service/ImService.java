@@ -313,9 +313,13 @@ public class ImService {
         }
 
         String type = req.getType() == null ? "OTHER" : req.getType().trim().toUpperCase();
+        if ("COMPENSATION".equals(type)) type = "COMPENSATE";
         if (!TICKET_TYPES.contains(type)) throw new BizException("工单类型不支持：" + type);
         if ("REFUND".equals(type) && List.of("PENDING_PAYMENT", "CANCELLED", "REFUNDED").contains(order.getStatus())) {
             throw new BizException("当前订单状态不支持发起退款工单");
+        }
+        if ("COMPENSATE".equals(type) && !"DELIVERED".equals(order.getStatus())) {
+            throw new BizException("仅已送达订单支持发起餐损赔付工单，未送达订单请直接申请退款或取消");
         }
         String reason = req.getReason() == null ? "" : com.waimai.common.util.SensitiveWordUtil.filter(req.getReason().trim());
         if (reason.isEmpty()) throw new BizException("请填写申请原因");
@@ -593,13 +597,36 @@ public class ImService {
         if (t == null || Set.of("APPROVED", "REJECTED", "CLOSED").contains(t.getStatus())) {
             return false;
         }
-        if ("REFUND".equals(t.getType()) && t.getOrderId() != null) {
+        String type = t.getType() == null ? "" : t.getType().trim().toUpperCase();
+        if (("REFUND".equals(type) || "COMPENSATE".equals(type) || "COMPENSATION".equals(type))
+                && t.getOrderId() != null) {
             Orders ord = ordersMapper.selectById(t.getOrderId());
             if (ord == null || Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * 供钱包补差回调在扣款前复核：当前补缴扣除金额是否仍在关联订单的剩余可退赔额度内，
+     * 防止扫码前管理员已强退整单导致同一订单累计扣款超过 merchantIncome。
+     */
+    public boolean isTicketWithinOrderRefundCap(Long ticketId, BigDecimal requestedDeduct) {
+        if (ticketId == null) return false;
+        if (requestedDeduct == null || requestedDeduct.compareTo(BigDecimal.ZERO) <= 0) return true;
+        ImTicket t = ticketMapper.selectById(ticketId);
+        if (t == null || t.getOrderId() == null) return false;
+        Orders ord = ordersMapper.selectById(t.getOrderId());
+        if (ord == null) return false;
+        if (!"DELIVERED".equals(ord.getStatus())) {
+            return !"REFUNDED".equals(ord.getStatus()) && !"CANCELLED".equals(ord.getStatus());
+        }
+        BigDecimal baseIncome = ord.getMerchantIncome() != null
+                ? ord.getMerchantIncome() : BigDecimal.ZERO;
+        BigDecimal alreadyDeducted = walletService.sumRefundDeductedForOrder(ord.getMerchantId(), ord.getOrderNo());
+        BigDecimal remaining = baseIncome.subtract(alreadyDeducted).max(BigDecimal.ZERO);
+        return remaining.compareTo(requestedDeduct) >= 0;
     }
 
     /** 供钱包补差回调在扣款前判断工单是否仍处于可审批的非终态 */

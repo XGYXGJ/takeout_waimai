@@ -660,7 +660,7 @@ public class AiService {
     private List<Map<String, String>> recentHistory(Long sessionId, int n) {
         List<ChatMessage> msgs = chatMessageMapper.selectList(
                 new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<ChatMessage>()
-                        .eq("session_id", sessionId).orderByDesc("created_at").last("limit " + n * 2));
+                        .eq("session_id", sessionId).orderByDesc("id").last("limit " + n * 2));
         List<Map<String, String>> out = new ArrayList<>();
         for (int i = msgs.size() - 1; i >= 0; i--) {
             ChatMessage m = msgs.get(i);

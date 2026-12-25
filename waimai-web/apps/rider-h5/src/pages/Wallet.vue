@@ -360,6 +360,8 @@ let unmounted = false;
 async function openCashier(trade: any) {
   const seq = ++cashierSeq;
   stopPolling();
+  pollInFlight = false;
+  tradeTerminalHandled = false;
   activeTrade.value = trade;
   qrDataUrl.value = '';
   showCashier.value = true;
@@ -377,16 +379,25 @@ async function openCashier(trade: any) {
   pollTimer = window.setInterval(pollTradeStatus, 2000);
 }
 
+let pollInFlight = false;
+let tradeTerminalHandled = false;
+
 async function pollTradeStatus() {
-  if (!activeTrade.value?.tradeNo) return;
+  if (unmounted || pollInFlight || tradeTerminalHandled || !activeTrade.value?.tradeNo) return;
+  const targetTradeNo = activeTrade.value.tradeNo;
+  const bizType = activeTrade.value.bizType;
+  pollInFlight = true;
   try {
-    const res: any = await apiPayTradeStatus(activeTrade.value.tradeNo);
+    const res: any = await apiPayTradeStatus(targetTradeNo);
+    if (unmounted || activeTrade.value?.tradeNo !== targetTradeNo || tradeTerminalHandled) return;
     if (res?.status === 'SUCCESS') {
+      tradeTerminalHandled = true;
       stopPolling();
       showCashier.value = false;
-      showToast(activeTrade.value.bizType === 'WALLET_WITHDRAW' ? '提现已到账' : '充值已到账');
+      showToast(bizType === 'WALLET_WITHDRAW' ? '提现已到账' : '充值已到账');
       await refreshAll();
     } else if (res?.status === 'CLOSED' || res?.status === 'CANCELLED') {
+      tradeTerminalHandled = true;
       stopPolling();
       showCashier.value = false;
       showToast('交易已关闭');
@@ -394,17 +405,24 @@ async function pollTradeStatus() {
     }
   } catch {
     /* 静默 */
+  } finally {
+    pollInFlight = false;
   }
 }
 
 async function mockConfirmHere() {
   if (!activeTrade.value?.tradeNo || mockConfirming.value) return;
+  const targetTradeNo = activeTrade.value.tradeNo;
   mockConfirming.value = true;
+  stopPolling();
   try {
-    await apiPayMockNotify(activeTrade.value.tradeNo);
+    await apiPayMockNotify(targetTradeNo);
     await pollTradeStatus();
   } catch (e: any) {
     showToast(e?.message || '模拟确认失败');
+    if (!unmounted && showCashier.value && !tradeTerminalHandled && activeTrade.value?.tradeNo === targetTradeNo) {
+      pollTimer = window.setInterval(pollTradeStatus, 2000);
+    }
   } finally {
     mockConfirming.value = false;
   }

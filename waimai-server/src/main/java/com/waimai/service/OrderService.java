@@ -527,6 +527,7 @@ public class OrderService {
                 throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更");
             }
             markCancel(orderId, cleanReason != null ? cleanReason : "用户取消", "USER");
+            markPaymentClosed(orderId);
         } else if ("PAID".equals(from)) {
             if (!transit(orderId, "PAID", "REFUNDED", "user:" + userId)) {
                 throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "商家已接单，无法取消");
@@ -883,9 +884,8 @@ public class OrderService {
             mm.put("lat", m.getLat());
             vo.put("merchant", mm);
         }
-        // 快照可能是空（历史数据/异常写入），fromJson(null) 会直接 NPE
-        vo.put("address", order.getAddressSnapshot() == null || order.getAddressSnapshot().isBlank()
-                ? null : JsonUtil.fromJson(order.getAddressSnapshot(), Map.class));
+        // 容错解析地址快照（兼容非 JSON 历史脏数据，并自动折叠重复省市区前缀）
+        vo.put("address", parseAddressSnapshot(order.getAddressSnapshot()));
         if (order.getRiderId() != null) {
             Rider r = riderMapper.selectById(order.getRiderId());
             if (r != null) {
@@ -1278,12 +1278,8 @@ public class OrderService {
             vo.put("merchantRating", m != null ? m.getRating() : null);
             vo.put("reviewed", reviewed.contains(o.getId()));
             vo.put("itemCount", itemCount.getOrDefault(o.getId(), 0));
-            // 地址快照是 JSON，列表里给「拼好的可读文本」，别把 JSON 直接甩给用户
-            Map<String, Object> addr = null;
-            String snap = o.getAddressSnapshot();
-            if (snap != null && !snap.isBlank()) {
-                addr = JsonUtil.fromJson(snap, Map.class);
-            }
+            // 地址快照是 JSON，容错解析并输出可读文本，防止单条脏数据拖垮整个订单列表
+            Map<String, Object> addr = parseAddressSnapshot(o.getAddressSnapshot());
             if (addr != null) {
                 vo.put("address", addr);
                 vo.put("addressText", addr.get("detail") == null ? "" : String.valueOf(addr.get("detail")));
@@ -1348,23 +1344,54 @@ public class OrderService {
         return vo;
     }
 
-    /** 拼接省市区与详细地址，若 detail 已包含相同行政区前缀则不重复拼接 */
-    private String joinAddressNoDup(String province, String city, String district, String detail) {
+    /** 容错解析地址快照 JSON 并折叠重复行政区前缀；非 JSON 脏数据安全降级不抛异常 */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> parseAddressSnapshot(String snap) {
+        if (snap == null || snap.isBlank()) return null;
+        try {
+            Map<String, Object> parsed = JsonUtil.fromJson(snap, Map.class);
+            if (parsed == null) return null;
+            Map<String, Object> copy = new LinkedHashMap<>(parsed);
+            Object d = copy.get("detail");
+            if (d != null) {
+                copy.put("detail", AdminService.dedupRegionPrefix(String.valueOf(d)));
+            }
+            return copy;
+        } catch (Exception e) {
+            Map<String, Object> fallback = new LinkedHashMap<>();
+            fallback.put("detail", AdminService.dedupRegionPrefix(snap));
+            return fallback;
+        }
+    }
+
+    /** 拼接省市区与详细地址：逐级从左到右剥离 detail 开头已包含的省/市/区片段，彻底杜绝直辖市/区名/空市重复拼接 */
+    static String joinAddressNoDup(String province, String city, String district, String detail) {
         String p = province == null ? "" : province.trim();
         String c = city == null ? "" : city.trim();
         String d = district == null ? "" : district.trim();
         String dt = detail == null ? "" : detail.trim();
-        StringBuilder prefix = new StringBuilder();
-        if (!p.isEmpty()) prefix.append(p);
-        if (!c.isEmpty() && !prefix.toString().endsWith(c)) prefix.append(c);
-        if (!d.isEmpty() && !prefix.toString().endsWith(d)) prefix.append(d);
-        String pref = prefix.toString();
-        if (dt.isEmpty()) return pref;
-        if (!pref.isEmpty() && dt.startsWith(pref)) return dt;
-        if (!p.isEmpty() && !c.isEmpty() && dt.startsWith(p + c)) return dt;
-        if (!c.isEmpty() && !d.isEmpty() && dt.startsWith(c + d)) {
-            return (p.isEmpty() || dt.startsWith(p)) ? dt : p + dt;
+
+        // 构造去重后的有序行政区段（处理直辖市 province == city）
+        List<String> segs = new ArrayList<>(3);
+        if (!p.isEmpty()) segs.add(p);
+        if (!c.isEmpty() && !segs.contains(c)) segs.add(c);
+        if (!d.isEmpty() && !segs.contains(d)) segs.add(d);
+
+        // 逐级剥离 detail 开头重复出现的省/市/区片段
+        String rest = dt;
+        boolean stripped = true;
+        while (stripped && !rest.isEmpty()) {
+            stripped = false;
+            for (String seg : segs) {
+                if (rest.startsWith(seg)) {
+                    rest = rest.substring(seg.length()).trim();
+                    stripped = true;
+                }
+            }
         }
-        return pref + dt;
+        StringBuilder sb = new StringBuilder();
+        for (String seg : segs) sb.append(seg);
+        sb.append(rest);
+        return AdminService.dedupRegionPrefix(sb.toString());
     }
 }

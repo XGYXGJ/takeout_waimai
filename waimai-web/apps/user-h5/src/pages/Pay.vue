@@ -236,11 +236,12 @@ function resolveCashierUrl(rawUrl: string): string {
 }
 
 async function pay() {
-  if (expired.value || paying.value) return;
+  if (unmounted || expired.value || paying.value) return;
   paying.value = true;
   try {
     // 创建支付单：订单状态由网关回调驱动，本页展示二维码并轮询支付结果
     const res: any = await apiOrderPay(orderId);
+    if (unmounted) return;
     tradeNo.value = res?.tradeNo || '';
     payUrl.value = resolveCashierUrl(res?.payUrl || '');
     try {
@@ -250,10 +251,14 @@ async function pay() {
     } catch {
       qrDataUrl.value = '';
     }
+    if (unmounted) return;
+    paidHandled = false;
+    pollInFlight = false;
     stopTimer();
     showCashier.value = true;
     startPolling();
   } catch (e: any) {
+    if (unmounted) return;
     // 超时被系统取消 / 商家已接单 等：刷新成真实状态，而不是只弹一句 toast
     if (e?.code === CODE_ORDER_STATUS_CHANGED) {
       showToast(e.message || '订单状态已变更');
@@ -262,7 +267,7 @@ async function pay() {
     }
     showToast(e.message || '创建支付单失败');
   } finally {
-    paying.value = false;
+    if (!unmounted) paying.value = false;
   }
 }
 
@@ -274,13 +279,19 @@ const payUrl = ref('');
 const qrDataUrl = ref('');
 const mockPaying = ref(false);
 let pollTimer: number | null = null;
+let unmounted = false;
+let pollInFlight = false;
+let paidHandled = false;
 
 function startPolling() {
   stopPolling();
+  if (unmounted || paidHandled) return;
   pollTimer = window.setInterval(async () => {
-    if (!tradeNo.value) return;
+    if (unmounted || pollInFlight || paidHandled || !tradeNo.value) return;
+    pollInFlight = true;
     try {
       const st: any = await apiPayStatus(orderId);
+      if (unmounted || paidHandled) return;
       if (st?.status === 'SUCCESS') {
         onPaid();
       } else if (st?.status === 'CLOSED') {
@@ -291,6 +302,8 @@ function startPolling() {
       }
     } catch {
       /* 轮询失败忽略，下一轮再试 */
+    } finally {
+      pollInFlight = false;
     }
   }, 2000);
 }
@@ -304,14 +317,17 @@ function stopPolling() {
 
 let navTimer: number | null = null;
 function scheduleOrderDetailNav() {
+  if (unmounted) return;
   if (navTimer !== null) clearTimeout(navTimer);
   navTimer = window.setTimeout(() => {
     navTimer = null;
-    router.replace(`/orders/${orderId}`);
+    if (!unmounted) router.replace(`/orders/${orderId}`);
   }, 800);
 }
 
 function onPaid() {
+  if (unmounted || paidHandled) return;
+  paidHandled = true;
   stopPolling();
   showCashier.value = false;
   showToast('支付成功');
@@ -320,15 +336,19 @@ function onPaid() {
 
 /** 桌面端无第二台设备时的兜底：直接在本页触发模拟网关回调 */
 async function mockPayHere() {
-  if (mockPaying.value || !tradeNo.value) return;
+  if (unmounted || mockPaying.value || paidHandled || !tradeNo.value) return;
   mockPaying.value = true;
+  stopPolling();
   try {
     await apiPayNotify(tradeNo.value);
-    onPaid();
+    if (!unmounted) onPaid();
   } catch (e: any) {
-    showToast(e?.message || '模拟支付失败，请重试');
+    if (!unmounted) {
+      showToast(e?.message || '模拟支付失败，请重试');
+      if (showCashier.value && !paidHandled) startPolling();
+    }
   } finally {
-    mockPaying.value = false;
+    if (!unmounted) mockPaying.value = false;
   }
 }
 
@@ -404,6 +424,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  unmounted = true;
   if (navTimer !== null) {
     clearTimeout(navTimer);
     navTimer = null;

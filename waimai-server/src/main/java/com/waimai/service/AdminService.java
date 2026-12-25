@@ -961,7 +961,7 @@ public class AdminService {
                 if (parsed != null) address.putAll(parsed);
             } catch (Exception ignored) { }
         }
-        address.putIfAbsent("detail", addressTextOf(o.getAddressSnapshot()));
+        address.put("detail", addressTextOf(o.getAddressSnapshot()));
 
         Map<String, Object> orderMap = new LinkedHashMap<>();
         orderMap.put("id", o.getId());
@@ -1029,9 +1029,17 @@ public class AdminService {
         }
     }
 
-    private static String dedupRegionPrefix(String raw) {
-        if (raw == null || raw.length() < 6) return raw == null ? "" : raw;
-        return raw.replaceFirst("^([\\u4e00-\\u9fa5]{2,15}?(?:省|市|区|县|旗))\\1", "$1");
+    /** 循环折叠开头及相邻重复的省/市/区/自治区行政区前缀（支持最长 24 字民族自治区与多层嵌套重复） */
+    public static String dedupRegionPrefix(String raw) {
+        if (raw == null || raw.length() < 4) return raw == null ? "" : raw;
+        String cur = raw.trim();
+        for (int i = 0; i < 4; i++) {
+            String next = cur.replaceFirst("^([\\u4e00-\\u9fa5]{2,24}?(?:自治区|特别行政区|省|市|区|县|旗))\\1", "$1");
+            next = next.replaceAll("([\\u4e00-\\u9fa5]{2,8}(?:市|区|县|旗))\\1", "$1");
+            if (next.equals(cur)) break;
+            cur = next;
+        }
+        return cur;
     }
 
     public void refund(Long orderId) {
@@ -1358,13 +1366,16 @@ public class AdminService {
             }
         }
 
+        int safePage = clampPage(page);
+        int safeSize = Math.min(Math.max(size, 1), 100);
         int total = rows.size();
-        int from = Math.min(Math.max(0, (page - 1) * size), total);
-        int to = Math.min(from + size, total);
+        long offset = (long) (safePage - 1) * safeSize;
+        int from = (int) Math.min(Math.max(0L, offset), total);
+        int to = (int) Math.min((long) from + safeSize, total);
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("records", rows.subList(from, to));
         resp.put("total", total);
-        resp.put("pages", size <= 0 ? 0 : (total + size - 1) / size);
+        resp.put("pages", (total + safeSize - 1) / safeSize);
         return resp;
     }
 

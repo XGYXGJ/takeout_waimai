@@ -425,8 +425,8 @@ async function handleCommand(cmd: string) {
       return;
     }
     closeSharedWs();
-    await router.replace('/login');
     await logoutServer();
+    await router.replace('/login');
     syncAuth();
   }
 }

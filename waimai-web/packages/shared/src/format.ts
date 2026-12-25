@@ -28,8 +28,13 @@ export function formatMoney(v?: number | string | null): string {
 export function exportCsv(filename: string, headers: string[], rows: Array<Array<unknown>>): void {
   const escapeCell = (val: unknown): string => {
     let s = val === null || val === undefined ? '' : String(val);
-    // 防止表格公式注入：以 = / + / @ / Tab 或非纯数字的 - 开头时前置单引号中和
-    if (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && !/^-\d+(\.\d+)?$/.test(s))) {
+    const trimmed = s.trimStart();
+    // 防止表格公式注入：前导（含前导空白后）为 = / + / @ / Tab / CR / LF 或非纯负数的 - 时前置单引号中和
+    if (
+      /^[\t\r\n]/.test(s)
+      || /^[=+@]/.test(trimmed)
+      || (/^-/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed.trim()))
+    ) {
       s = `'${s}`;
     }
     if (/[",\r\n]/.test(s)) {

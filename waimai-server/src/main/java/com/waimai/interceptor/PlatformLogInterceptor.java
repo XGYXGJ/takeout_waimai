@@ -39,7 +39,10 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        request.setAttribute(ATTR_START_MS, System.currentTimeMillis());
+        // SSE/Async 二次派发时保留首次进入时间戳，防止流式接口耗时被覆盖为 0ms
+        if (request.getAttribute(ATTR_START_MS) == null) {
+            request.setAttribute(ATTR_START_MS, System.currentTimeMillis());
+        }
         return true;
     }
 
@@ -52,16 +55,18 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
         if (path == null || !path.startsWith("/api/")) return;
         if (isNoisyPolling(method, path)) return;
 
-        LogMeta meta = classify(method, path, request);
+        // 综合 HTTP 状态码与 GlobalExceptionHandler 挂出的业务异常码，杜绝 BizException 误标 200 成功
+        int status = ex != null ? 500 : response.getStatus();
+        Object bizErr = request.getAttribute("_wm_plog_biz_error");
+        boolean isFailure = ex != null || status >= 400 || (bizErr instanceof Integer c && c >= 400);
+
+        LogMeta meta = classify(method, path, request, isFailure);
         if (meta == null) return;
 
         long startMs = request.getAttribute(ATTR_START_MS) instanceof Long l ? l : System.currentTimeMillis();
         long duration = Math.max(0L, System.currentTimeMillis() - startMs);
 
-        // 综合 HTTP 状态码与 GlobalExceptionHandler 挂出的业务异常码，杜绝 BizException 误标 200 成功
-        int status = ex != null ? 500 : response.getStatus();
         String summary = meta.summary;
-        Object bizErr = request.getAttribute("_wm_plog_biz_error");
         if (bizErr instanceof Integer code && code >= 400) {
             status = code;
             Object bizMsg = request.getAttribute("_wm_plog_biz_msg");
@@ -141,7 +146,7 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
         return false;
     }
 
-    private LogMeta classify(String method, String path, HttpServletRequest req) {
+    private LogMeta classify(String method, String path, HttpServletRequest req, boolean isFailure) {
         boolean isGet = "GET".equalsIgnoreCase(method);
 
         // 1. 认证模块
@@ -176,8 +181,14 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
             return new LogMeta("MARKETING", "VIEW_STAR_HALL", "浏览同城「本周星选」榜单", "STAR_HALL", req.getParameter("city"));
         }
 
-        // 其余纯查询 GET 不记流水，避免管理端刷新表格刷屏
-        if (isGet) return null;
+        // 其余纯查询 GET 正常情况不记流水，但若触发 401/403 越权拦截失败必须留痕
+        if (isGet) {
+            if (isFailure) {
+                String mod = path.startsWith("/api/admin/") ? "ADMIN" : "AUTH";
+                return new LogMeta(mod, "ACCESS_DENIED", "访问受保护接口 " + path, "API", extractTrailingId(path));
+            }
+            return null;
+        }
 
         // 3. 购物车与订单交易（真实路由为 /api/cart/*、/api/order/*、/api/pay/*、/api/review/*）
         if (path.startsWith("/api/cart")) {
@@ -316,8 +327,10 @@ public class PlatformLogInterceptor implements HandlerInterceptor {
                 return new LogMeta("ADMIN", "SYNC_OSS", "手动触发本地素材同步至线上 OSS", "STORAGE", null);
             }
             if (path.contains("/audit") || path.contains("/refund") || path.contains("/status") || path.contains("/reviews")) {
-                // 这些核心审计动作已在 OperationLogService.record 中带完整业务详情桥接，避免重复写两条
-                return null;
+                // 成功时已在 OperationLogService.record 中带完整业务详情桥接，避免重复写两条；
+                // 但若校验失败/抛异常导致未执行到 OperationLogService，必须由此处补记失败审计。
+                if (!isFailure) return null;
+                return new LogMeta("ADMIN", "ADMIN_ACTION_FAIL", "执行管理端高危操作 " + path, "ADMIN", extractTrailingId(path));
             }
             return new LogMeta("ADMIN", "ADMIN_ACTION", "执行管理端操作：" + method.toUpperCase() + " " + path, "ADMIN", extractTrailingId(path));
         }

@@ -68,6 +68,12 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        // PlatformLogInterceptor 注册在 AuthInterceptor 之前，确保 401/403 鉴权拦截失败也能触发 afterCompletion 留痕；
+        // 成功请求由 PlatformLogInterceptor 通过 UserContext / 请求属性 / JWT 解析操作人身份。
+        if (platformLogInterceptor != null) {
+            registry.addInterceptor(platformLogInterceptor)
+                    .addPathPatterns("/api/**");
+        }
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(
@@ -77,14 +83,6 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/common/config/map", "/api/common/health", "/api/common/storage/public-config",
                         // AI 工具系统（AI 服务内部调用，不带用户 JWT，权限由 ToolExecutor 校验）
                         "/api/ai-tools/**");
-        // 其余公开浏览接口（商家详情、推荐、评价等）通过 @PublicApi 注解标记，
-        // 由 AuthInterceptor 在方法级判断，避免用宽泛通配符误伤需登录的接口。
-        // PlatformLogInterceptor 注册在 AuthInterceptor 之后，其 afterCompletion 逆序先执行，
-        // 可在 AuthInterceptor 清理 UserContext 前准确读取操作人身份与角色。
-        if (platformLogInterceptor != null) {
-            registry.addInterceptor(platformLogInterceptor)
-                    .addPathPatterns("/api/**");
-        }
     }
 
     @org.springframework.beans.factory.annotation.Value("${waimai.cors.allowed-origin-patterns:*}")

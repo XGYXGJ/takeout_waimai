@@ -1186,7 +1186,7 @@ onUnmounted(() => {
 
 .addr-cell-disabled {
   opacity: 0.56;
-  background: #fafafa;
+  background: var(--wm-bg-fill);
 }
 
 .addr-oor-tag {
@@ -1633,20 +1633,6 @@ onUnmounted(() => {
   gap: 10px;
 }
 
-:global(html[data-theme="dark"]) .cart-page .van-empty__description {
-  color: var(--wm-text-2);
-}
-
-:global(html[data-theme="dark"]) .empty-actions .van-button--primary {
-  color: #ffffff !important;
-}
-
-:global(html[data-theme="dark"]) .empty-actions .van-button--default {
-  background: rgba(255, 255, 255, 0.12) !important;
-  border-color: rgba(255, 255, 255, 0.22) !important;
-  color: #f5f5f7 !important;
-}
-
 .addr-edit {
   margin-left: var(--wm-space-3);
 }
@@ -1683,5 +1669,22 @@ onUnmounted(() => {
     transform: translateX(-50%);
     width: min(840px, calc(100vw - 48px));
   }
+}
+</style>
+
+<style>
+/* 暗色模式：空购物车描述文字与操作按钮高对比度适配（非 scoped 确保穿透 Vant 子节点） */
+html[data-theme="dark"] .cart-page .van-empty__description {
+  color: #d4d4d8 !important;
+}
+
+html[data-theme="dark"] .cart-page .empty-actions .van-button--primary {
+  color: #ffffff !important;
+}
+
+html[data-theme="dark"] .cart-page .empty-actions .van-button--default {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border-color: rgba(255, 255, 255, 0.26) !important;
+  color: #f5f5f7 !important;
 }
 </style>

@@ -322,10 +322,20 @@ async function ensureHallMap() {
   renderHallMapMarkers(false);
 }
 
+function escHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function buildHallPin(kind: 'self' | 'shop' | 'active', label: string, feeText?: string) {
-  const safe = String(label || '').replace(/[<>&"]/g, '');
+  const safe = escHtml(label);
   if (kind === 'shop') {
-    const shortFee = feeText ? `¥${feeText}` : '取';
+    const safeFee = escHtml(feeText || '');
+    const shortFee = safeFee ? `¥${safeFee}` : '取';
     return `
       <div title="${safe}" style="display:flex;align-items:center;gap:3px;padding:3px 7px;border-radius:999px;background:#ff7a00;color:#fff;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 3px 10px rgba(255,122,0,0.34);border:1.5px solid #fff;">
         <span>${shortFee}</span>
@@ -335,7 +345,8 @@ function buildHallPin(kind: 'self' | 'shop' | 'active', label: string, feeText?:
   const bg = kind === 'self' ? '#007aff' : '#24b45a';
   const tag = kind === 'self' ? '我' : '取';
   const scale = kind === 'active' ? 'transform:scale(1.06);' : '';
-  const shown = safe.length > 10 ? safe.slice(0, 10) + '…' : safe;
+  const rawLabel = String(label || '');
+  const shown = escHtml(rawLabel.length > 10 ? rawLabel.slice(0, 10) + '…' : rawLabel);
   return `
     <div style="${scale}display:flex;align-items:center;gap:4px;padding:4px 8px 4px 5px;border-radius:999px;background:${bg};color:#fff;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.26);border:1.5px solid #fff;">
       <span style="width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,0.24);display:inline-flex;align-items:center;justify-content:center;font-size:10px;">${tag}</span>
@@ -369,7 +380,8 @@ function renderHallMapMarkers(panToSelected = false) {
     if (!Number.isFinite(lng) || !Number.isFinite(lat) || (lng === 0 && lat === 0)) continue;
     const isSel = selectedOrder.value?.orderId === o.orderId;
     if (isSel) selectedPos = [lng, lat];
-    const feeVal = o.riderIncome != null ? Number(o.riderIncome).toFixed(1) : (o.deliveryFee != null ? Number(o.deliveryFee).toFixed(1) : '');
+    const feeNum = Number(o.riderIncome ?? o.deliveryFee);
+    const feeVal = Number.isFinite(feeNum) ? feeNum.toFixed(1) : '';
     const m = new A.Marker({
       position: [lng, lat],
       content: buildHallPin(isSel ? 'active' : 'shop', o.merchantName || '取餐点', feeVal),

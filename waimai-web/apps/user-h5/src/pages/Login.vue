@@ -58,7 +58,7 @@
 import { ref, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { showToast } from 'vant';
-import { setAuth, apiCaptcha, buildBrandLogoSvg, consumeRedirect, sanitizeRedirect } from '@waimai/shared';
+import { setAuth, clearAuth, apiCaptcha, buildBrandLogoSvg, consumeRedirect, sanitizeRedirect } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
 
 const brandLogoSvg = buildBrandLogoSvg('user', 72);
@@ -120,6 +120,13 @@ async function onLogin() {
       needCaptcha.value ? captchaId.value : undefined,
       needCaptcha.value ? captchaCode.value.trim() : undefined
     );
+    const role = String(res?.profile?.role || '').toUpperCase();
+    if (role && role !== 'USER') {
+      clearAuth();
+      showToast('该账号不是顾客端账号，请使用对应的工作端登录');
+      await refreshCaptcha();
+      return;
+    }
     setAuth(res.accessToken, res.refreshToken);
     showToast('登录成功');
     router.replace(sanitizeRedirect((route.query.redirect as string) || consumeRedirect()));

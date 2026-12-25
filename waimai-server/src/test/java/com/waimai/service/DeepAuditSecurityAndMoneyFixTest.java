@@ -149,9 +149,12 @@ class DeepAuditSecurityAndMoneyFixTest {
         svc.settleWeek("2026-W52");
 
         ArgumentCaptor<HallWinner> cap = ArgumentCaptor.forClass(HallWinner.class);
-        verify(hallWinnerMapper, times(1)).insert(cap.capture());
-        assertEquals(11L, cap.getValue().getMerchantId());
-        assertEquals(1, cap.getValue().getRankNo());
+        verify(hallWinnerMapper, times(2)).insert(cap.capture());
+        // 第 1 名余额不足占位后立即被撤回，最终顺延由第 2 名（11L）以第 1 席位入围
+        verify(hallWinnerMapper, times(1)).delete(any());
+        HallWinner finalWin = cap.getAllValues().get(1);
+        assertEquals(11L, finalWin.getMerchantId());
+        assertEquals(1, finalWin.getRankNo());
     }
 
     @Test
@@ -474,6 +477,7 @@ class DeepAuditSecurityAndMoneyFixTest {
         acc.setBalance(BigDecimal.ZERO);
         acc.setFrozenBalance(new BigDecimal("10.00"));
 
+        when(imSvc.isTicketWithinOrderRefundCap(77L, new BigDecimal("50.00"))).thenReturn(true);
         when(walletTradeMapper.selectOne(any())).thenReturn(trade);
         when(paymentClient.verifyNotify("WT202612219001", null)).thenReturn(true);
         when(walletTradeMapper.update(isNull(), any())).thenReturn(1);

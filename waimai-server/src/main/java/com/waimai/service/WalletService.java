@@ -688,6 +688,21 @@ public class WalletService {
             throw new BizException(ResultCode.BIZ_ERROR, "模拟收银台处理失败，请重试");
         }
 
+        String biz = trade.getBizType();
+        BigDecimal amt = safe(trade.getAmount());
+
+        // BIZ_REFUND_MAKEUP 严格保持与 ImService.handleTicket 一致的全局锁序：
+        // im_ticket(FOR UPDATE) -> wallet_trade(CAS) -> wallet_account(FOR UPDATE)，彻底消除 AB-BA 死锁
+        boolean ticketRefundable = true;
+        if (BIZ_REFUND_MAKEUP.equals(biz)) {
+            ImService imService = imServiceProvider.getObject();
+            ticketRefundable = imService.lockAndCheckTicketRefundable(trade.getRefId());
+            if (ticketRefundable) {
+                // 回调时刻再复核关联订单的累计退赔上限，防止补缴期间管理员强退导致叠加超扣
+                ticketRefundable = imService.isTicketWithinOrderRefundCap(trade.getRefId(), safe(trade.getActualAmount()));
+            }
+        }
+
         // CAS 抢占单据状态，防止并发重复回调重复入账
         LocalDateTime now = LocalDateTime.now();
         int updated = tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
@@ -700,13 +715,8 @@ public class WalletService {
             return;
         }
 
-        String biz = trade.getBizType();
-        BigDecimal amt = safe(trade.getAmount());
-
         if (BIZ_REFUND_MAKEUP.equals(biz)) {
             ImService imService = imServiceProvider.getObject();
-            // 统一锁序：先锁 im_ticket 再锁 wallet_account，与 ImService.handleTicket() 保持一致，杜绝 AB-BA 死锁
-            boolean ticketRefundable = imService.lockAndCheckTicketRefundable(trade.getRefId());
             WalletAccount acc = lockAccount(trade.getAccountId());
             if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
             BigDecimal before = safe(acc.getBalance());

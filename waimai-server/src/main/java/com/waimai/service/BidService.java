@@ -300,9 +300,11 @@ public class BidService {
         // 先按关键词粗筛，再批量查商户，消除循环内 merchantMapper.selectById N+1
         List<BidCampaign> matched = new ArrayList<>();
         Set<Long> merchantIds = new HashSet<>();
+        String kwLower = kw.toLowerCase(Locale.ROOT);
         for (BidCampaign c : list) {
             String ck = c.getKeyword() == null ? "" : c.getKeyword().trim();
-            if (ck.isEmpty() || !(ck.equalsIgnoreCase(kw) || kw.contains(ck) || ck.contains(kw))) continue;
+            String ckLower = ck.toLowerCase(Locale.ROOT);
+            if (ckLower.isEmpty() || !(ckLower.equals(kwLower) || kwLower.contains(ckLower) || ckLower.contains(kwLower))) continue;
             matched.add(c);
             if (c.getMerchantId() != null) merchantIds.add(c.getMerchantId());
         }

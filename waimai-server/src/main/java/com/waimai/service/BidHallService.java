@@ -813,10 +813,33 @@ public class BidHallService {
                 for (HallOffer o : cityOffers) {
                     if (accepted >= slots) break;
                     int rankNo = accepted + 1;
-                    // 结算实扣商家统一钱包；余额不足则跳过并顺延给下一名商户
+                    HallWinner w = new HallWinner();
+                    w.setWeekKey(week);
+                    w.setCity(city);
+                    w.setMerchantId(o.getMerchantId());
+                    w.setAmount(o.getAmount());
+                    w.setRankNo(rankNo);
+                    w.setSettledAt(now);
+                    w.setShowcaseDishIds(o.getShowcaseDishIds());
+                    // 先按唯一键占位再实扣钱包，杜绝并发撞唯一键时已扣款却未入围的资金错扣
+                    try {
+                        winnerMapper.insert(w);
+                    } catch (DuplicateKeyException ignore) {
+                        accepted++;
+                        continue;
+                    }
+                    // 占位成功后再实扣商家统一钱包；余额不足则立即撤回占位并顺延下一名商户
                     if (walletService != null && o.getAmount() != null && o.getAmount().compareTo(BigDecimal.ZERO) > 0) {
                         boolean paid = walletService.deductHallWin(o.getMerchantId(), o.getAmount(), week, city, rankNo);
                         if (!paid) {
+                            if (w.getId() != null) {
+                                winnerMapper.deleteById(w.getId());
+                            } else {
+                                winnerMapper.delete(new QueryWrapper<HallWinner>()
+                                        .eq("week_key", week)
+                                        .eq("city", city)
+                                        .eq("merchant_id", o.getMerchantId()));
+                            }
                             Merchant skipped = merchantMapper.selectById(o.getMerchantId());
                             if (notificationService != null && skipped != null && skipped.getUserId() != null) {
                                 notificationService.notify(skipped.getUserId(), "WALLET", "本周星选结算顺延提醒",
@@ -826,21 +849,7 @@ public class BidHallService {
                             continue;
                         }
                     }
-                    HallWinner w = new HallWinner();
-                    w.setWeekKey(week);
-                    w.setCity(city);
-                    w.setMerchantId(o.getMerchantId());
-                    w.setAmount(o.getAmount());
-                    w.setRankNo(rankNo);
-                    w.setSettledAt(now);
-                    w.setShowcaseDishIds(o.getShowcaseDishIds());
-                    try {
-                        winnerMapper.insert(w);
-                        accepted++;
-                    } catch (DuplicateKeyException ignore) {
-                        // 并发结算撞 uk_week_city_rank / uk_week_merchant 时幂等忽略
-                        accepted++;
-                    }
+                    accepted++;
                 }
             }
         }

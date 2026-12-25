@@ -156,22 +156,32 @@ function stopPolling() {
   }
 }
 
+let pollInFlight = false;
+let terminalHandled = false;
+
 async function pollStatus() {
-  if (!props.trade?.tradeNo) return;
+  if (unmounted || pollInFlight || terminalHandled || !props.trade?.tradeNo) return;
+  const targetTradeNo = props.trade.tradeNo;
+  pollInFlight = true;
   try {
-    const res: any = await apiPayTradeStatus(props.trade.tradeNo);
+    const res: any = await apiPayTradeStatus(targetTradeNo);
+    if (unmounted || terminalHandled || props.trade?.tradeNo !== targetTradeNo) return;
     const st = String(res?.status || 'CREATED');
     tradeStatus.value = st;
     failReason.value = res?.failReason || '';
     if (st === 'SUCCESS') {
+      terminalHandled = true;
       stopPolling();
       ElMessage.success(successText.value);
       emit('success', res);
     } else if (st === 'CLOSED' || st === 'CANCELLED') {
+      terminalHandled = true;
       stopPolling();
     }
   } catch {
     /* 轮询忽略瞬时抖动 */
+  } finally {
+    pollInFlight = false;
   }
 }
 
@@ -183,6 +193,8 @@ let unmounted = false;
 async function initCashier() {
   const seq = ++initSeq;
   stopPolling();
+  pollInFlight = false;
+  terminalHandled = false;
   qrDataUrl.value = '';
   if (!props.visible || !props.trade?.tradeNo) return;
   const targetTradeNo = props.trade.tradeNo;
@@ -205,13 +217,18 @@ async function initCashier() {
 }
 
 async function mockConfirmHere() {
-  if (!props.trade?.tradeNo || confirming.value) return;
+  if (!props.trade?.tradeNo || confirming.value || terminalHandled) return;
+  const targetTradeNo = props.trade.tradeNo;
   confirming.value = true;
+  stopPolling();
   try {
-    await apiPayMockNotify(props.trade.tradeNo);
+    await apiPayMockNotify(targetTradeNo);
     await pollStatus();
   } catch (e: any) {
     ElMessage.error(e?.message || '模拟确认失败，请重试');
+    if (!unmounted && props.visible && !terminalHandled && props.trade?.tradeNo === targetTradeNo) {
+      pollTimer = window.setInterval(pollStatus, 2000);
+    }
   } finally {
     confirming.value = false;
   }

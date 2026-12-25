@@ -27,6 +27,7 @@ export class WsClient {
   private customUrl?: string;
   private subscribedOrders = new Set<number>();
   private connecting = false;
+  private connectSeq = 0;
   private listenersBound = false;
   /**
    * 是否由 close() 主动关闭。
@@ -110,6 +111,7 @@ export class WsClient {
     }
     this.bindGlobalListeners();
     this.connecting = true;
+    const seq = ++this.connectSeq;
 
     let token: string | null = null;
     try {
@@ -122,10 +124,12 @@ export class WsClient {
     } catch {
       token = getToken();
     } finally {
-      this.connecting = false;
+      if (seq === this.connectSeq) {
+        this.connecting = false;
+      }
     }
 
-    if (this.closedByUser) return;
+    if (this.closedByUser || seq !== this.connectSeq) return;
     // 无有效自定义 URL 且无可用 token 时不再盲目空连，等待切回/上线或 reopen()
     if (!this.customUrl && (!token || isTokenExpired(token))) {
       if (isRefreshValid()) {
@@ -244,6 +248,7 @@ export class WsClient {
 
   /** 彻底关闭：停心跳、取消重连、解绑全局事件、断开连接（不会自动复活） */
   close() {
+    this.connectSeq++;
     this.closedByUser = true;
     this.connecting = false;
     this.stopHeartbeat();

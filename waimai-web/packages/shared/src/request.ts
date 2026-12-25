@@ -133,7 +133,8 @@ async function doRefresh(): Promise<string | null> {
   try {
     const resp = await axios.post<{ accessToken: string; refreshToken?: string }>(
       `${BASE_URL}/auth/refresh`,
-      { refreshToken: rt }
+      { refreshToken: rt },
+      { timeout: 10000 }
     );
     const data = resp.data?.data ?? resp.data;
     const newAt = (data as any)?.accessToken;
@@ -393,17 +394,27 @@ export function apiChangePassword(oldPassword: string, newPassword: string): Pro
   return post('/auth/change-password', { oldPassword, newPassword });
 }
 
-/** 主动向服务端注销并拉黑当前 Access/Refresh Token，随后清理本地登录态 */
+/**
+ * 主动向服务端注销并拉黑当前 Access/Refresh Token：
+ * 先快照旧凭证并立即同步清空本地登录态（避免慢网下覆盖新登录或后退绕过守卫），
+ * 再通过不走拦截器的裸 axios（带 5s 超时）通知服务端吊销，避免触发反向续期或匿名页漏传 Authorization。
+ */
 export async function logoutServer(): Promise<void> {
+  const at = getToken();
   const rt = getRefreshToken();
+  clearAuth();
+  if (!at && !rt) return;
   try {
-    if (getToken() || rt) {
-      await instance.post('/auth/logout', { refreshToken: rt || undefined });
-    }
+    await axios.post(
+      `${BASE_URL}/auth/logout`,
+      { refreshToken: rt || undefined },
+      {
+        headers: at ? { Authorization: `Bearer ${at}` } : undefined,
+        timeout: 5000,
+      }
+    );
   } catch {
-    // 即使网络异常或凭证已过期，也要保证清理本地登录态
-  } finally {
-    clearAuth();
+    // 即使网络异常或凭证已过期，本地登录态已清空
   }
 }
 

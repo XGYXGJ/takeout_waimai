@@ -62,8 +62,9 @@ public class ShopTrafficService {
 
     /* ================= 1. 埋点采集 ================= */
 
-    public void track(Long userId, String clientIp, WebDTO.TrafficTrackReq req) {
-        if (req == null) return;
+    /** 采集店铺流量埋点（单条/批量），返回通过商家合法性校验并成功入库的事件列表 */
+    public List<ShopTrafficEvent> track(Long userId, String clientIp, WebDTO.TrafficTrackReq req) {
+        if (req == null) return List.of();
         String visitorKey = resolveVisitorKey(userId, req.getVisitorKey(), clientIp);
         List<WebDTO.TrafficEventItem> items = new ArrayList<>();
         if (req.getEvents() != null && !req.getEvents().isEmpty()) {
@@ -80,18 +81,19 @@ public class ShopTrafficService {
             items.add(single);
         }
 
-        // 批量校验商家存在性，过滤非法/伪造 merchantId 污染流量漏斗
+        // 批量校验商家存在性，过滤非法/伪造 merchantId 污染流量漏斗与平台日志
         Set<Long> reqMids = items.stream()
                 .filter(it -> it != null && it.getMerchantId() != null && it.getMerchantId() > 0)
                 .map(WebDTO.TrafficEventItem::getMerchantId)
                 .collect(Collectors.toSet());
-        if (reqMids.isEmpty()) return;
+        if (reqMids.isEmpty()) return List.of();
         Set<Long> validMids = merchantMapper.selectBatchIds(reqMids).stream()
                 .filter(Objects::nonNull)
                 .map(Merchant::getId)
                 .collect(Collectors.toSet());
-        if (validMids.isEmpty()) return;
+        if (validMids.isEmpty()) return List.of();
 
+        List<ShopTrafficEvent> accepted = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
         for (WebDTO.TrafficEventItem item : items) {
             if (item == null || item.getMerchantId() == null || !validMids.contains(item.getMerchantId())) continue;
@@ -107,7 +109,9 @@ public class ShopTrafficService {
             ev.setDishId(dishId != null && dishId > 0 ? dishId : null);
             ev.setCreatedAt(now);
             trafficMapper.insert(ev);
+            accepted.add(ev);
         }
+        return accepted;
     }
 
     /** 下单成功后由 OrderService 调用，归因至进店渠道并记录转化事件 */

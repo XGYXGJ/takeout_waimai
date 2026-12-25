@@ -232,8 +232,17 @@ body {
   background-color: var(--app-bg-surface) !important;
 }
 
+.el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--right,
+.el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--left {
+  background-color: var(--app-table-header-bg) !important;
+}
+
 .el-table tr:hover > td.el-table-fixed-column--right,
-.el-table tr:hover > td.el-table-fixed-column--left {
+.el-table tr:hover > td.el-table-fixed-column--left,
+.el-table tr.hover-row > td.el-table-fixed-column--right,
+.el-table tr.hover-row > td.el-table-fixed-column--left,
+.el-table tr.current-row > td.el-table-fixed-column--right,
+.el-table tr.current-row > td.el-table-fixed-column--left {
   background-color: var(--app-table-hover-bg) !important;
 }
 
@@ -295,41 +304,48 @@ body {
   font-weight: 500;
 }
 
-html[data-theme="dark"] .el-tag--info,
-html.dark .el-tag--info {
-  background-color: rgba(161, 161, 170, 0.22) !important;
-  color: #e4e4e7 !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
+html[data-theme="dark"] .el-tag--info:not(.el-tag--dark):not(.el-tag--plain),
+html.dark .el-tag--info:not(.el-tag--dark):not(.el-tag--plain) {
+  --el-tag-bg-color: rgba(161, 161, 170, 0.22);
+  --el-tag-text-color: #e4e4e7;
+  --el-tag-border-color: rgba(255, 255, 255, 0.16);
 }
 
-html[data-theme="dark"] .el-tag--primary,
-html.dark .el-tag--primary,
-html[data-theme="dark"] .el-tag:not(.el-tag--success):not(.el-tag--warning):not(.el-tag--danger):not(.el-tag--info),
-html.dark .el-tag:not(.el-tag--success):not(.el-tag--warning):not(.el-tag--danger):not(.el-tag--info) {
-  background-color: rgba(255, 127, 36, 0.22) !important;
-  color: #ffad70 !important;
-  border-color: rgba(255, 127, 36, 0.36) !important;
+html[data-theme="dark"] .el-tag--primary:not(.el-tag--dark):not(.el-tag--plain),
+html.dark .el-tag--primary:not(.el-tag--dark):not(.el-tag--plain),
+html[data-theme="dark"] .el-tag:not(.el-tag--success):not(.el-tag--warning):not(.el-tag--danger):not(.el-tag--info):not(.el-tag--dark):not(.el-tag--plain),
+html.dark .el-tag:not(.el-tag--success):not(.el-tag--warning):not(.el-tag--danger):not(.el-tag--info):not(.el-tag--dark):not(.el-tag--plain) {
+  --el-tag-bg-color: rgba(255, 127, 36, 0.22);
+  --el-tag-text-color: #ffad70;
+  --el-tag-border-color: rgba(255, 127, 36, 0.36);
 }
 
-html[data-theme="dark"] .el-tag--success,
-html.dark .el-tag--success {
-  background-color: rgba(48, 209, 88, 0.20) !important;
-  color: #6ee7a0 !important;
-  border-color: rgba(48, 209, 88, 0.34) !important;
+html[data-theme="dark"] .el-tag--success:not(.el-tag--dark):not(.el-tag--plain),
+html.dark .el-tag--success:not(.el-tag--dark):not(.el-tag--plain) {
+  --el-tag-bg-color: rgba(48, 209, 88, 0.20);
+  --el-tag-text-color: #6ee7a0;
+  --el-tag-border-color: rgba(48, 209, 88, 0.34);
 }
 
-html[data-theme="dark"] .el-tag--warning,
-html.dark .el-tag--warning {
-  background-color: rgba(255, 159, 10, 0.22) !important;
-  color: #ffd080 !important;
-  border-color: rgba(255, 159, 10, 0.36) !important;
+html[data-theme="dark"] .el-tag--warning:not(.el-tag--dark):not(.el-tag--plain),
+html.dark .el-tag--warning:not(.el-tag--dark):not(.el-tag--plain) {
+  --el-tag-bg-color: rgba(255, 159, 10, 0.22);
+  --el-tag-text-color: #ffd080;
+  --el-tag-border-color: rgba(255, 159, 10, 0.36);
 }
 
-html[data-theme="dark"] .el-tag--danger,
-html.dark .el-tag--danger {
-  background-color: rgba(255, 69, 58, 0.22) !important;
-  color: #ff9a94 !important;
-  border-color: rgba(255, 69, 58, 0.36) !important;
+html[data-theme="dark"] .el-tag--danger:not(.el-tag--dark):not(.el-tag--plain),
+html.dark .el-tag--danger:not(.el-tag--dark):not(.el-tag--plain) {
+  --el-tag-bg-color: rgba(255, 69, 58, 0.22);
+  --el-tag-text-color: #ff9a94;
+  --el-tag-border-color: rgba(255, 69, 58, 0.36);
+}
+
+html[data-theme="dark"] .el-tag.el-tag--plain.el-tag--info,
+html.dark .el-tag.el-tag--plain.el-tag--info {
+  --el-tag-bg-color: rgba(255, 255, 255, 0.06);
+  --el-tag-text-color: #d4d4d8;
+  --el-tag-border-color: rgba(255, 255, 255, 0.20);
 }
 
 /* ---------- Tabs ---------- */

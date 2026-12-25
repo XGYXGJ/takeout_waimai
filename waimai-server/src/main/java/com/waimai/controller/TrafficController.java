@@ -34,12 +34,14 @@ public class TrafficController {
             return R.ok();
         }
         Long uid = UserContext.userId();
-        shopTrafficService.track(uid, ip, req);
-        // 仅记录真实点击进店与加购事件到平台日志，过滤高频列表曝光（IMPRESSION）噪音
-        if (platformLogService != null && req != null && req.getEventType() != null) {
-            String ev = req.getEventType().trim().toUpperCase();
-            if ("ENTER".equals(ev) || "CART_ADD".equals(ev)) {
-                String src = req.getSource() == null ? "DIRECT" : req.getSource().trim().toUpperCase();
+        java.util.List<com.waimai.entity.ShopTrafficEvent> saved = shopTrafficService.track(uid, ip, req);
+        // 仅对通过商家存在性校验的有效进店/加购事件（兼容单条与批量）写入平台日志，杜绝非法 merchantId 灌水与曝光刷屏
+        if (platformLogService != null && saved != null && !saved.isEmpty()) {
+            String role = UserContext.role();
+            for (com.waimai.entity.ShopTrafficEvent evObj : saved) {
+                String ev = evObj.getEventType();
+                if (!"ENTER".equals(ev) && !"CART_ADD".equals(ev)) continue;
+                String src = evObj.getSource() == null ? "DIRECT" : evObj.getSource();
                 String srcText = switch (src) {
                     case "STAR_HALL" -> "本周星选";
                     case "HOME_HALL" -> "首页大厅";
@@ -49,23 +51,27 @@ public class TrafficController {
                     case "AI_CHAT" -> "AI 客服卡片";
                     default -> "直接访问";
                 };
-                String mid = req.getMerchantId() == null ? "" : String.valueOf(req.getMerchantId());
-                String summary = "ENTER".equals(ev)
+                String mid = evObj.getMerchantId() == null ? "" : String.valueOf(evObj.getMerchantId());
+                boolean isEnter = "ENTER".equals(ev);
+                boolean hasDish = !isEnter && evObj.getDishId() != null;
+                String targetType = hasDish ? "DISH" : "MERCHANT";
+                String targetId = hasDish ? String.valueOf(evObj.getDishId()) : (mid.isEmpty() ? null : mid);
+                String summary = isEnter
                         ? ("经「" + srcText + "」点击进入店铺 #" + mid)
-                        : ("在店铺 #" + mid + " 加购菜品" + (req.getDishId() != null ? " #" + req.getDishId() : ""));
-                String action = "ENTER".equals(ev)
+                        : (hasDish ? ("加购菜品 #" + evObj.getDishId()) : ("在店铺 #" + mid + " 加购菜品"));
+                String action = isEnter
                         ? ("STAR_HALL".equals(src) ? "CLICK_STAR_HALL" : "SEARCH_AD".equals(src) ? "CLICK_AD" : "ENTER_SHOP")
                         : "ADD_CART";
                 platformLogService.recordAsync(
                         uid,
-                        UserContext.role(),
-                        "ENTER".equals(ev) ? "BROWSE" : "ORDER",
+                        role,
+                        isEnter ? "BROWSE" : "ORDER",
                         action,
                         summary,
                         "POST",
                         "/api/traffic/track",
-                        "MERCHANT",
-                        mid.isEmpty() ? null : mid,
+                        targetType,
+                        targetId,
                         200,
                         0L,
                         ip

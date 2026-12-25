@@ -133,6 +133,8 @@ function money(v: any) {
   return Number(v || 0).toFixed(2);
 }
 
+let unmounted = false;
+
 function clearTimers() {
   if (autoTimer !== null) { clearTimeout(autoTimer); autoTimer = null; }
   if (cdTimer !== null) { clearInterval(cdTimer); cdTimer = null; }
@@ -140,15 +142,17 @@ function clearTimers() {
 
 /** 模拟网关回调：幂等，入口即清理自动定时器防止手动点击后 3 秒定时重复触发 */
 async function doPay() {
-  if (paying.value) return;
+  if (unmounted || paying.value) return;
   clearTimers();
   countdown.value = 0;
   paying.value = true;
   phase.value = 'paying';
   try {
     await apiPayNotify(tradeNo);
+    if (unmounted) return;
     phase.value = 'success';
   } catch (e: any) {
+    if (unmounted) return;
     // 订单超时取消 / 支付单已关闭 / 模拟失败率触发
     if (e?.code === 40010) {
       await load(); // 重新拉状态，通常会落到 closed
@@ -163,7 +167,7 @@ async function doPay() {
       showToast(e?.message || '模拟支付失败，请手动点击重试');
     }
   } finally {
-    paying.value = false;
+    if (!unmounted) paying.value = false;
   }
 }
 
@@ -171,6 +175,7 @@ async function load() {
   loading.value = true;
   try {
     const t: any = await apiPayTrade(tradeNo);
+    if (unmounted) return;
     orderNo.value = t?.orderNo || t?.tradeNo || '';
     amount.value = Number(t?.amount || 0);
     feeAmount.value = Number(t?.feeAmount || 0);
@@ -191,27 +196,32 @@ async function load() {
       phase.value = 'notfound';
     }
   } catch {
-    phase.value = 'notfound';
+    if (!unmounted) phase.value = 'notfound';
   } finally {
-    loading.value = false;
+    if (!unmounted) loading.value = false;
   }
 }
 
 /** 倒计时结束自动确认支付（「访问二维码即支付」的模拟语义） */
 function startCountdown() {
+  if (unmounted) return;
   clearTimers();
   countdown.value = 3;
   cdTimer = window.setInterval(() => {
+    if (unmounted) { clearTimers(); return; }
     countdown.value -= 1;
     if (countdown.value <= 0) clearTimers();
   }, 1000);
   autoTimer = window.setTimeout(() => {
-    if (phase.value === 'created') doPay();
+    if (!unmounted && phase.value === 'created') doPay();
   }, 3200);
 }
 
 onMounted(load);
-onUnmounted(clearTimers);
+onUnmounted(() => {
+  unmounted = true;
+  clearTimers();
+});
 </script>
 
 <style scoped>

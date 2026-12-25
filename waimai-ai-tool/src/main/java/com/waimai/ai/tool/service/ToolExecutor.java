@@ -41,8 +41,12 @@ public class ToolExecutor {
             // 1. 获取工具定义
             ToolDefinition tool = toolRegistry.getTool(request.getToolName());
             if (tool == null) {
-                log.warn("❌ 工具不存在: {}", request.getToolName());
-                return ToolResponse.error("工具不存在: " + request.getToolName(), "TOOL_NOT_FOUND");
+                String msg = "工具不存在: " + request.getToolName();
+                log.warn("❌ {}", msg);
+                callLog.setSuccess(false);
+                callLog.setErrorMessage(truncateError(msg));
+                callLog.setDuration(System.currentTimeMillis() - startTime);
+                return ToolResponse.error(msg, "TOOL_NOT_FOUND");
             }
 
             // 2. 权限校验
@@ -54,7 +58,7 @@ public class ToolExecutor {
                 String msg = "参数校验失败: " + String.join("; ", paramErrors);
                 log.warn("❌ {}: tool={}", msg, request.getToolName());
                 callLog.setSuccess(false);
-                callLog.setErrorMessage(msg);
+                callLog.setErrorMessage(truncateError(msg));
                 callLog.setDuration(System.currentTimeMillis() - startTime);
                 return ToolResponse.error(msg, "INVALID_PARAMS");
             }
@@ -63,6 +67,9 @@ public class ToolExecutor {
             if (tool.isRequiresConfirmation() && !Boolean.TRUE.equals(request.getConfirmed())
                     && !isFormPromptOnly(tool.getName(), request)) {
                 log.info("ℹ️  工具需要二次确认: {}", request.getToolName());
+                callLog.setSuccess(false);
+                callLog.setErrorMessage("REQUIRES_CONFIRMATION: 此操作需要用户确认");
+                callLog.setDuration(System.currentTimeMillis() - startTime);
                 return ToolResponse.builder()
                     .success(false)
                     .message("此操作需要用户确认")
@@ -77,6 +84,9 @@ public class ToolExecutor {
             // 6. 记录日志
             callLog.setSuccess(response.isSuccess());
             callLog.setResult(response.getData() != null ? response.getData().toString() : null);
+            if (!response.isSuccess() && response.getMessage() != null) {
+                callLog.setErrorMessage(truncateError(response.getMessage()));
+            }
             callLog.setDuration(System.currentTimeMillis() - startTime);
 
             if (response.isSuccess()) {
@@ -91,7 +101,7 @@ public class ToolExecutor {
                 request.getToolName(), e.getMessage(), e);
 
             callLog.setSuccess(false);
-            callLog.setErrorMessage(e.getMessage());
+            callLog.setErrorMessage(truncateError(e.getMessage()));
             callLog.setDuration(System.currentTimeMillis() - startTime);
 
             return ToolResponse.error(e.getMessage(), "TOOL_EXECUTION_ERROR");
@@ -100,6 +110,11 @@ public class ToolExecutor {
             // 异步落库，不阻塞工具响应
             callLogService.saveAsync(callLog);
         }
+    }
+
+    private static String truncateError(String msg) {
+        if (msg == null) return null;
+        return msg.length() <= 500 ? msg : msg.substring(0, 500);
     }
 
     /** 判断本次调用是否仅展示填写表单（未真正触发写操作，不应被二次确认拦截） */

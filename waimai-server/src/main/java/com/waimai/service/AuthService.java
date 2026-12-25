@@ -157,6 +157,7 @@ public class AuthService {
         if (phone == null || phone.isBlank() || password == null || password.isBlank()) {
             throw new BizException(ResultCode.PARAM_ERROR, "请输入手机号和密码");
         }
+        phone = phone.trim();
         int failCount = getLoginFailCount(phone);
         if (failCount >= MAX_LOGIN_FAILS) {
             throw new BizException(ResultCode.TOO_MANY_REQUESTS, "密码连续错误次数过多，账号已临时锁定 10 分钟，请稍后再试");
@@ -398,6 +399,7 @@ public class AuthService {
             tokenBlacklistService.blacklist(currentAccessToken, jwtUtil.expiration(currentAccessToken));
         }
         clearLoginFailCount(user.getPhone());
+        com.waimai.websocket.WaimaiWsHandler.kickUser(userId, "密码已修改，请重新登录");
     }
 
     public Map<String, Object> refresh(String refreshToken) {

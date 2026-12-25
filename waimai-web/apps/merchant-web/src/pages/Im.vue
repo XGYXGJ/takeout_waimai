@@ -367,6 +367,8 @@ let msgInFlight = false;
 let loadToken = 0;
 
 const tickets = ref<any[]>([]);
+const allTickets = ref<any[]>([]);
+const allTicketsLoaded = ref(false);
 const loadingTickets = ref(false);
 const ticketStatus = ref('');
 const showHandle = ref(false);
@@ -443,7 +445,9 @@ function ticketTypeText(row: any): string {
 function findLiveTicket(payload: any): any {
   const tid = payload?.ticketId ?? payload?.id;
   if (!tid) return null;
-  return tickets.value.find((t) => String(t.id) === String(tid)) || null;
+  return allTickets.value.find((t) => String(t.id) === String(tid))
+    || tickets.value.find((t) => String(t.id) === String(tid))
+    || null;
 }
 
 function liveTicketStatus(payload: any): string {
@@ -462,6 +466,7 @@ function liveTicketReply(payload: any): string {
 }
 
 function canHandleTicket(payload: any): boolean {
+  if (!allTicketsLoaded.value) return false;
   if (currentSession.value?.chatOpen === false) return false;
   const st = liveTicketStatus(payload);
   return st === 'PENDING' || st === 'PROCESSING';
@@ -633,10 +638,25 @@ async function uploadImage(opts: any) {
   }
 }
 
+async function loadAllTickets() {
+  try {
+    allTickets.value = (await apiImTickets()) || [];
+  } catch {
+    /* 失败时保持原缓存，避免已结案旧工单误露操作按钮 */
+  } finally {
+    allTicketsLoaded.value = true;
+  }
+}
+
 async function loadTickets() {
   loadingTickets.value = true;
   try {
-    tickets.value = (await apiImTickets(ticketStatus.value || undefined)) || [];
+    const list = (await apiImTickets(ticketStatus.value || undefined)) || [];
+    tickets.value = list;
+    if (!ticketStatus.value) {
+      allTickets.value = list;
+      allTicketsLoaded.value = true;
+    }
   } catch (e: any) {
     ElMessage.error(e.message || '加载工单失败');
   } finally {
@@ -656,7 +676,7 @@ const makeupTrade = ref<any>(null);
 
 async function onMakeupSuccess() {
   showHandle.value = false;
-  await loadTickets();
+  await Promise.all([loadTickets(), loadAllTickets()]);
   // 全量刷新当前会话消息，确保原工单气泡状态同步更新为已同意/已退款
   if (currentId.value) await loadMessages(true);
   window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
@@ -695,7 +715,7 @@ async function submitHandle() {
     });
     ElMessage.success('已处理');
     showHandle.value = false;
-    await loadTickets();
+    await Promise.all([loadTickets(), loadAllTickets()]);
     if (currentId.value) await loadMessages();
     window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
   } catch (e: any) {
@@ -719,14 +739,13 @@ function onMerchantWs(ev: Event) {
     loadSessions();
   } else if (detail?.type === 'TICKET_UPDATE') {
     loadTickets();
+    loadAllTickets();
   }
 }
 let unmounted = false;
 onMounted(async () => {
   window.addEventListener('waimai:merchant-ws', onMerchantWs);
-  await loadSessions();
-  if (unmounted) return;
-  await loadTickets();
+  await Promise.all([loadSessions(), loadAllTickets(), loadTickets()]);
   if (unmounted) return;
   timer = setInterval(() => {
     if (unmounted) return;
