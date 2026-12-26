@@ -198,7 +198,15 @@ function extractBearerToken(headers: any): string | null {
 
 function isAnonymousPage(): boolean {
   const p = window.location.pathname || '';
-  return p.includes('/pay/cashier') || p === '/login' || p.endsWith('/login');
+  return (
+    p.includes('/pay/cashier') ||
+    p === '/login' ||
+    p.endsWith('/login') ||
+    p === '/coupon-hall' ||
+    p.endsWith('/coupon-hall') ||
+    p === '/star-hall' ||
+    p.endsWith('/star-hall')
+  );
 }
 
 instance.interceptors.request.use(async (config) => {

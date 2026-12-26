@@ -205,6 +205,8 @@ public class AiService {
         } catch (LlmGateway.LlmException e) {
             log.warn("[AI] 智能客服模型全降级：{}", e.getMessage());
             degraded = true;
+            attachFallbackCards(userId, com.waimai.common.context.UserContext.role(), session.getId(),
+                    intent, cards, toolCallsTrace, null, null);
             reply = fallbackReply(message, orderContext, intent);
         }
 
@@ -450,6 +452,8 @@ public class AiService {
             } catch (LlmGateway.LlmException e) {
                 log.warn("[AI-SSE] 智能客服模型全降级：{}", e.getMessage());
                 degraded = true;
+                attachFallbackCards(userId, userRole, session.getId(),
+                        intent, cards, toolCallsTrace, emitter, closed);
                 reply = fallbackReply(message, orderContext, intent);
                 emitFallbackChunks(emitter, closed, reply);
             }
@@ -685,6 +689,7 @@ public class AiService {
         ctx.put("orderId", o.getId());
         ctx.put("orderNo", o.getOrderNo());
         ctx.put("status", o.getStatus());
+        ctx.put("statusText", orderStatusLabel(o.getStatus()));
         ctx.put("merchantName", m == null ? "" : m.getShopName());
         ctx.put("payAmount", o.getPayAmount());
         ctx.put("createdAt", o.getCreatedAt() == null ? "" : o.getCreatedAt().toString());
@@ -698,12 +703,69 @@ public class AiService {
         return ctx;
     }
 
+    private static String orderStatusLabel(String status) {
+        if (status == null || status.isBlank()) return "处理中";
+        return switch (status.trim().toUpperCase(Locale.ROOT)) {
+            case "PENDING_PAYMENT" -> "待支付";
+            case "PAID" -> "待商家接单";
+            case "ACCEPTED" -> "商家备餐中";
+            case "WAITING_PICKUP" -> "待骑手取餐";
+            case "DELIVERING" -> "骑手配送中";
+            case "DELIVERED" -> "已送达";
+            case "CANCELLED" -> "已取消";
+            case "REFUNDED" -> "已退款";
+            default -> status;
+        };
+    }
+
+    /** 模型降级但用户明确查询订单时，直接通过进程内工具拉取近期订单卡片，避免只剩纯文本回复 */
+    private void attachFallbackCards(Long userId, String userRole, Long sessionId, String intent,
+                                     List<CardData> cards, List<Map<String, Object>> toolCallsTrace,
+                                     SseEmitter emitter, AtomicBoolean closed) {
+        if (!"ORDER_QUERY".equals(intent) || !cards.isEmpty() || toolExecutor == null) return;
+        try {
+            ToolRequest toolReq = ToolRequest.builder()
+                    .toolName("list_my_orders")
+                    .args(Map.of("limit", 5))
+                    .userId(userId)
+                    .userRole(userRole == null || userRole.isBlank() ? "USER" : userRole)
+                    .sessionId(String.valueOf(sessionId))
+                    .confirmed(false)
+                    .build();
+            ToolResponse res = toolExecutor.execute(toolReq);
+            if (res == null) return;
+            Map<String, Object> trace = new LinkedHashMap<>();
+            trace.put("toolName", "list_my_orders");
+            trace.put("success", res.isSuccess());
+            trace.put("errorCode", res.getErrorCode());
+            toolCallsTrace.add(trace);
+            if (emitter != null && closed != null) {
+                sendSse(emitter, closed, "tool", trace);
+            }
+            if (res.isSuccess() && res.getCard() != null) {
+                cards.add(res.getCard());
+                if (emitter != null && closed != null) {
+                    sendSse(emitter, closed, "card", res.getCard());
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("[AI] 降级订单卡片拉取跳过: {}", ex.getMessage());
+        }
+    }
+
     private String fallbackReply(String message, Map<String, Object> ctx, String intent) {
         if (intent == null) intent = guessIntent(message);
         return switch (intent) {
-            case "ORDER_QUERY" -> ctx != null && ctx.get("status") != null
-                    ? "您最近一笔订单状态是：" + ctx.get("status") + "，订单号 " + ctx.get("orderNo") + "，请留意配送进度哦~"
-                    : "您当前没有进行中的订单哦~";
+            case "ORDER_QUERY" -> {
+                if (ctx != null && ctx.get("status") != null) {
+                    String statusLabel = orderStatusLabel(String.valueOf(ctx.get("status")));
+                    String shop = ctx.get("merchantName") != null && !String.valueOf(ctx.get("merchantName")).isBlank()
+                            ? "「" + ctx.get("merchantName") + "」" : "";
+                    yield "您最近一笔" + shop + "订单当前状态为「" + statusLabel + "」，订单号 "
+                            + ctx.get("orderNo") + "，可在下方卡片查看或点击进入订单详情哦~";
+                }
+                yield "您当前没有进行中的订单，下方为您展示最近的订单记录哦~";
+            }
             case "URGE" -> "已为您向商家催单，商家会尽快出餐哦~";
             case "REFUND" -> "商户未接单会自动全额退款；接单后请先与商户协商，或申请平台介入处理哦~";
             case "COUPON" -> "优惠券可在下单结算页选择使用，记得注意使用门槛和有效期哦~";

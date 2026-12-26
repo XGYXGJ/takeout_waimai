@@ -310,7 +310,10 @@ function statusTag(s?: string): any {
   );
 }
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     // 用户管理仅展示普通消费者（USER），商户与骑手由各自管理模块维护
@@ -323,12 +326,13 @@ async function load() {
       page: page.value,
       size: size.value,
     });
+    if (seq !== loadSeq) return;
     records.value = data?.records || [];
     total.value = Number(data?.total || 0);
   } catch (e: any) {
-    ElMessage.error(e?.message || '用户列表加载失败');
+    if (seq === loadSeq) ElMessage.error(e?.message || '用户列表加载失败');
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

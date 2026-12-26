@@ -503,12 +503,18 @@ public class OrderService {
         ordersMapper.updateById(upd);
 
         Merchant m = merchantMapper.selectById(order.getMerchantId());
-        if (m != null && m.getUserId() != null) {
-            wsPusher.pushNewOrder(m.getUserId(), orderId, order.getOrderNo(), order.getPayAmount().doubleValue());
-            notificationService.notify(m.getUserId(), "ORDER_STATUS", "新订单",
+        Long merchantUserId = m == null ? null : m.getUserId();
+        double payAmt = order.getPayAmount() == null ? 0.0 : order.getPayAmount().doubleValue();
+        if (merchantUserId != null) {
+            notificationService.notify(merchantUserId, "ORDER_STATUS", "新订单",
                     "您有一笔新订单 " + order.getOrderNo() + "，实付 " + order.getPayAmount() + " 元");
         }
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PENDING_PAYMENT", "PAID");
+        runAfterCommit(() -> {
+            if (merchantUserId != null) {
+                wsPusher.pushNewOrder(merchantUserId, orderId, order.getOrderNo(), payAmt);
+            }
+            wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PENDING_PAYMENT", "PAID");
+        });
     }
 
     /** 用户取消：待支付→CANCELLED；已支付未接单→REFUNDED（自动全额退款） */
@@ -538,17 +544,20 @@ public class OrderService {
             throw new BizException("当前状态不可取消");
         }
         rollback(order);
-        wsPusher.unwatchOrder(orderId);
         Merchant m = merchantMapper.selectById(order.getMerchantId());
+        Long merchantUserId = m == null ? null : m.getUserId();
         String toStatus = "PENDING_PAYMENT".equals(from) ? "CANCELLED" : "REFUNDED";
-        wsPusher.pushOrderStatus(userId, orderId, order.getOrderNo(), from, toStatus);
-        if (m != null) {
-            if (m.getUserId() != null) {
-                wsPusher.pushOrderStatus(m.getUserId(), orderId, order.getOrderNo(), from, toStatus);
-            }
-            notificationService.notify(m.getUserId(), "ORDER_STATUS", "订单取消",
+        if (merchantUserId != null) {
+            notificationService.notify(merchantUserId, "ORDER_STATUS", "订单取消",
                     "订单 " + order.getOrderNo() + " 已被用户取消");
         }
+        runAfterCommit(() -> {
+            wsPusher.unwatchOrder(orderId);
+            wsPusher.pushOrderStatus(userId, orderId, order.getOrderNo(), from, toStatus);
+            if (merchantUserId != null) {
+                wsPusher.pushOrderStatus(merchantUserId, orderId, order.getOrderNo(), from, toStatus);
+            }
+        });
     }
 
     /**
@@ -594,8 +603,8 @@ public class OrderService {
                 }
             }
         }
-        wsPusher.unwatchOrder(orderId);
         // 在途订单退款后，重算接单骑手 work_status 并推送取消通知，避免骑手卡在 WORK_BUSY(2)
+        Long notifyRiderUserId = null;
         if (order.getRiderId() != null && !"DELIVERED".equals(from)) {
             Rider rider = riderMapper.selectById(order.getRiderId());
             if (rider != null) {
@@ -610,16 +619,27 @@ public class OrderService {
                     riderMapper.updateById(updRider);
                 }
                 if (rider.getUserId() != null) {
-                    wsPusher.pushOrderStatus(rider.getUserId(), orderId, order.getOrderNo(), from, "REFUNDED");
+                    notifyRiderUserId = rider.getUserId();
                     notificationService.notify(rider.getUserId(), "ORDER_STATUS", "配送订单已退款取消",
                             "订单 " + order.getOrderNo() + " 已退款取消，无需继续配送");
                 }
             }
         }
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), from, "REFUNDED");
-        pushMerchantOrderStatus(order.getMerchantId(), orderId, order.getOrderNo(), from, "REFUNDED");
+        Merchant refundMerchant = order.getMerchantId() == null ? null : merchantMapper.selectById(order.getMerchantId());
+        Long refundMerchantUserId = refundMerchant == null ? null : refundMerchant.getUserId();
+        Long finalRiderUid = notifyRiderUserId;
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已退款",
                 "您的订单 " + order.getOrderNo() + " 已完成退款（实付 ¥" + order.getPayAmount() + "），将原路退回");
+        runAfterCommit(() -> {
+            wsPusher.unwatchOrder(orderId);
+            if (finalRiderUid != null) {
+                wsPusher.pushOrderStatus(finalRiderUid, orderId, order.getOrderNo(), from, "REFUNDED");
+            }
+            wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), from, "REFUNDED");
+            if (refundMerchantUserId != null) {
+                wsPusher.pushOrderStatus(refundMerchantUserId, orderId, order.getOrderNo(), from, "REFUNDED");
+            }
+        });
     }
 
     /** MQ 死信 / 兜底扫描：超时未支付自动取消（对照动态 sys_config 复核，避免 MQ 固定 TTL 提前关单） */
@@ -640,10 +660,17 @@ public class OrderService {
         markCancel(orderId, "超时未支付，系统自动取消", "SYSTEM");
         markPaymentClosed(orderId);
         rollback(order);
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PENDING_PAYMENT", "CANCELLED");
-        pushMerchantOrderStatus(order.getMerchantId(), orderId, order.getOrderNo(), "PENDING_PAYMENT", "CANCELLED");
+        Merchant timeoutMerchant = order.getMerchantId() == null ? null : merchantMapper.selectById(order.getMerchantId());
+        Long timeoutMerchantUserId = timeoutMerchant == null ? null : timeoutMerchant.getUserId();
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已取消",
                 "订单 " + order.getOrderNo() + " 超时未支付已自动取消");
+        runAfterCommit(() -> {
+            wsPusher.unwatchOrder(orderId);
+            wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PENDING_PAYMENT", "CANCELLED");
+            if (timeoutMerchantUserId != null) {
+                wsPusher.pushOrderStatus(timeoutMerchantUserId, orderId, order.getOrderNo(), "PENDING_PAYMENT", "CANCELLED");
+            }
+        });
         log.info("order {} auto cancelled by timeout", orderId);
     }
 
@@ -676,13 +703,19 @@ public class OrderService {
                 + "，实付 ¥" + payAmt + "）因待接单超过 " + acceptTimeoutMinutes
                 + " 分钟商家仍未接单，系统已自动取消并为您原路全额退款，请留意支付账户到账通知。如有疑问可随时联系客服处理~";
 
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
+        Long acceptTimeoutMerchantUid = m == null ? null : m.getUserId();
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "超时未接单已自动退款", csMessage);
-        if (m != null && m.getUserId() != null) {
-            wsPusher.pushOrderStatus(m.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
-            notificationService.notify(m.getUserId(), "ORDER_STATUS", "订单超时未接单已取消",
+        if (acceptTimeoutMerchantUid != null) {
+            notificationService.notify(acceptTimeoutMerchantUid, "ORDER_STATUS", "订单超时未接单已取消",
                     "订单 " + order.getOrderNo() + " 超过 " + acceptTimeoutMinutes + " 分钟未接单，系统已自动取消并退款");
         }
+        runAfterCommit(() -> {
+            wsPusher.unwatchOrder(orderId);
+            wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
+            if (acceptTimeoutMerchantUid != null) {
+                wsPusher.pushOrderStatus(acceptTimeoutMerchantUid, orderId, order.getOrderNo(), "PAID", "REFUNDED");
+            }
+        });
 
         // 在客服处推送提示：同时写入 AI 智能客服会话与 IM 消息中心（后者会实时点亮底部「客服」红点）
         try {
@@ -730,9 +763,12 @@ public class OrderService {
         upd.setId(orderId);
         upd.setAcceptTime(LocalDateTime.now());
         ordersMapper.updateById(upd);
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "ACCEPTED");
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "商家已接单",
                 "订单 " + order.getOrderNo() + " 商家已接单，正在备餐");
+        runAfterCommit(() -> {
+            wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "ACCEPTED");
+            wsPusher.pushOrderStatus(merchantUserId, orderId, order.getOrderNo(), "PAID", "ACCEPTED");
+        });
     }
 
     @Transactional
@@ -744,9 +780,13 @@ public class OrderService {
         markCancel(orderId, "商家拒单：" + (reason == null ? "" : reason) + "（自动退款）", "MERCHANT");
         markPaymentRefunded(orderId);
         rollback(order);
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已退款",
                 "很抱歉，订单 " + order.getOrderNo() + " 商家已拒单，支付金额将自动退回");
+        runAfterCommit(() -> {
+            wsPusher.unwatchOrder(orderId);
+            wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
+            wsPusher.pushOrderStatus(merchantUserId, orderId, order.getOrderNo(), "PAID", "REFUNDED");
+        });
     }
 
     /** 备餐完成：ACCEPTED → WAITING_PICKUP（不改动 rider_id；若已有骑手抢单则同步推送出餐提醒） */
@@ -756,13 +796,19 @@ public class OrderService {
         if (!transit(orderId, "ACCEPTED", "WAITING_PICKUP", "merchant:" + merchantUserId)) {
             throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更");
         }
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "ACCEPTED", "WAITING_PICKUP");
+        Long riderUid = null;
         if (order.getRiderId() != null) {
             Rider rider = riderMapper.selectById(order.getRiderId());
-            if (rider != null && rider.getUserId() != null) {
-                wsPusher.pushOrderStatus(rider.getUserId(), orderId, order.getOrderNo(), "ACCEPTED", "WAITING_PICKUP");
-            }
+            if (rider != null) riderUid = rider.getUserId();
         }
+        Long finalRiderUid = riderUid;
+        runAfterCommit(() -> {
+            wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "ACCEPTED", "WAITING_PICKUP");
+            wsPusher.pushOrderStatus(merchantUserId, orderId, order.getOrderNo(), "ACCEPTED", "WAITING_PICKUP");
+            if (finalRiderUid != null) {
+                wsPusher.pushOrderStatus(finalRiderUid, orderId, order.getOrderNo(), "ACCEPTED", "WAITING_PICKUP");
+            }
+        });
     }
 
     /* ================= 查询 ================= */
@@ -928,10 +974,15 @@ public class OrderService {
             throw new BizException(ResultCode.GRAB_FAILED, "手慢了，订单已被其他骑手接取或已取消");
         }
         logStatus(orderId, prevStatus, prevStatus, "rider:" + riderId);
-        wsPusher.pushOrderStatus(before.getUserId(), orderId, before.getOrderNo(), prevStatus, prevStatus);
-        pushMerchantOrderStatus(before.getMerchantId(), orderId, before.getOrderNo(), prevStatus, prevStatus);
+        Long grabMerchantUid = resolveMerchantUserId(before.getMerchantId());
         notificationService.notify(before.getUserId(), "ORDER_STATUS", "骑手已接单",
                 "订单 " + before.getOrderNo() + " 已有骑手接单");
+        runAfterCommit(() -> {
+            wsPusher.pushOrderStatus(before.getUserId(), orderId, before.getOrderNo(), prevStatus, prevStatus);
+            if (grabMerchantUid != null) {
+                wsPusher.pushOrderStatus(grabMerchantUid, orderId, before.getOrderNo(), prevStatus, prevStatus);
+            }
+        });
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -956,8 +1007,13 @@ public class OrderService {
             logStatus(orderId, fromStatus == null ? "WAITING_PICKUP" : fromStatus, "DELIVERING", "rider:" + riderId);
         }
         String fromVal = fromStatus == null ? "WAITING_PICKUP" : fromStatus;
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), fromVal, "DELIVERING");
-        pushMerchantOrderStatus(order.getMerchantId(), orderId, order.getOrderNo(), fromVal, "DELIVERING");
+        Long pickupMerchantUid = resolveMerchantUserId(order.getMerchantId());
+        runAfterCommit(() -> {
+            wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), fromVal, "DELIVERING");
+            if (pickupMerchantUid != null) {
+                wsPusher.pushOrderStatus(pickupMerchantUid, orderId, order.getOrderNo(), fromVal, "DELIVERING");
+            }
+        });
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -996,19 +1052,39 @@ public class OrderService {
         if (walletService != null) {
             walletService.settleOrderIncome(order);
         }
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "DELIVERING", "DELIVERED");
-        pushMerchantOrderStatus(order.getMerchantId(), orderId, order.getOrderNo(), "DELIVERING", "DELIVERED");
+        Long deliverMerchantUid = resolveMerchantUserId(order.getMerchantId());
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已送达",
                 "订单 " + order.getOrderNo() + " 已送达，欢迎评价");
+        runAfterCommit(() -> {
+            wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "DELIVERING", "DELIVERED");
+            if (deliverMerchantUid != null) {
+                wsPusher.pushOrderStatus(deliverMerchantUid, orderId, order.getOrderNo(), "DELIVERING", "DELIVERED");
+            }
+        });
     }
 
-    /** 同步推送订单状态跃迁给所属商家（确保商户端订单列表/详情页/工作台实时刷新） */
-    private void pushMerchantOrderStatus(Long merchantId, Long orderId, String orderNo, String from, String to) {
-        if (merchantId == null) return;
-        Merchant m = merchantMapper.selectById(merchantId);
-        if (m != null && m.getUserId() != null) {
-            wsPusher.pushOrderStatus(m.getUserId(), orderId, orderNo, from, to);
+    /** 若存在活跃事务，则将副作用（WS 推送 / Redis 回补）延迟至事务提交后执行，避免前端读旧快照或回滚产生脏推 */
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        action.run();
+                    } catch (Exception e) {
+                        log.warn("[OrderTx] afterCommit callback failed: {}", e.getMessage());
+                    }
+                }
+            });
+        } else {
+            action.run();
         }
+    }
+
+    private Long resolveMerchantUserId(Long merchantId) {
+        if (merchantId == null) return null;
+        Merchant m = merchantMapper.selectById(merchantId);
+        return m == null ? null : m.getUserId();
     }
 
     /* ================= 内部工具 ================= */
@@ -1038,6 +1114,10 @@ public class OrderService {
             r = redis.execute(STOCK_SCRIPT, List.of(key), String.valueOf(qty));
         }
         if (r != null && r == 0) {
+            // 标记该菜品处于活跃扣库存事务中，防止定时库存对账在提交前把 Redis 覆写回旧高值
+            try {
+                redis.opsForValue().set("dish:stock:busy:" + dishId, "1", Duration.ofSeconds(10));
+            } catch (Exception ignored) { }
             // Redis 扣成功，CAS 同步扣 DB：WHERE stock >= qty 防止 Redis/DB 不一致时 DB 层超卖
             int affected = dishMapper.update(null,
                 new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
@@ -1055,12 +1135,12 @@ public class OrderService {
     }
 
     public void restoreStock(long dishId, int qty) {
-        // 先回补 DB，再仅在缓存存在时增量回补 Redis（避免缓存缺失时被误写成 qty）
+        // 先回补 DB，再在事务提交后增量回补 Redis（避免取消/退款事务异常回滚后 Redis 凭空虚增库存）
         dishMapper.update(null,
             new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
                 .setSql("stock = stock + " + qty)
                 .eq("id", dishId));
-        restoreRedisStockOnly(dishId, qty);
+        runAfterCommit(() -> restoreRedisStockOnly(dishId, qty));
     }
 
     /** 仅回补 Redis 缓存库存（用于事务回滚回调：MySQL 库存已由数据库事务自动回滚，绝不重复加 DB） */

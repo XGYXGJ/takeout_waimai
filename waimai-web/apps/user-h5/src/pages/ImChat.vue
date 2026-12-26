@@ -12,8 +12,8 @@
     <van-notice-bar
       v-if="session && session.chatOpen === false"
       left-icon="warning-o"
-      color="#ed6a0c"
-      background="#fffbe8"
+      color="var(--wm-amber-text)"
+      background="var(--wm-amber-bg)"
       :text="session.chatCloseReason || '沟通已关闭：订单送达后 15 天内可反馈问题，超时请联系客服'"
     />
 
@@ -353,17 +353,26 @@ async function submitTicket() {
 let timer: any = null;
 let offIm: (() => void) | null = null;
 let imInFlight = false;   // 增量请求锁，防止 WS 与轮询重复拉同一批消息
+let unmounted = false;
 onMounted(async () => {
+  unmounted = false;
   await loadNew(true);
+  if (unmounted) return;
   // 复用全局 WS 单例接收「有新消息」信号（避免与 App.vue 互踢）；3 秒轮询保留作兜底
   const ws = getSharedWs();
   offIm = ws.on('IM_MESSAGE', (msg) => {
-    if (String(msg.sessionId) === String(sessionId)) loadNew(false);
+    if (!unmounted && String(msg.sessionId) === String(sessionId)) loadNew(false);
   });
-  timer = setInterval(() => loadNew(false), 3000);
+  timer = setInterval(() => {
+    if (!unmounted) loadNew(false);
+  }, 3000);
 });
 onUnmounted(() => {
-  if (timer) clearInterval(timer);
+  unmounted = true;
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
   offIm?.();
   offIm = null;
 });

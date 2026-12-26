@@ -206,7 +206,7 @@ public class WalletService {
         BigDecimal feeRate = getConfigDecimal("wallet.withdraw.fee_rate", BigDecimal.ZERO, BigDecimal.ZERO);
         if (feeRate.compareTo(new BigDecimal("0.10")) > 0) feeRate = new BigDecimal("0.10");
         BigDecimal dailyLimit = getConfigDecimal("wallet.withdraw.daily_limit", new BigDecimal("5000.00"), new BigDecimal("1.00"));
-        BigDecimal todayWithdrawn = todayWithdrawSum(acc.getId());
+        BigDecimal todayWithdrawn = todayWithdrawSumReadOnly(acc.getId());
 
         List<WalletTrade> pending = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
                 .eq("account_id", acc.getId())
@@ -555,25 +555,11 @@ public class WalletService {
                                                        Long ticketId, String orderNo,
                                                        BigDecimal totalAmount, String reply) {
         WalletAccount accRef = getOrCreateMerchantWallet(merchantId);
-        // 先关闭并解冻同工单历史未完成的补缴扫码单，避免重复冻结
-        List<WalletTrade> oldPending = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
-                .eq("account_id", accRef.getId())
-                .eq("biz_type", BIZ_REFUND_MAKEUP)
-                .eq("ref_id", ticketId)
-                .eq("status", "CREATED"));
-        for (WalletTrade old : oldPending) {
-            int closed = tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
-                    .set("status", "CLOSED")
-                    .set("fail_reason", "已重新生成最新补缴码")
-                    .eq("id", old.getId())
-                    .eq("status", "CREATED"));
-            if (closed > 0 && safe(old.getWalletDeductAmount()).compareTo(BigDecimal.ZERO) > 0) {
-                unfreezeAmount(old.getAccountId(), safe(old.getWalletDeductAmount()));
-            }
-        }
-
-        // 加行锁后读取最新可用余额并冻结 walletPart，防止补款期间余额被花掉导致回调扣成负数
+        // 加行锁后统一关闭同工单旧补缴单并按最新可用余额冻结 walletPart，保持 wallet_account -> wallet_trade 锁序
         WalletAccount acc = lockAccount(accRef.getId());
+        if (acc == null) acc = accRef;
+        closePendingMakeupTradesForAccount(acc.getId(), ticketId, "已重新生成最新补缴码");
+        acc = accountMapper.selectById(acc.getId());
         if (acc == null) acc = accRef;
 
         BigDecimal total = totalAmount.setScale(2, RoundingMode.HALF_UP);
@@ -618,7 +604,64 @@ public class WalletService {
         return tradeVo(trade);
     }
 
-    /** 取消未完成的扫码交易单（如果是扫码提现，自动把冻结金额解冻回可用余额） */
+    /** 关闭并解冻指定商户与售后工单关联的所有待扫码补缴单（工单驳回/关闭/充值后直接同意时调用） */
+    @Transactional(rollbackFor = Exception.class)
+    public int closePendingMakeupTradesForTicket(Long merchantId, Long ticketId, String reason) {
+        if (merchantId == null || ticketId == null) return 0;
+        WalletAccount accRef = accountMapper.selectOne(new QueryWrapper<WalletAccount>()
+                .eq("owner_type", OWNER_MERCHANT)
+                .eq("owner_id", merchantId));
+        if (accRef == null) return 0;
+        lockAccount(accRef.getId());
+        return closePendingMakeupTradesForAccount(accRef.getId(), ticketId,
+                (reason == null || reason.isBlank()) ? "原工单已关闭，自动释放冻结余额" : reason);
+    }
+
+    private int closePendingMakeupTradesForAccount(Long accountId, Long ticketId, String reason) {
+        List<WalletTrade> oldPending = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
+                .eq("account_id", accountId)
+                .eq("biz_type", BIZ_REFUND_MAKEUP)
+                .eq("ref_id", ticketId)
+                .eq("status", "CREATED"));
+        int closedTotal = 0;
+        for (WalletTrade old : oldPending) {
+            int closed = tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
+                    .set("status", "CLOSED")
+                    .set("fail_reason", reason)
+                    .eq("id", old.getId())
+                    .eq("status", "CREATED"));
+            if (closed > 0) {
+                closedTotal++;
+                if (safe(old.getWalletDeductAmount()).compareTo(BigDecimal.ZERO) > 0) {
+                    unfreezeAmount(old.getAccountId(), safe(old.getWalletDeductAmount()));
+                }
+            }
+        }
+        return closedTotal;
+    }
+
+    /** 定时任务全局扫描超时未支付的钱包扫码单（提现/补缴），主动关单并释放冻结资金 */
+    public int expireAllStaleTradesBatch(int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 200);
+        List<WalletTrade> stale = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
+                .eq("status", "CREATED")
+                .isNotNull("expire_at")
+                .lt("expire_at", LocalDateTime.now())
+                .orderByAsc("id")
+                .last("LIMIT " + safeLimit));
+        int closed = 0;
+        for (WalletTrade t : stale) {
+            try {
+                invokeCloseExpiredTradeTx(t);
+                closed++;
+            } catch (Exception e) {
+                log.warn("[WalletTrade] 定时关单解冻失败 tradeNo={}: {}", t.getTradeNo(), e.getMessage());
+            }
+        }
+        return closed;
+    }
+
+    /** 取消未完成的扫码交易单（统一 wallet_account -> wallet_trade 锁序，消除 AB-BA 死锁） */
     @Transactional
     public Map<String, Object> cancelTrade(String tradeNo, Long userId) {
         WalletTrade trade = tradeMapper.selectOne(new QueryWrapper<WalletTrade>().eq("trade_no", tradeNo));
@@ -632,6 +675,7 @@ public class WalletService {
         if (!"CREATED".equals(trade.getStatus())) {
             return tradeVo(trade);
         }
+        lockAccount(trade.getAccountId());
         int affected = tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
                 .set("status", "CANCELLED")
                 .set("fail_reason", "用户主动取消")
@@ -691,16 +735,23 @@ public class WalletService {
         String biz = trade.getBizType();
         BigDecimal amt = safe(trade.getAmount());
 
-        // BIZ_REFUND_MAKEUP 严格保持与 ImService.handleTicket 一致的全局锁序：
-        // im_ticket(FOR UPDATE) -> wallet_trade(CAS) -> wallet_account(FOR UPDATE)，彻底消除 AB-BA 死锁
+        // 统一锁序：
+        // - BIZ_REFUND_MAKEUP: im_ticket(FOR UPDATE) -> wallet_account(FOR UPDATE) -> orders(FOR UPDATE) -> wallet_trade(CAS)
+        // - 其他交易单: wallet_account(FOR UPDATE) -> wallet_trade(CAS)
+        // 与 createWithdrawTrade / cancelTrade / ImService.handleTicket 保持一致，彻底杜绝 AB-BA 死锁与管理员强退并发双扣
         boolean ticketRefundable = true;
+        ImService imService = null;
         if (BIZ_REFUND_MAKEUP.equals(biz)) {
-            ImService imService = imServiceProvider.getObject();
+            imService = imServiceProvider.getObject();
             ticketRefundable = imService.lockAndCheckTicketRefundable(trade.getRefId());
-            if (ticketRefundable) {
-                // 回调时刻再复核关联订单的累计退赔上限，防止补缴期间管理员强退导致叠加超扣
-                ticketRefundable = imService.isTicketWithinOrderRefundCap(trade.getRefId(), safe(trade.getActualAmount()));
-            }
+        }
+
+        WalletAccount acc = lockAccount(trade.getAccountId());
+        if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
+
+        if (BIZ_REFUND_MAKEUP.equals(biz) && ticketRefundable) {
+            // 拿到 wallet_account 行锁后，再以当前读复核订单状态与累计退赔上限，彻底阻断与管理员强退并发双扣
+            ticketRefundable = imService.lockOrderAndCheckTicketRefundCap(trade.getRefId(), safe(trade.getActualAmount()));
         }
 
         // CAS 抢占单据状态，防止并发重复回调重复入账
@@ -716,9 +767,6 @@ public class WalletService {
         }
 
         if (BIZ_REFUND_MAKEUP.equals(biz)) {
-            ImService imService = imServiceProvider.getObject();
-            WalletAccount acc = lockAccount(trade.getAccountId());
-            if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
             BigDecimal before = safe(acc.getBalance());
             BigDecimal frozenPart = safe(trade.getWalletDeductAmount());
 
@@ -797,9 +845,6 @@ public class WalletService {
             log.info("[WalletTrade] 售后差额补缴成功并已自动完成退款 tradeNo={} ticketId={}", tradeNo, trade.getRefId());
             return;
         }
-
-        WalletAccount acc = lockAccount(trade.getAccountId());
-        if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
 
         if (BIZ_WALLET_RECHARGE.equals(biz) || BIZ_AD_RECHARGE.equals(biz) || BIZ_DEBT_REPAY.equals(biz)) {
             BigDecimal before = safe(acc.getBalance());
@@ -908,14 +953,26 @@ public class WalletService {
     }
 
     private BigDecimal todayWithdrawSum(Long accountId) {
+        return queryTodayWithdrawSum(accountId, true);
+    }
+
+    /** 只读版今日提现汇总（供 overview() 无事务视图使用，不申请 FOR UPDATE 写锁） */
+    private BigDecimal todayWithdrawSumReadOnly(Long accountId) {
+        return queryTodayWithdrawSum(accountId, false);
+    }
+
+    private BigDecimal queryTodayWithdrawSum(Long accountId, boolean forUpdate) {
         LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
-        // 使用 FOR UPDATE 当前读，避免 REPEATABLE READ 下读到 REQUIRES_NEW 关闭超时单前的旧 MVCC 快照
-        List<WalletTrade> list = tradeMapper.selectList(new QueryWrapper<WalletTrade>()
+        QueryWrapper<WalletTrade> qw = new QueryWrapper<WalletTrade>()
                 .eq("account_id", accountId)
                 .eq("biz_type", BIZ_WALLET_WITHDRAW)
                 .in("status", "CREATED", "SUCCESS")
-                .ge("created_at", startOfDay)
-                .last("FOR UPDATE"));
+                .ge("created_at", startOfDay);
+        if (forUpdate) {
+            // 事务内已持 wallet_account 行锁，配合当前读避免 REPEATABLE READ 读到 REQUIRES_NEW 关闭超时单前的旧快照
+            qw.last("FOR UPDATE");
+        }
+        List<WalletTrade> list = tradeMapper.selectList(qw);
         BigDecimal sum = BigDecimal.ZERO;
         for (WalletTrade t : list) {
             sum = sum.add(safe(t.getAmount()));

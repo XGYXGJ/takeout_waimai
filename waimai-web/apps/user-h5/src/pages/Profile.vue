@@ -289,6 +289,8 @@ async function submitChangePassword() {
   try {
     await apiChangePassword(pwdForm.value.oldPassword, pwdForm.value.newPassword);
     showPwd.value = false;
+    userStore.info = null;
+    user.value = null;
     clearAuth();
     showToast('密码已修改，请重新登录');
     router.replace('/login');
@@ -364,6 +366,8 @@ async function logout() {
     return;
   }
   await logoutServer();
+  userStore.info = null;
+  user.value = null;
   showToast('已安全退出');
   router.replace('/login');
 }
@@ -395,7 +399,7 @@ onUnmounted(() => {
 .profile-page {
   min-height: 100vh;
   background: var(--wm-bg-page);
-  padding-bottom: calc(116px + env(safe-area-inset-bottom));
+  padding-bottom: calc(136px + env(safe-area-inset-bottom));
 }
 
 @media (min-width: 768px) {

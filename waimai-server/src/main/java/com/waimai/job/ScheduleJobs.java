@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -39,6 +40,9 @@ public class ScheduleJobs {
             "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
             Long.class);
 
+    /** 统一业务时区（与 @Scheduled(zone = "Asia/Shanghai") 严格一致，避免 UTC 容器中出现 8 小时偏移） */
+    private static final ZoneId CN_ZONE = ZoneId.of("Asia/Shanghai");
+
     private final UserBehaviorMapper userBehaviorMapper;
     private final DishMapper dishMapper;
     private final DishSalesDailyMapper dishSalesDailyMapper;
@@ -55,6 +59,9 @@ public class ScheduleJobs {
     private final WsPusher wsPusher;
     private final BehaviorStatsService behaviorStatsService;
     private final SysConfigService sysConfigService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.service.WalletService walletService;
 
     /**
      * 基于 Redis SET NX EX 的轻量分布式锁封装：
@@ -121,12 +128,13 @@ public class ScheduleJobs {
     public void aggregateDailySales() {
         runWithLock("aggregate_daily_sales", 600, () -> {
             log.info("[job] daily sales aggregate start");
-            LocalDate yesterday = LocalDate.now().minusDays(1);
+            LocalDate today = LocalDate.now(CN_ZONE);
+            LocalDate yesterday = today.minusDays(1);
             // 昨日完成的订单（使用 delivered_time 而非 updated_at，避免历史单修改字段后重复计入昨日销量）
             List<Orders> orders = ordersMapper.selectList(new QueryWrapper<Orders>()
                     .eq("status", "DELIVERED")
                     .ge("delivered_time", yesterday.atStartOfDay())
-                    .lt("delivered_time", LocalDate.now().atStartOfDay()));
+                    .lt("delivered_time", today.atStartOfDay()));
             if (orders.isEmpty()) {
                 log.info("[job] daily sales aggregate done, dishes=0");
                 return;
@@ -220,7 +228,7 @@ public class ScheduleJobs {
     @Scheduled(cron = "0 0 4 * * ?", zone = "Asia/Shanghai")
     public void expireCoupons() {
         runWithLock("expire_coupons", 300, () -> {
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = LocalDateTime.now(CN_ZONE);
             // 同步下架已过期的优惠券模板（status=1 且 end_time < now -> status=0）
             int expiredTemplates = couponMapper.update(null,
                     new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Coupon>()
@@ -307,6 +315,9 @@ public class ScheduleJobs {
             for (Dish brief : dishes) {
                 String key = "dish:stock:" + brief.getId();
                 try {
+                    if (Boolean.TRUE.equals(redis.hasKey("dish:stock:busy:" + brief.getId()))) {
+                        continue; // 正在扣库存的活跃菜品跳过本轮对账，防止把 Redis 覆写回未提交的旧 DB 值
+                    }
                     String val = redis.opsForValue().get(key);
                     if (val == null) continue; // 未缓存的不处理（按需加载）
                     // 逐条实时重查 DB 最新库存，避免批量旧快照覆盖并发下单后的扣减结果
@@ -339,7 +350,7 @@ public class ScheduleJobs {
     public void cancelTimeoutOrders() {
         runWithLock("cancel_timeout_orders", 55, () -> {
             int payTimeoutMinutes = Math.max(1, sysConfigService.getInt("order.pay_timeout_minutes", RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES));
-            LocalDateTime deadline = LocalDateTime.now().minusMinutes(payTimeoutMinutes);
+            LocalDateTime deadline = LocalDateTime.now(CN_ZONE).minusMinutes(payTimeoutMinutes);
             List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
                     .eq("status", "PENDING_PAYMENT")
                     .lt("created_at", deadline));
@@ -365,7 +376,7 @@ public class ScheduleJobs {
     public void cancelAcceptTimeoutOrders() {
         runWithLock("cancel_accept_timeout_orders", 55, () -> {
             int acceptTimeoutMinutes = Math.max(1, sysConfigService.getInt("order.accept_timeout_minutes", OrderService.ORDER_ACCEPT_TIMEOUT_MINUTES));
-            LocalDateTime deadline = LocalDateTime.now().minusMinutes(acceptTimeoutMinutes);
+            LocalDateTime deadline = LocalDateTime.now(CN_ZONE).minusMinutes(acceptTimeoutMinutes);
             List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
                     .eq("status", "PAID")
                     .and(w -> w.isNotNull("pay_time").lt("pay_time", deadline)
@@ -383,6 +394,19 @@ public class ScheduleJobs {
                 }
             }
             log.info("[job] accept-timeout orders refunded, scanned={}, refunded={}", list.size(), done);
+        });
+    }
+
+    /* ---------- 超时未支付钱包交易单主动解冻（每分钟） ---------- */
+
+    @Scheduled(cron = "30 * * * * ?", zone = "Asia/Shanghai")
+    public void expireStaleWalletTrades() {
+        if (walletService == null) return;
+        runWithLock("expire_stale_wallet_trades", 55, () -> {
+            int closed = walletService.expireAllStaleTradesBatch(100);
+            if (closed > 0) {
+                log.info("[job] expired stale wallet trades closed & unfrozen={}", closed);
+            }
         });
     }
 }

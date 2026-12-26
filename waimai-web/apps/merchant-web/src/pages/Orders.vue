@@ -43,7 +43,7 @@
     <!-- 3. 22px 实底表格卡 -->
     <el-card class="table-card">
       <el-table :data="orders" row-key="id" :row-class-name="tableRowClassName" v-loading="loading">
-        <el-table-column label="订单号 / 时间" width="180">
+        <el-table-column label="订单号 / 时间" width="166">
           <template #default="{ row }">
             <button type="button" class="order-link tabular-nums" @click="openDetail(row.id)">
               {{ row.orderNo }}
@@ -51,7 +51,7 @@
             <div class="tabular-nums cell-muted">{{ formatDateTime(row.createdAt) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="所点菜品与规格" min-width="210">
+        <el-table-column label="所点菜品与规格" min-width="185">
           <template #default="{ row }">
             <div v-if="(row.items || []).length" class="dish-stack">
               <div v-for="(it, idx) in row.items" :key="idx" class="dish-line">
@@ -63,7 +63,7 @@
             <span v-else class="cell-muted-inline">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="顾客与地址" min-width="190">
+        <el-table-column label="顾客与地址" min-width="170">
           <template #default="{ row }">
             <div v-if="row.address?.contact || row.address?.phone" class="cell-buyer">
               {{ row.address?.contact || '顾客' }}
@@ -73,13 +73,13 @@
             <div v-if="row.remark" class="cell-remark">备注：{{ row.remark }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="金额 / 实得" width="126">
+        <el-table-column label="金额 / 实得" width="114">
           <template #default="{ row }">
             <div class="tabular-nums cell-strong">¥{{ Number(row.payAmount || 0).toFixed(2) }}</div>
             <div class="tabular-nums cell-income">预计 ¥{{ Number(row.merchantIncome || 0).toFixed(2) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="115">
+        <el-table-column label="状态" width="128" show-overflow-tooltip>
           <template #default="{ row }">
             <el-tag size="small" :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
             <div v-if="row.cancelReason" class="cell-cancel" :title="row.cancelReason">
@@ -87,7 +87,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="186" fixed="right" align="right">
+        <el-table-column label="操作" width="174" fixed="right" align="right">
           <template #default="{ row }">
             <div class="row-actions">
               <!-- 待接单：保留主操作「接单」+ 「更多 ▾」收拢详情/打印/拒单 -->

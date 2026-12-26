@@ -11,12 +11,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
-import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 import java.util.Arrays;
 
 @Component
-public class AuthInterceptor implements HandlerInterceptor {
+public class AuthInterceptor implements AsyncHandlerInterceptor {
 
     private final JwtUtil jwtUtil;
     private final TokenBlacklistService tokenBlacklistService;
@@ -28,6 +28,8 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        // 入口无条件清空，防止复用异步挂起归还的 Tomcat 线程时读到上一请求的残留 UserContext
+        UserContext.clear();
         if (!(handler instanceof HandlerMethod method)) return true;
 
         String token = request.getHeader("Authorization");
@@ -79,6 +81,13 @@ public class AuthInterceptor implements HandlerInterceptor {
             }
         }
         return true;
+    }
+
+    @Override
+    public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response,
+                                               Object handler) {
+        // SSE/Async 挂起归还 Tomcat 线程时不会走 afterCompletion，必须在此立即清理 ThreadLocal
+        UserContext.clear();
     }
 
     @Override

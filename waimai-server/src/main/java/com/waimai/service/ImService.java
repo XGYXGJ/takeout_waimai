@@ -552,20 +552,21 @@ public class ImService {
             }
 
             if (deductAmt.compareTo(BigDecimal.ZERO) > 0 && walletService != null) {
+                // 先释放该工单先前遗留的未支付补缴冻结单，避免充值后再点同意时已冻结额未退回导致误判余额不足
+                walletService.closePendingMakeupTradesForTicket(merchantId, t.getId(), "商家重新审批工单，释放旧补缴冻结");
                 String orderNo = ord != null ? ord.getOrderNo() : ("T" + t.getId());
                 String reasonDesc = (isRefund ? "售后退款工单通过扣款" : "售后赔付工单通过扣款")
                         + "（订单 " + orderNo + "）";
                 boolean deducted = walletService.tryDeductMerchantRefund(
                         merchantId, deductAmt, t.getId(), orderNo, reasonDesc);
                 if (!deducted) {
-                    com.waimai.entity.WalletAccount acc = walletService.getOrCreateMerchantWallet(merchantId);
                     Map<String, Object> makeupTrade = walletService.createRefundMakeupTrade(
                             merchantId, userId, t.getId(), orderNo, deductAmt, reply);
                     Map<String, Object> resp = new LinkedHashMap<>();
                     resp.put("needMakeup", true);
                     resp.put("ticketId", t.getId());
                     resp.put("orderNo", orderNo);
-                    resp.put("walletBalance", acc.getBalance() == null ? BigDecimal.ZERO : acc.getBalance());
+                    resp.put("walletBalance", makeupTrade.getOrDefault("walletDeductAmount", BigDecimal.ZERO));
                     resp.put("deductAmount", deductAmt);
                     resp.put("trade", makeupTrade);
                     return resp;
@@ -576,6 +577,9 @@ public class ImService {
                 orderServiceProvider.getObject().refundOrder(t.getOrderId(), "merchant:" + userId, "MERCHANT",
                         "售后退款工单通过：" + reply, true);
             }
+        } else if (walletService != null && ("REJECTED".equals(action) || "CLOSED".equals(action))) {
+            // 商家驳回或关闭工单时立即关闭并解冻此前生成的未完成补缴单，防止冻结资金长期滞留
+            walletService.closePendingMakeupTradesForTicket(merchantId, t.getId(), "售后工单已" + ("REJECTED".equals(action) ? "驳回" : "关闭"));
         }
 
         return finalizeTicket(t, action, reply);
@@ -603,6 +607,38 @@ public class ImService {
             }
         }
         return true;
+    }
+
+    /**
+     * 供钱包补差回调在获取 wallet_account 行锁之后，对关联订单加 FOR UPDATE 当前读并复核状态与累计退赔上限，
+     * 彻底杜绝与管理端强退并发执行导致同一订单被双倍扣款。
+     */
+    public boolean lockOrderAndCheckTicketRefundCap(Long ticketId, BigDecimal requestedDeduct) {
+        if (ticketId == null) return false;
+        ImTicket t = ticketMapper.selectById(ticketId);
+        if (t == null || Set.of("APPROVED", "REJECTED", "CLOSED").contains(t.getStatus())) {
+            return false;
+        }
+        if (t.getOrderId() == null) return false;
+        Orders ord = ordersMapper.selectOne(new QueryWrapper<Orders>()
+                .eq("id", t.getOrderId())
+                .last("FOR UPDATE"));
+        if (ord == null) {
+            ord = ordersMapper.selectById(t.getOrderId());
+        }
+        if (ord == null || Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
+            return false;
+        }
+        if (requestedDeduct == null || requestedDeduct.compareTo(BigDecimal.ZERO) <= 0) {
+            return true;
+        }
+        if (!"DELIVERED".equals(ord.getStatus())) {
+            return true;
+        }
+        BigDecimal maxCap = computeOrderRefundCap(ord);
+        BigDecimal alreadyDeducted = walletService.sumRefundDeductedForOrder(ord.getMerchantId(), ord.getOrderNo());
+        BigDecimal remaining = maxCap.subtract(alreadyDeducted).max(BigDecimal.ZERO);
+        return remaining.compareTo(requestedDeduct) >= 0;
     }
 
     /**
@@ -659,10 +695,11 @@ public class ImService {
         String finalReply = (reply == null || reply.isBlank()) ? "已扫码补足差额并同意售后处理" : reply.trim();
         if ("REFUND".equals(t.getType()) && t.getOrderId() != null) {
             Orders ord = ordersMapper.selectById(t.getOrderId());
-            if (ord != null && !Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
-                orderServiceProvider.getObject().refundOrder(t.getOrderId(), "merchant:" + merchantUserId, "MERCHANT",
-                        "售后退款工单通过（扫码补差 " + tradeNo + "）：" + finalReply, true);
+            if (ord == null || Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
+                throw new BizException("关联订单已退款或已取消，拒绝重复扣款");
             }
+            orderServiceProvider.getObject().refundOrder(t.getOrderId(), "merchant:" + merchantUserId, "MERCHANT",
+                    "售后退款工单通过（扫码补差 " + tradeNo + "）：" + finalReply, true);
         }
         return finalizeTicket(t, "APPROVED", finalReply);
     }

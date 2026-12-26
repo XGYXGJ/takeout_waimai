@@ -71,6 +71,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import * as echarts from 'echarts';
+import { subscribeTheme } from '@waimai/shared';
 import { apiDashboard } from '@/api';
 
 const stats = ref([
@@ -84,6 +85,8 @@ const gmv = ref<any>({});
 const trendRef = ref<any>(null);
 /** ECharts 实例句柄：重复进入要 dispose，卸载也要 dispose */
 let chart: any = null;
+let trendData: any[] = [];
+let unsubTheme: (() => void) | null = null;
 /** 收入构成三行：平台 / 商家 / 骑手 */
 const incomeRows = ref<any[]>([]);
 
@@ -106,7 +109,63 @@ function gmvLabel(k: string) {
   return { today: '今日 GMV', week: '近 7 天 GMV', month: '本月 GMV' }[k] || k;
 }
 
+function renderTrendChart() {
+  if (!trendRef.value) return;
+  if (chart) chart.dispose();
+  chart = echarts.init(trendRef.value);
+  const isDark =
+    typeof document !== 'undefined' &&
+    (document.documentElement.getAttribute('data-theme') === 'dark' ||
+      document.documentElement.classList.contains('dark'));
+  const axisLabelColor = isDark ? '#a1a1aa' : '#6e6e73';
+  const yLabelColor = isDark ? 'rgba(161, 161, 170, 0.82)' : '#8e8e93';
+  const axisLineColor = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(60, 60, 67, 0.14)';
+  const splitLineColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(60, 60, 67, 0.08)';
+  const dates = trendData.map((t: any) => String(t?.date || '').slice(5));
+  const counts = trendData.map((t: any) => t.count);
+  chart.setOption({
+    grid: { top: 20, right: 16, bottom: 26, left: 36 },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: isDark ? 'rgba(28, 28, 30, 0.94)' : 'rgba(255, 255, 255, 0.94)',
+      borderColor: axisLineColor,
+      textStyle: { color: isDark ? '#f5f5f7' : '#1d1d1f', fontSize: 13 },
+    },
+    xAxis: {
+      type: 'category',
+      data: dates,
+      axisLine: { lineStyle: { color: axisLineColor } },
+      axisLabel: { color: axisLabelColor, fontSize: 12 },
+    },
+    yAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: splitLineColor, type: 'dashed' } },
+      axisLabel: { color: yLabelColor, fontSize: 12 },
+    },
+    series: [
+      {
+        type: 'line',
+        data: counts,
+        smooth: true,
+        symbolSize: 7,
+        lineStyle: { color: '#007aff', width: 2.5 },
+        itemStyle: { color: '#007aff' },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(0, 122, 255, 0.22)' },
+            { offset: 1, color: 'rgba(0, 122, 255, 0.0)' },
+          ]),
+        },
+      },
+    ],
+  });
+}
+
 onMounted(async () => {
+  window.addEventListener('resize', onResize);
+  unsubTheme = subscribeTheme(() => {
+    renderTrendChart();
+  });
   try {
     const data: any = await apiDashboard();
     stats.value[0].value = String(data.userCount || 0);
@@ -116,53 +175,10 @@ onMounted(async () => {
     stats.value[4].value = `${data.riderIdle || 0} / ${data.riderBusy || 0}`;
     gmv.value = data.gmv || {};
     incomeRows.value = buildIncomeRows(data.income);
+    trendData = Array.isArray(data.orderTrend) ? data.orderTrend : [];
 
     await nextTick();
-    if (trendRef.value) {
-      // 重复进入会 init 多次：必须先 dispose 上一个实例，否则同一 div 上叠了多个实例
-      if (chart) chart.dispose();
-      chart = echarts.init(trendRef.value);
-      const dates = (data.orderTrend || []).map((t: any) => String(t?.date || '').slice(5));
-      const counts = (data.orderTrend || []).map((t: any) => t.count);
-      chart.setOption({
-        grid: { top: 20, right: 16, bottom: 26, left: 36 },
-        tooltip: {
-          trigger: 'axis',
-          backgroundColor: 'rgba(255, 255, 255, 0.94)',
-          borderColor: 'rgba(60, 60, 67, 0.12)',
-          textStyle: { color: '#1d1d1f', fontSize: 13 },
-        },
-        xAxis: {
-          type: 'category',
-          data: dates,
-          axisLine: { lineStyle: { color: 'rgba(60, 60, 67, 0.14)' } },
-          axisLabel: { color: '#6e6e73', fontSize: 12 },
-        },
-        yAxis: {
-          type: 'value',
-          splitLine: { lineStyle: { color: 'rgba(60, 60, 67, 0.08)', type: 'dashed' } },
-          axisLabel: { color: '#8e8e93', fontSize: 12 },
-        },
-        series: [
-          {
-            type: 'line',
-            data: counts,
-            smooth: true,
-            symbolSize: 7,
-            lineStyle: { color: '#007aff', width: 2.5 },
-            itemStyle: { color: '#007aff' },
-            areaStyle: {
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                { offset: 0, color: 'rgba(0, 122, 255, 0.22)' },
-                { offset: 1, color: 'rgba(0, 122, 255, 0.0)' },
-              ]),
-            },
-          },
-        ],
-      });
-      // 窗口缩放时图表不会自适应，必须手动 resize
-      window.addEventListener('resize', onResize);
-    }
+    renderTrendChart();
   } catch {}
 });
 
@@ -171,6 +187,8 @@ function onResize() {
 }
 
 onUnmounted(() => {
+  unsubTheme?.();
+  unsubTheme = null;
   window.removeEventListener('resize', onResize);
   chart?.dispose();
   chart = null;

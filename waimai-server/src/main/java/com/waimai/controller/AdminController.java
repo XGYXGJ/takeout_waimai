@@ -68,7 +68,7 @@ public class AdminController {
 
     @PutMapping("/riders/{id}/audit")
     public R<Void> auditRider(@PathVariable Long id, @RequestBody WebDTO.AuditReq req) {
-        adminService.auditRider(id, req.getPass());
+        adminService.auditRider(id, req.getPass(), req.getRemark());
         return R.ok();
     }
 

@@ -49,22 +49,22 @@
         row-class-name="clickable-row"
         @row-click="openDetail"
       >
-        <el-table-column prop="shopName" label="店铺名称" min-width="160" />
-        <el-table-column prop="phone" label="联系电话" width="135" />
-        <el-table-column prop="address" label="店铺地址" min-width="180" show-overflow-tooltip />
-        <el-table-column label="评分" width="80">
+        <el-table-column prop="shopName" label="店铺名称" min-width="145" show-overflow-tooltip />
+        <el-table-column prop="phone" label="联系电话" width="122" />
+        <el-table-column prop="address" label="店铺地址" min-width="160" show-overflow-tooltip />
+        <el-table-column label="评分" width="68">
           <template #default="{ row }">
             <span class="tabular-nums" style="font-weight: 600; color: #ff9500">
               {{ row.rating ? Number(row.rating).toFixed(1) : '—' }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="月售" width="85">
+        <el-table-column label="月售" width="72">
           <template #default="{ row }">
             <span class="tabular-nums">{{ row.monthlySales || 0 }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="145">
+        <el-table-column label="状态" width="136">
           <template #default="{ row }">
             <el-tag size="small" :type="auditTag(row.auditStatus)">{{ auditText(row.auditStatus) }}</el-tag>
             <el-tag
@@ -77,7 +77,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210" align="right">
+        <el-table-column label="操作" width="190" align="right">
           <template #default="{ row }">
             <el-button size="small" plain @click.stop="openDetail(row)">详情</el-button>
             <template v-if="row.auditStatus === 0">
@@ -388,7 +388,10 @@ async function audit(row: any, pass: boolean) {
   }
 }
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const statusParam = activeTab.value === 'all' ? undefined : Number(activeTab.value);
@@ -400,12 +403,13 @@ async function load() {
       page: page.value,
       size: size.value,
     });
+    if (seq !== loadSeq) return;
     records.value = data?.records || [];
     total.value = Number(data?.total || 0);
   } catch (e: any) {
-    ElMessage.error(e?.message || '商户列表加载失败');
+    if (seq === loadSeq) ElMessage.error(e?.message || '商户列表加载失败');
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

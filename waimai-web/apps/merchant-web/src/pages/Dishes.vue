@@ -604,8 +604,8 @@ onMounted(() => {
 }
 
 .dish-thumb--empty {
-  background: #fff3ec;
-  color: #ff6b2c;
+  background: var(--app-accent-soft, rgba(255, 107, 44, 0.14));
+  color: var(--app-accent, #ff6b2c);
   font-weight: 700;
   display: grid;
   place-items: center;

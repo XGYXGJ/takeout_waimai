@@ -536,15 +536,19 @@ function refreshLocation() {
   locating.value = true;
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
+      if (unmounted) return;
       try {
         await loadAmap(['AMap.Geocoder']).catch(() => false);
+        if (unmounted) return;
         const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+        if (unmounted) return;
         await reportAndSave(gcj.lng, gcj.lat, false);
       } finally {
-        locating.value = false;
+        if (!unmounted) locating.value = false;
       }
     },
     () => {
+      if (unmounted) return;
       locating.value = false;
       showToast('定位失败，请点定位栏手动选点');
     },
@@ -557,7 +561,9 @@ async function syncInitialLocation() {
   savedLoc.value = cached;
   if (cached) {
     apiReportLocation(cached.lng, cached.lat)
-      .then(() => load())
+      .then(() => {
+        if (!unmounted) load();
+      })
       .catch(() => {});
     return;
   }
@@ -565,16 +571,19 @@ async function syncInitialLocation() {
   locating.value = true;
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
+      if (unmounted) return;
       try {
         await loadAmap(['AMap.Geocoder']).catch(() => false);
+        if (unmounted) return;
         const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+        if (unmounted) return;
         await reportAndSave(gcj.lng, gcj.lat, true);
       } finally {
-        locating.value = false;
+        if (!unmounted) locating.value = false;
       }
     },
     () => {
-      locating.value = false;
+      if (!unmounted) locating.value = false;
     },
     { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
   );

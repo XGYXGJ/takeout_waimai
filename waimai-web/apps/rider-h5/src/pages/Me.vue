@@ -296,7 +296,7 @@ onUnmounted(() => {
 <style scoped>
 .me-page {
   min-height: 100vh;
-  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  padding-bottom: calc(132px + env(safe-area-inset-bottom));
   background: var(--rider-bg-page);
 }
 

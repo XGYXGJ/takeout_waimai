@@ -66,6 +66,33 @@ public class WebConfig implements WebMvcConfigurer {
         return exec;
     }
 
+    /** 最外层请求清理 Filter：兜底保证任何同步/异步/拦截器排除路径在归还 Tomcat 线程前均清空 UserContext */
+    @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<org.springframework.web.filter.OncePerRequestFilter> userContextCleanupFilter() {
+        var reg = new org.springframework.boot.web.servlet.FilterRegistrationBean<org.springframework.web.filter.OncePerRequestFilter>();
+        reg.setFilter(new org.springframework.web.filter.OncePerRequestFilter() {
+            @Override
+            protected boolean shouldNotFilterAsyncDispatch() {
+                return false;
+            }
+
+            @Override
+            protected void doFilterInternal(jakarta.servlet.http.HttpServletRequest req,
+                                            jakarta.servlet.http.HttpServletResponse res,
+                                            jakarta.servlet.FilterChain chain)
+                    throws jakarta.servlet.ServletException, java.io.IOException {
+                try {
+                    chain.doFilter(req, res);
+                } finally {
+                    com.waimai.common.context.UserContext.clear();
+                }
+            }
+        });
+        reg.addUrlPatterns("/*");
+        reg.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE);
+        return reg;
+    }
+
     /** 全平台行为日志独立有界线程池（满队列静默丢弃），避免高峰期日志写库挤压业务异步任务 */
     @Bean("platformLogExecutor")
     public ThreadPoolTaskExecutor platformLogExecutor() {

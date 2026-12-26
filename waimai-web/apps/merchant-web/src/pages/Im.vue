@@ -264,32 +264,32 @@
         </el-select>
 
         <el-table :data="tickets" border size="small" v-loading="loadingTickets" empty-text="该状态下暂无工单">
-          <el-table-column prop="id" label="工单号" width="80" />
-          <el-table-column label="类型" width="96">
+          <el-table-column prop="id" label="工单号" width="68" />
+          <el-table-column label="类型" width="84">
             <template #default="{ row }">{{ ticketTypeText(row) }}</template>
           </el-table-column>
-          <el-table-column label="金额" width="90">
+          <el-table-column label="金额" width="78" align="right">
             <template #default="{ row }"><span class="price-num">¥{{ row.amount }}</span></template>
           </el-table-column>
-          <el-table-column prop="reason" label="原因" min-width="180" show-overflow-tooltip />
-          <el-table-column label="凭证" width="110">
+          <el-table-column prop="reason" label="原因" min-width="150" show-overflow-tooltip />
+          <el-table-column label="凭证" width="70" align="center">
             <template #default="{ row }">
               <el-image
                 v-if="(row.images || []).length" :src="row.images[0]" :preview-src-list="row.images"
-                style="width: 40px; height: 40px" fit="cover" />
+                style="width: 36px; height: 36px; border-radius: 4px" fit="cover" />
               <span v-else>—</span>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="90">
+          <el-table-column label="状态" width="80">
             <template #default="{ row }">
               <el-tag size="small" :type="tagType(row.status)">{{ row.statusText }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="merchantReply" label="处理意见" min-width="140" show-overflow-tooltip />
-          <el-table-column label="申请时间" width="160">
+          <el-table-column prop="merchantReply" label="处理意见" min-width="120" show-overflow-tooltip />
+          <el-table-column label="申请时间" width="142" show-overflow-tooltip>
             <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="200" fixed="right">
+          <el-table-column label="操作" width="182" fixed="right">
             <template #default="{ row }">
               <el-button
                 size="small"
@@ -408,9 +408,10 @@ const filteredSessions = computed(() => {
   });
 });
 
-const pendingCount = computed(
-  () => tickets.value.filter((t) => t.status === 'PENDING').length,
-);
+const pendingCount = computed(() => {
+  const source = allTicketsLoaded.value ? allTickets.value : tickets.value;
+  return source.filter((t) => t.status === 'PENDING').length;
+});
 
 const hasTicket = computed(() =>
   messages.value.some((m) => m.msgType === 'TICKET'),
@@ -936,13 +937,13 @@ onUnmounted(() => {
 }
 
 .sl-tag--rider {
-  background: #eef9f2;
-  color: #1b7f4c;
+  background: rgba(36, 180, 90, 0.14);
+  color: #1f8a4c;
 }
 
 .sl-tag--closed {
-  background: #f2f2f7;
-  color: #8e8e93;
+  background: var(--app-bg-subtle);
+  color: var(--app-text-tertiary);
 }
 
 .sl-bottom {
@@ -1154,6 +1155,27 @@ onUnmounted(() => {
   padding-top: 8px;
   border-top: 1px solid var(--app-separator);
   color: var(--app-text-tertiary);
+}
+
+.tc-head :deep(.el-tag--warning) {
+  background: rgba(230, 126, 34, 0.14);
+  border-color: rgba(230, 126, 34, 0.36);
+  color: #b45309;
+  font-weight: 600;
+}
+
+.tc-head :deep(.el-tag--danger) {
+  background: rgba(220, 38, 38, 0.12);
+  border-color: rgba(220, 38, 38, 0.32);
+  color: #c81e1e;
+  font-weight: 600;
+}
+
+.tc-head :deep(.el-tag--info) {
+  background: var(--app-bg-subtle);
+  border-color: var(--app-separator-strong, var(--app-separator));
+  color: var(--app-text-secondary);
+  font-weight: 600;
 }
 
 .tc-reason {

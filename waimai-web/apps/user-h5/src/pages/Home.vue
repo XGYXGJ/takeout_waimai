@@ -835,10 +835,25 @@ function refreshLocation() {
   locate(true);
 }
 
+function onCartSummaryEvent(ev: Event) {
+  const detail = (ev as CustomEvent)?.detail;
+  if (detail && typeof detail.count === 'number') {
+    cartCount.value = Math.max(0, detail.count);
+  } else {
+    loadCartCount();
+  }
+}
+
+function onCartUpdatedEvent() {
+  loadCartCount();
+}
+
 onMounted(() => {
   unsubTheme = subscribeTheme(({ resolved }) => {
     resolvedTheme.value = resolved;
   });
+  window.addEventListener('waimai:cart-summary', onCartSummaryEvent);
+  window.addEventListener('waimai:cart-updated', onCartUpdatedEvent);
   nextTick(() => {
     if (sortSegRef.value) {
       sortDroplet = createLiquidDropletController({
@@ -872,6 +887,8 @@ onMounted(() => {
 let prefTimer: number | null = null;
 
 onUnmounted(() => {
+  window.removeEventListener('waimai:cart-summary', onCartSummaryEvent);
+  window.removeEventListener('waimai:cart-updated', onCartUpdatedEvent);
   if (prefTimer !== null) {
     clearTimeout(prefTimer);
     prefTimer = null;
@@ -2008,7 +2025,7 @@ onUnmounted(() => {
   .home {
     max-width: 1280px;
     margin: 0 auto;
-    padding-bottom: 48px;
+    padding-bottom: 88px;
   }
 
   .nav-float-wrap {

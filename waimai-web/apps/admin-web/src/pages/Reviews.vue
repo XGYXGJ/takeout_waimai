@@ -235,7 +235,10 @@ async function remove(row: any) {
   }
 }
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const data: any = await apiReviews({
@@ -245,13 +248,14 @@ async function load() {
       page: page.value,
       size: size.value,
     });
+    if (seq !== loadSeq) return;
     records.value = data?.records || [];
     total.value = Number(data?.total || 0);
     if (data?.stats) stats.value = data.stats;
   } catch (e: any) {
-    ElMessage.error(e?.message || '评价列表加载失败');
+    if (seq === loadSeq) ElMessage.error(e?.message || '评价列表加载失败');
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

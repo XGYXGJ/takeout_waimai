@@ -182,7 +182,7 @@
         @row-click="openDetail"
         empty-text="当前筛选条件下暂无订单"
       >
-        <el-table-column label="所属商户与店铺地址" min-width="220">
+        <el-table-column label="所属商户与店铺地址" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="shop-cell">
               <span class="shop-link">{{ row.shopName }}</span>
@@ -192,7 +192,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="点单人" width="150">
+        <el-table-column label="点单人" width="128" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="buyer-cell">
               <span class="buyer-name">{{ row.userNickname }}</span>
@@ -200,26 +200,26 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="下单时间" width="142">
+        <el-table-column label="下单时间" width="128">
           <template #default="{ row }">
             <span class="time-text tabular-nums">{{ fmtTime(row.createdAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="itemsSummary" label="所点菜品" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="orderNo" label="订单号" width="180" show-overflow-tooltip />
-        <el-table-column label="实付金额" width="105">
+        <el-table-column prop="itemsSummary" label="所点菜品" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="orderNo" label="订单号" width="148" show-overflow-tooltip />
+        <el-table-column label="实付" width="88" align="right">
           <template #default="{ row }">
             <span class="amt-text tabular-nums">¥{{ money(row.payAmount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="96">
+        <el-table-column label="状态" width="86">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTag(row.status)">
               {{ statusMap[row.status] || row.status }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="164" align="right" fixed="right">
+        <el-table-column label="操作" width="148" align="right" fixed="right">
           <template #default="{ row }">
             <div class="row-actions" @click.stop>
               <el-button size="small" plain @click="openDetail(row)">详情</el-button>
@@ -561,7 +561,10 @@ function onPage(p: number) {
   load();
 }
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const data: any = await apiOrders({
@@ -573,6 +576,7 @@ async function load() {
       page: page.value,
       size: pageSize.value,
     });
+    if (seq !== loadSeq) return;
     records.value = data?.records || [];
     groups.value = data?.groups || [];
     total.value = Number(data?.total || 0);
@@ -580,9 +584,9 @@ async function load() {
       merchantOptions.value = data.merchantOptions;
     }
   } catch (e: any) {
-    ElMessage.error(e?.message || '订单列表加载失败');
+    if (seq === loadSeq) ElMessage.error(e?.message || '订单列表加载失败');
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

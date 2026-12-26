@@ -437,8 +437,8 @@ async function reorder(o: any) {
   gap: 10px;
   padding: 10px 14px 8px;
   background: var(--wm-material-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
 }
 
 .order-list {

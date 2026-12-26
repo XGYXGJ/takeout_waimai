@@ -258,7 +258,12 @@ async function submit() {
   }
 }
 
+const actingId = ref<number | null>(null);
+let loadSeq = 0;
+
 async function toggleStatus(row: any) {
+  if (actingId.value !== null) return;
+  actingId.value = row.id;
   const next = row.status === 1 ? 0 : 1;
   try {
     await apiAnnouncementStatus(row.id, next);
@@ -266,10 +271,13 @@ async function toggleStatus(row: any) {
     await load();
   } catch (e: any) {
     ElMessage.error(e?.message || '操作失败');
+  } finally {
+    actingId.value = null;
   }
 }
 
 async function remove(row: any) {
+  if (actingId.value !== null) return;
   try {
     await ElMessageBox.confirm(`确定删除公告「${row.title}」吗？删除后三端将不再展示。`, '删除确认', {
       type: 'warning',
@@ -277,16 +285,20 @@ async function remove(row: any) {
   } catch {
     return;
   }
+  actingId.value = row.id;
   try {
     await apiDeleteAnnouncement(row.id);
     ElMessage.success('已删除');
     await load();
   } catch (e: any) {
     ElMessage.error(e?.message || '删除失败');
+  } finally {
+    actingId.value = null;
   }
 }
 
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const data: any = await apiAnnouncements({
@@ -297,12 +309,13 @@ async function load() {
       page: page.value,
       size: size.value,
     });
+    if (seq !== loadSeq) return;
     records.value = data?.records || [];
     total.value = Number(data?.total || 0);
   } catch (e: any) {
-    ElMessage.error(e?.message || '加载公告列表失败');
+    if (seq === loadSeq) ElMessage.error(e?.message || '加载公告列表失败');
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

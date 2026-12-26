@@ -347,7 +347,8 @@ function statusTagType(s?: string): any {
 function shortTime(v?: string): string {
   if (!v) return '';
   const full = formatDateTime(v);
-  return full ? full.slice(5, 16) : '';
+  if (!full) return '';
+  return full.replace(/^\d{4}-/, '').slice(0, 11);
 }
 
 function stepDesc(targetStatus: string): string {

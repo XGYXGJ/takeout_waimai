@@ -360,10 +360,10 @@ public class PlatformLogService {
         return (phone != null && !phone.isBlank()) ? (nick + " (" + phone + ")") : nick;
     }
 
-    /** 手机号中间星号脱敏，避免日志表与 CSV 导出暴露完整明文手机号 */
+    /** 手机号中间星号脱敏（自动剥离空格、连字符与 +86 前缀），避免日志表与 CSV 导出暴露完整明文手机号 */
     public static String maskPhone(String raw) {
         if (raw == null || raw.isBlank()) return null;
-        String clean = raw.replaceAll("[\\s-]+", "");
+        String clean = raw.replaceAll("[\\s-]+", "").replaceFirst("^\\+?86", "");
         if (clean.length() >= 11) {
             return clean.substring(0, 3) + "****" + clean.substring(clean.length() - 4);
         }

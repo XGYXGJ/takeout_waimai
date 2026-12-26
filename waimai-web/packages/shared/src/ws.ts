@@ -141,15 +141,25 @@ export class WsClient {
     const sock = new WebSocket(this.buildWsUrl(token));
     this.ws = sock;
     sock.onmessage = (e) => {
+      let msg: WsMessage;
       try {
-        const msg = JSON.parse(e.data) as WsMessage;
-        if (msg.type === 'FORCE_LOGOUT') {
-          this.close();
-          forceLogoutToLogin(msg.reason || '账号已被管理员封禁，已强制退出登录');
-          return;
+        msg = JSON.parse(e.data) as WsMessage;
+      } catch {
+        return;
+      }
+      if (msg.type === 'FORCE_LOGOUT') {
+        this.close();
+        forceLogoutToLogin(msg.reason || '账号已被管理员封禁，已强制退出登录');
+        return;
+      }
+      const list = Array.from(this.handlers.get(msg.type) || []);
+      for (const h of list) {
+        try {
+          h(msg);
+        } catch (err) {
+          console.error('[ws] handler error:', msg.type, err);
         }
-        (this.handlers.get(msg.type) || []).forEach((h) => h(msg));
-      } catch {}
+      }
     };
     sock.onopen = () => {
       if (this.ws !== sock) return;

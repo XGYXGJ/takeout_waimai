@@ -477,7 +477,7 @@ class DeepAuditSecurityAndMoneyFixTest {
         acc.setBalance(BigDecimal.ZERO);
         acc.setFrozenBalance(new BigDecimal("10.00"));
 
-        when(imSvc.isTicketWithinOrderRefundCap(77L, new BigDecimal("50.00"))).thenReturn(true);
+        when(imSvc.lockOrderAndCheckTicketRefundCap(77L, new BigDecimal("50.00"))).thenReturn(true);
         when(walletTradeMapper.selectOne(any())).thenReturn(trade);
         when(paymentClient.verifyNotify("WT202612219001", null)).thenReturn(true);
         when(walletTradeMapper.update(isNull(), any())).thenReturn(1);

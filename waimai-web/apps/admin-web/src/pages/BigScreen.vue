@@ -220,11 +220,33 @@ function renderTrend(trend: any[]) {
   });
 }
 
+const SOURCE_LABELS: Record<string, string> = {
+  USERCF: '猜你喜欢',
+  ITEMCF: '相似推荐',
+  RECENT: '最近常点',
+  HOT: '热门爆款',
+  GEO: '附近好店',
+  TAG: '口味匹配',
+  HOME_HALL: '首页推荐',
+  STAR_HALL: '本周星选',
+  SEARCH: '搜索发现',
+  SEARCH_AD: '搜索推广',
+  RECOMMEND: '每日推荐',
+  AI_CHAT: 'AI 客服',
+  DIRECT: '直接进店',
+  OTHER: '其他渠道',
+};
+
+function labelSource(raw?: string): string {
+  const key = String(raw || '').trim().toUpperCase();
+  return SOURCE_LABELS[key] || (raw ? String(raw) : '其他渠道');
+}
+
 function renderSources(list: any[]) {
   if (!sourceRef.value) return;
   if (!sourceChart) sourceChart = echarts.init(sourceRef.value);
   const data = list.map((x: any) => ({
-    name: x.source || x.name || 'OTHER',
+    name: labelSource(x.source || x.name),
     value: Number(x.cnt ?? x.count ?? x.value ?? 0),
   }));
   sourceChart.setOption({

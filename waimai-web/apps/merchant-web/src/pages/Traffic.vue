@@ -293,6 +293,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import * as echarts from 'echarts';
 import { ElMessage } from 'element-plus';
+import { subscribeTheme } from '@waimai/shared';
 import { apiTrafficOverview } from '@/api';
 
 const days = ref(7);
@@ -300,6 +301,7 @@ const loading = ref(false);
 const overview = ref<any>({});
 const trendRef = ref<HTMLElement | null>(null);
 let chart: echarts.ECharts | null = null;
+let unsubTheme: (() => void) | null = null;
 
 const FUNNEL_COLORS = ['#ff9500', '#ff6a00', '#007aff', '#24b45a'];
 const SOURCE_COLORS: Record<string, string> = {
@@ -440,9 +442,14 @@ async function load() {
 onMounted(() => {
   load();
   window.addEventListener('resize', onResize);
+  unsubTheme = subscribeTheme(() => {
+    renderChart();
+  });
 });
 
 onUnmounted(() => {
+  unsubTheme?.();
+  unsubTheme = null;
   window.removeEventListener('resize', onResize);
   chart?.dispose();
   chart = null;

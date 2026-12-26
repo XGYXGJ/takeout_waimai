@@ -156,7 +156,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { formatDateTime } from '@waimai/shared';
 import { maskPersonName, maskPhoneNumber } from '@/utils/mask';
 
@@ -240,10 +240,16 @@ function formatTime(v?: string) {
   return formatDateTime(v);
 }
 
-const printNowText = computed(() => {
+function formatNowTimestamp(): string {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+const printNowText = ref(formatNowTimestamp());
+
+watch(() => props.order?.id, () => {
+  printNowText.value = formatNowTimestamp();
 });
 
 /** 根据订单号生成确定性伪 Code128 条形码（纯本地 SVG，零外链依赖，打印清晰锐利） */
@@ -645,6 +651,7 @@ function triggerPrint(onError?: (err: unknown) => void): boolean {
   const now = Date.now();
   if (now < printCooldownUntil) return false;
   printCooldownUntil = now + 900;
+  printNowText.value = formatNowTimestamp();
 
   disposePrintResources();
   const html = buildPrintHtml();

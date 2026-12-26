@@ -224,9 +224,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
+import { getSharedWs } from '@waimai/shared';
 import {
   apiAiHistory,
   apiImMarkAllRead,
@@ -397,7 +398,23 @@ async function loadAll() {
   }
 }
 
-onMounted(loadAll);
+let offImMsg: (() => void) | null = null;
+let unmounted = false;
+
+onMounted(() => {
+  unmounted = false;
+  loadAll();
+  const ws = getSharedWs();
+  offImMsg = ws.on('IM_MESSAGE', () => {
+    if (!unmounted) loadAll();
+  });
+});
+
+onUnmounted(() => {
+  unmounted = true;
+  offImMsg?.();
+  offImMsg = null;
+});
 </script>
 
 <style scoped>

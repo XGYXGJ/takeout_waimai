@@ -90,7 +90,13 @@ public class PaymentService {
                             .eq("id", p.getId())
                             .eq("status", "CREATED"));
             if (closed == 0) {
-                Payment latest = paymentMapper.selectById(p.getId());
+                // 使用 FOR UPDATE 当前读，避免 REPEATABLE READ 下快照读看不到并发回调已提交的 SUCCESS
+                Payment latest = paymentMapper.selectOne(new QueryWrapper<Payment>()
+                        .eq("id", p.getId())
+                        .last("FOR UPDATE"));
+                if (latest == null) {
+                    latest = paymentMapper.selectById(p.getId());
+                }
                 if (latest != null && "SUCCESS".equals(latest.getStatus())) {
                     log.info("[Pay] 并发回调对方已成功，幂等返回 tradeNo={}", tradeNo);
                     return;

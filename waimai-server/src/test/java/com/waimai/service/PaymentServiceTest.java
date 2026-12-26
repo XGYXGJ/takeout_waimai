@@ -199,14 +199,13 @@ class PaymentServiceTest {
     @DisplayName("P1-2: 并发回调输家不得把已 SUCCESS 的支付单覆写为 CLOSED，应幂等返回")
     void handleNotify_concurrentWinnerAlreadySuccess_idempotentReturn() {
         Payment p = existingCreated();
-        when(paymentMapper.selectOne(any(QueryWrapper.class))).thenReturn(p);
+        Payment winner = existingCreated();
+        winner.setStatus("SUCCESS");
+        when(paymentMapper.selectOne(any(QueryWrapper.class))).thenReturn(p, winner);
         when(paymentClient.verifyNotify(TRADE_NO, null)).thenReturn(true);
         when(orderService.transit(ORDER_ID, "PENDING_PAYMENT", "PAID", "pay:" + TRADE_NO)).thenReturn(false);
         // 条件更新 WHERE id=? AND status='CREATED' 受影响行数为 0（已被并发胜者改为 SUCCESS）
         when(paymentMapper.update(isNull(), any())).thenReturn(0);
-        Payment winner = existingCreated();
-        winner.setStatus("SUCCESS");
-        when(paymentMapper.selectById(1L)).thenReturn(winner);
 
         assertDoesNotThrow(() -> paymentService.handleNotify(TRADE_NO));
         verify(paymentMapper, never()).updateById(any(Payment.class));

@@ -106,12 +106,12 @@
 
       <el-card class="table-card">
         <el-table :data="pfRows" v-loading="pfLoading" stripe empty-text="当前筛选条件下暂无平台行为日志">
-          <el-table-column label="时间" width="154">
+          <el-table-column label="时间" width="136">
             <template #default="{ row }">
               <span class="mono-dim tabular-nums">{{ formatDateTime(row.createdAt) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作人" min-width="190">
+          <el-table-column label="操作人" width="156" show-overflow-tooltip>
             <template #default="{ row }">
               <div class="actor-cell">
                 <el-tag size="small" :type="roleTagType(row.actorRole)" effect="light">
@@ -121,19 +121,19 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="业务模块" width="106">
+          <el-table-column label="模块" width="84">
             <template #default="{ row }">
               <el-tag size="small" :type="moduleTagType(row.module)" effect="plain">
                 {{ MODULE_LABELS[row.module] || row.module }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="点击 / 操作详情" min-width="260" show-overflow-tooltip>
+          <el-table-column label="点击 / 操作详情" min-width="195" show-overflow-tooltip>
             <template #default="{ row }">
               <div class="summary-text">{{ row.summary }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="接口与耗时" min-width="195" show-overflow-tooltip>
+          <el-table-column label="接口与耗时" min-width="160" show-overflow-tooltip>
             <template #default="{ row }">
               <div class="endpoint-cell tabular-nums">
                 <span class="http-method" :class="'m-' + String(row.method || 'GET').toLowerCase()">
@@ -144,14 +144,14 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="结果" width="76" align="center">
+          <el-table-column label="结果" width="66" align="center">
             <template #default="{ row }">
               <el-tag size="small" :type="(row.statusCode || 200) < 400 ? 'success' : 'danger'">
                 {{ (row.statusCode || 200) < 400 ? '成功' : row.statusCode }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="ip" label="来源 IP" width="128" show-overflow-tooltip>
+          <el-table-column prop="ip" label="来源 IP" width="114" show-overflow-tooltip>
             <template #default="{ row }">
               <span v-if="row.ip" class="mono-dim tabular-nums">{{ row.ip }}</span>
               <el-tooltip v-else content="由历史埋点/行为表自动回填（原表未采集 IP）；实时新操作均会自动记录来源 IP" placement="top">

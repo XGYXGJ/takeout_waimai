@@ -439,6 +439,10 @@ public class AdminService {
     }
 
     public void auditRider(Long id, boolean pass) {
+        auditRider(id, pass, null);
+    }
+
+    public void auditRider(Long id, boolean pass, String remark) {
         Rider r = riderMapper.selectById(id);
         if (r == null) throw new BizException("骑手不存在");
         r.setAuditStatus(pass ? 1 : 2);
@@ -446,11 +450,16 @@ public class AdminService {
             r.setWorkStatus(0); // 驳回资质时强制切回休息态
         }
         riderMapper.updateById(r);
+        String cleanRemark = (remark == null || remark.isBlank()) ? null : remark.trim();
         if (!pass && r.getUserId() != null) {
             tokenBlacklistService.revokeUserImmediately(r.getUserId());
-            com.waimai.websocket.WaimaiWsHandler.kickUser(r.getUserId(), "骑手资质已被驳回，已强制退出登录");
+            String kickMsg = cleanRemark != null
+                    ? ("骑手资质已被驳回（" + cleanRemark + "），已强制退出登录")
+                    : "骑手资质已被驳回，已强制退出登录";
+            com.waimai.websocket.WaimaiWsHandler.kickUser(r.getUserId(), kickMsg);
         }
-        operationLogService.record("AUDIT_RIDER", "RIDER", id, pass ? "审核通过" : "审核驳回");
+        String detail = pass ? "审核通过" : ("审核驳回" + (cleanRemark != null ? "：" + cleanRemark : ""));
+        operationLogService.record("AUDIT_RIDER", "RIDER", id, detail);
     }
 
     /* ---------- 用户 ---------- */

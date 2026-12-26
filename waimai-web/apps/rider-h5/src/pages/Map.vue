@@ -273,9 +273,11 @@ let selfLat: number | null = null;
 /** 商家（取餐地址）坐标 */
 let shopLng: number | null = null;
 let shopLat: number | null = null;
+const shopCoord = ref<{ lng: number; lat: number } | null>(null);
 /** 顾客（收货地址）坐标 */
 let destLng: number | null = null;
 let destLat: number | null = null;
+const destCoord = ref<{ lng: number; lat: number } | null>(null);
 
 const savedLoc = ref(getSavedLocation());
 
@@ -287,8 +289,8 @@ const merchantInfo = computed(() => {
     shopName: m.shopName || order.value?.merchantName || '',
     address: m.address || '',
     phone: m.phone || '',
-    lng: shopLng,
-    lat: shopLat,
+    lng: shopCoord.value?.lng ?? null,
+    lat: shopCoord.value?.lat ?? null,
   };
 });
 
@@ -328,11 +330,11 @@ const routeSummary = computed(() => {
 });
 
 function hasShop() {
-  return shopLng != null && shopLat != null;
+  return shopCoord.value != null || (shopLng != null && shopLat != null);
 }
 
 function hasDest() {
-  return destLng != null && destLat != null;
+  return destCoord.value != null || (destLng != null && destLat != null);
 }
 
 function formatMeters(m?: number) {
@@ -650,12 +652,16 @@ function stopSimulate() {
   }
 }
 
-function startRealGps() {
-  stopSimulate();
+function stopRealGps() {
   if (geoWatch != null) {
     navigator.geolocation.clearWatch(geoWatch);
     geoWatch = null;
   }
+}
+
+function startRealGps() {
+  stopSimulate();
+  stopRealGps();
   if (!navigator.geolocation) {
     statusText.value = '浏览器不支持定位，请使用模拟骑行';
     simulate.value = true;
@@ -719,6 +725,7 @@ async function doDeliver() {
     await apiDeliver(orderId);
     showToast('已确认送达');
     stopSimulate();
+    stopRealGps();
     await loadOrder();
   } catch (e: any) {
     showToast(e?.message || '操作失败');
@@ -738,6 +745,7 @@ async function loadOrder() {
       if (Number.isFinite(mlng) && Number.isFinite(mlat) && mlng !== 0 && mlat !== 0) {
         shopLng = mlng;
         shopLat = mlat;
+        shopCoord.value = { lng: mlng, lat: mlat };
       }
     }
     const addr = data?.address;
@@ -747,6 +755,7 @@ async function loadOrder() {
       if (Number.isFinite(lng) && Number.isFinite(lat) && lng !== 0 && lat !== 0) {
         destLng = lng;
         destLat = lat;
+        destCoord.value = { lng, lat };
       }
     }
     return true;

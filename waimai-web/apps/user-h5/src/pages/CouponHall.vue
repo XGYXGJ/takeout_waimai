@@ -412,14 +412,14 @@ onMounted(load);
 }
 
 .coupon-left {
-  flex: 0 0 104px;
-  width: 104px;
+  flex: 0 0 88px;
+  width: 88px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 16px 8px;
+  padding: 14px 6px;
   background: linear-gradient(155deg, #ff5d47 0%, #ff3b30 100%);
   color: #fff;
 }
@@ -476,22 +476,25 @@ onMounted(load);
 .coupon-info {
   flex: 1;
   min-width: 0;
-  padding: 13px 12px;
+  padding: 12px 8px 12px 10px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .coupon-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .coupon-name {
   margin: 0;
-  font-size: 15px;
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--wm-text-1);
   overflow: hidden;
@@ -546,8 +549,9 @@ onMounted(load);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 11.5px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 11px;
   color: var(--wm-text-3);
 }
 
@@ -555,11 +559,14 @@ onMounted(load);
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  white-space: nowrap;
 }
 
 .coupon-remain {
   color: var(--wm-amber-text);
-  font-weight: 500;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -578,8 +585,8 @@ onMounted(load);
 
 .coupon-action {
   flex-shrink: 0;
-  width: 94px;
-  padding: 12px 10px 12px 4px;
+  width: 82px;
+  padding: 12px 8px 12px 2px;
   display: flex;
   flex-direction: column;
   align-items: center;

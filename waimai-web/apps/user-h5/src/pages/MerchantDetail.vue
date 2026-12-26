@@ -1209,7 +1209,7 @@ onMounted(load);
   display: flex;
   align-items: center;
   gap: 6px;
-  background: var(--wm-surface);
+  background: var(--wm-bg-card);
   border-radius: var(--wm-radius-md);
   border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);
@@ -1229,8 +1229,8 @@ onMounted(load);
   font-size: var(--wm-font-md);
   font-weight: 500;
   cursor: pointer;
-  transition: background var(--wm-duration-fast) var(--wm-ease-out),
-              color var(--wm-duration-fast) var(--wm-ease-out);
+  transition: background var(--wm-t-fast) var(--wm-ease),
+              color var(--wm-t-fast) var(--wm-ease);
 }
 
 .subnav-tab.active {
@@ -1256,11 +1256,11 @@ onMounted(load);
 
 .dish--clickable {
   cursor: pointer;
-  transition: background var(--wm-duration-fast) var(--wm-ease-out);
+  transition: background var(--wm-t-fast) var(--wm-ease);
 }
 
 .dish--clickable:active {
-  background: var(--wm-bg-subtle);
+  background: var(--wm-bg-fill);
 }
 
 .dish-detail-hint {
@@ -1277,7 +1277,7 @@ onMounted(load);
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: var(--wm-surface);
+  background: var(--wm-bg-card);
   border-radius: var(--wm-radius-lg);
   border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);
@@ -1285,7 +1285,7 @@ onMounted(load);
 }
 
 .reviews-entry:active {
-  background: var(--wm-bg-subtle);
+  background: var(--wm-bg-fill);
 }
 
 .re-left {

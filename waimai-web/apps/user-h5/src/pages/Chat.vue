@@ -236,9 +236,13 @@ let activeAbortController: AbortController | null = null;
 
 async function scrollToBottom() {
   await nextTick();
-  if (chatBodyRef.value) {
-    chatBodyRef.value.scrollTop = chatBodyRef.value.scrollHeight;
-  }
+  const scroll = () => {
+    if (chatBodyRef.value) {
+      chatBodyRef.value.scrollTop = chatBodyRef.value.scrollHeight;
+    }
+  };
+  scroll();
+  requestAnimationFrame(scroll);
 }
 
 function sendQuick(text: string) {
@@ -319,6 +323,7 @@ async function send() {
           }
           reactiveMsg.streaming = false;
           reactiveMsg.statusText = '';
+          scrollToBottom();
         },
         onError: (msg) => {
           receivedError = true;
@@ -503,7 +508,7 @@ onUnmounted(() => {
 .stream-status-foot {
   margin-top: 6px;
   font-size: 11px;
-  color: #969799;
+  color: var(--wm-text-3);
 }
 
 .chat-nav-right {

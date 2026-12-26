@@ -375,9 +375,7 @@ async function search() {
   searchedKeyword.value = k;
   searching.value = true;
   apiSaveSearch(k).catch(() => {});
-  if (!history.value.includes(k)) {
-    history.value = [k, ...history.value].slice(0, 10);
-  }
+  history.value = [k, ...history.value.filter((x) => x !== k)].slice(0, 10);
   const loc = getSavedLocation();
   try {
     const m: any = await apiMerchantList({ keyword: k, sort: sortType.value, lng: loc?.lng, lat: loc?.lat });
@@ -399,7 +397,9 @@ async function search() {
 onMounted(async () => {
   try {
     const data: any = await apiSearchHistory();
-    history.value = (data.records || []).map((h: any) => h.keyword).filter(Boolean);
+    history.value = Array.from(
+      new Set((data.records || []).map((h: any) => String(h?.keyword || '').trim()).filter(Boolean))
+    ).slice(0, 10);
   } catch {}
   if (keyword.value.trim()) search();
 });
@@ -422,8 +422,8 @@ onMounted(async () => {
   gap: 8px;
   padding: 10px 12px;
   background: var(--wm-material-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
   border-bottom: 0.5px solid var(--wm-border);
 }
 
@@ -850,7 +850,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background-color: #f3f4f6;
+  background-color: var(--wm-bg-fill);
 }
 
 .mini-letter {

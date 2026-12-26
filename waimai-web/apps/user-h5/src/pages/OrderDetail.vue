@@ -27,7 +27,7 @@
       <!-- 取消/退款原因横幅（终态取消单不再展示误导性的正向 5 步时间线） -->
       <div
         v-if="order.status === 'CANCELLED' || order.status === 'REFUNDED'"
-        style="margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff5f5;color:#d93025;font-size:13px;"
+        style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--wm-danger-bg, rgba(255,59,48,0.12));color:var(--wm-danger, #ff3b30);font-size:13px;"
       >
         {{ order.cancelReason || (order.status === 'REFUNDED' ? '订单已原路退款，请留意支付账户到账通知' : '订单已取消') }}
       </div>

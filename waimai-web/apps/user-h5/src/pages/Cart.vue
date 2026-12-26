@@ -56,7 +56,8 @@
             button-size="22"
             :model-value="Number(it.quantity || 0)"
             :min="0"
-            :max="MAX_QTY"
+            :max="groupItemMax(it)"
+            :disabled="groupUpdatingKeys.has(itemKey(it))"
             @change="(v: any) => onGroupItemQtyChange(it, Number(v))"
           />
           <span class="ci-subtotal">¥{{ money(Number(it.price) * Number(it.quantity || 0)) }}</span>
@@ -889,20 +890,42 @@ function enterCheckout(mId: number) {
   router.push({ path: '/cart', query: { merchantId: String(mId) } });
 }
 
+const groupUpdatingKeys = ref<Set<string>>(new Set());
+
+function groupItemMax(it: any): number {
+  const stock = Number(it?.stock);
+  if (Number.isFinite(stock) && stock > 0) {
+    return Math.min(MAX_QTY, Math.max(stock, Number(it?.quantity || 0)));
+  }
+  return MAX_QTY;
+}
+
 async function onGroupItemQtyChange(it: any, v: number) {
-  const qty = Math.max(0, Math.min(Number(v) || 0, MAX_QTY));
+  const key = itemKey(it);
+  if (groupUpdatingKeys.value.has(key)) return;
+  const maxAllowed = groupItemMax(it);
+  const qty = Math.max(0, Math.min(Number(v) || 0, maxAllowed));
   if (qty === Number(it.quantity || 0)) return;
+  const nextSet = new Set(groupUpdatingKeys.value);
+  nextSet.add(key);
+  groupUpdatingKeys.value = nextSet;
   try {
     await apiCartUpdate(Number(it.dishId), qty, (it as any).specText);
+    if (unmounted) return;
     window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     const all: any = await apiCartList();
+    if (unmounted) return;
     cartGroups.value = all?.groups || [];
     // 若删减后只剩 0 或 1 家店，重新走 load() 确保结算页预览和地址状态完整初始化
     if (cartGroups.value.length <= 1) {
       await load();
     }
   } catch (e: any) {
-    showToast(e?.message || '修改数量失败');
+    if (!unmounted) showToast(e?.message || '修改数量失败');
+  } finally {
+    const doneSet = new Set(groupUpdatingKeys.value);
+    doneSet.delete(key);
+    groupUpdatingKeys.value = doneSet;
   }
 }
 
@@ -1018,7 +1041,11 @@ async function fetchPreview() {
   qtyMap.value = next;
 }
 
+let loadSeq = 0;
+let unmounted = false;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   // 切换店铺/视图时重置结算状态与坐标/费用快照，避免上一家店的地址/范围/优惠券串台
   items.value = [];
@@ -1040,6 +1067,7 @@ async function load() {
   clientToken.value = newToken();
   try {
     const [, allCart]: any[] = await Promise.all([loadAddresses(), apiCartList()]);
+    if (unmounted || seq !== loadSeq) return;
     const groups: CartMerchantGroup[] = allCart?.groups || [];
     cartGroups.value = groups;
 
@@ -1067,10 +1095,12 @@ async function load() {
 
     // 第 1 次拉取拿到商家坐标与配送半径，再严格筛选范围内地址（绝不默认选中超距地址）
     await fetchPreview();
+    if (unmounted || seq !== loadSeq) return;
     const changed = pickBestInRangeAddress();
     if (changed || (!selectedAddress.value && !inRange.value)) {
       if (selectedAddress.value) {
         await fetchPreview();
+        if (unmounted || seq !== loadSeq) return;
       } else {
         deliveryFee.value = 0;
         distanceKm.value = null;
@@ -1079,9 +1109,13 @@ async function load() {
     }
     await autoPickCoupon();
   } catch (e: any) {
-    showToast(e.message || '加载购物车失败');
+    if (!unmounted && seq === loadSeq) {
+      showToast(e.message || '加载购物车失败');
+    }
   } finally {
-    loading.value = false;
+    if (!unmounted && seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -1093,6 +1127,7 @@ watch(queryMerchantId, () => {
 
 onMounted(load);
 onUnmounted(() => {
+  unmounted = true;
   if (navTimer !== null) {
     clearTimeout(navTimer);
     navTimer = null;

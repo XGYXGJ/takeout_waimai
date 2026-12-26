@@ -322,14 +322,19 @@ function scheduleOrderDetailNav() {
   navTimer = window.setTimeout(() => {
     navTimer = null;
     if (!unmounted) router.replace(`/orders/${orderId}`);
-  }, 800);
+  }, 450);
 }
 
 function onPaid() {
   if (unmounted || paidHandled) return;
   paidHandled = true;
+  mockPaying.value = false;
+  paying.value = false;
   stopPolling();
+  stopTimer();
   showCashier.value = false;
+  invalid.value = true;
+  invalidText.value = '支付成功，正在跳转订单详情…';
   showToast('支付成功');
   scheduleOrderDetailNav();
 }
@@ -344,6 +349,14 @@ async function mockPayHere() {
     if (!unmounted) onPaid();
   } catch (e: any) {
     if (!unmounted) {
+      // 兜底核查真实支付状态：避免后端已完成支付而前端因偶发网络波动或重复回调误停在收银台
+      try {
+        const st: any = await apiPayStatus(orderId);
+        if (!unmounted && st?.status === 'SUCCESS') {
+          onPaid();
+          return;
+        }
+      } catch { /* ignore */ }
       showToast(e?.message || '模拟支付失败，请重试');
       if (showCashier.value && !paidHandled) startPolling();
     }

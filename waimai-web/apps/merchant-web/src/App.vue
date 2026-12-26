@@ -275,6 +275,7 @@ const NEW_ORDER_POPUP_MS = 5000;
 const newOrderPopups = ref<NewOrderPopupItem[]>([]);
 let popupSeq = 0;
 let paidBaselineReady = false;
+let baselineMaxPaidId = 0;
 const seenPaidOrderIds = new Set<number>();
 
 function computePickupNo(orderNo?: string, orderId?: number): string {
@@ -340,6 +341,7 @@ function resumeNewOrderPopup(uid: number) {
 function pushNewOrderPopup(payload: { orderId?: number; orderNo?: string; payAmount?: number | string | null }) {
   const oid = Number(payload.orderId || 0);
   if (oid > 0) {
+    if (oid > baselineMaxPaidId) baselineMaxPaidId = oid;
     if (seenPaidOrderIds.has(oid)) return;
     seenPaidOrderIds.add(oid);
     if (seenPaidOrderIds.size > 300) {
@@ -412,7 +414,7 @@ async function refreshBadges() {
     return;
   }
   const [ordRes, sessRes, tickRes] = await Promise.allSettled([
-    apiMerchantOrders('PAID', 1, 5),
+    apiMerchantOrders('PAID', 1, 20),
     apiImSessions(),
     apiImTickets('PENDING'),
   ]);
@@ -423,14 +425,18 @@ async function refreshBadges() {
     if (!paidBaselineReady) {
       records.forEach((r) => {
         const id = Number(r?.id || 0);
-        if (id > 0) seenPaidOrderIds.add(id);
+        if (id > 0) {
+          seenPaidOrderIds.add(id);
+          if (id > baselineMaxPaidId) baselineMaxPaidId = id;
+        }
       });
       paidBaselineReady = true;
     } else {
-      // 轮询兜底：若 WS 短暂断连错过推送，检测到未提醒过的新待接单同样右下角弹窗并同步无闪刷新订单列表
+      // 轮询兜底：仅对晚于当前最大基线 ID 且未提醒过的新待接单弹窗，避免积压超 5 笔时逐单接单误报旧单
       for (const r of records) {
         const id = Number(r?.id || 0);
-        if (id > 0 && !seenPaidOrderIds.has(id)) {
+        if (id > baselineMaxPaidId && !seenPaidOrderIds.has(id)) {
+          baselineMaxPaidId = id;
           const payload = { orderId: id, orderNo: r?.orderNo, payAmount: r?.payAmount };
           pushNewOrderPopup(payload);
           window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'NEW_ORDER', msg: payload } }));

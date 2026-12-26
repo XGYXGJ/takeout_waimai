@@ -51,7 +51,7 @@
         @row-click="openDetail"
         empty-text="暂无骑手数据"
       >
-        <el-table-column label="骑手" min-width="135">
+        <el-table-column label="骑手" min-width="115" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="rider-cell">
               <span class="mini-avatar">{{ (row.realName || '骑')[0] }}</span>
@@ -62,8 +62,8 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="phone" label="手机号" width="130" />
-        <el-table-column label="接单城市 / 片区" min-width="150" show-overflow-tooltip>
+        <el-table-column prop="phone" label="手机号" width="114" />
+        <el-table-column label="接单片区" min-width="115" show-overflow-tooltip>
           <template #default="{ row }">
             <el-tag v-if="row.city" size="small" effect="plain" type="primary">
               {{ row.serviceArea }}
@@ -71,49 +71,49 @@
             <span v-else class="muted-text">{{ row.serviceArea || '暂未接单' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="180">
+        <el-table-column label="状态" width="142">
           <template #default="{ row }">
             <el-tag size="small" :type="auditTag(row.auditStatus)">{{ auditText(row.auditStatus) }}</el-tag>
             <el-tag
               v-if="row.auditStatus === 1"
               size="small"
               :type="row.workStatus === 2 ? 'warning' : row.workStatus === 1 ? 'success' : 'info'"
-              style="margin-left: 6px"
+              style="margin-left: 4px"
             >
               {{ row.workStatus === 2 ? '配送中' : row.workStatus === 1 ? '空闲' : '休息' }}
             </el-tag>
-            <el-tag v-if="row.accountStatus === 0" size="small" type="danger" style="margin-left: 6px">已封禁</el-tag>
+            <el-tag v-if="row.accountStatus === 0" size="small" type="danger" style="margin-left: 4px">已封禁</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="今日 / 在途" width="105">
+        <el-table-column label="今日/在途" width="84" align="center">
           <template #default="{ row }">
             <span class="tabular-nums">{{ row.todayOrders || 0 }} / {{ row.activeOrders || 0 }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="累计送达 / 里程" width="145">
+        <el-table-column label="送达 / 里程" width="118">
           <template #default="{ row }">
             <div class="tabular-nums">
               <b>{{ row.totalDelivered || 0 }}</b> 单
-              <span class="muted-text" style="margin-left: 4px">{{ Number(row.totalDistanceKm || 0).toFixed(1) }}km</span>
+              <span class="muted-text" style="margin-left: 3px">{{ Number(row.totalDistanceKm || 0).toFixed(1) }}km</span>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="平均耗时" width="95">
+        <el-table-column label="均耗" width="74" align="center">
           <template #default="{ row }">
-            <span class="tabular-nums">{{ row.avgDeliveryMinutes != null ? (row.avgDeliveryMinutes + ' 分钟') : '—' }}</span>
+            <span class="tabular-nums">{{ row.avgDeliveryMinutes != null ? (row.avgDeliveryMinutes + '分') : '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="累计配送收入" width="120">
+        <el-table-column label="累计收入" width="96" align="right">
           <template #default="{ row }">
             <span class="tabular-nums" style="font-weight: 600; color: #28a745">¥{{ money(row.totalIncome) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="最近活跃" width="140">
+        <el-table-column label="最近活跃" width="114" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="muted-text tabular-nums">{{ fmtTime(row.lastActiveAt || row.createdAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="205" align="right" fixed="right">
+        <el-table-column label="操作" width="166" align="right" fixed="right">
           <template #default="{ row }">
             <el-button size="small" plain @click.stop="openDetail(row)">详情</el-button>
             <template v-if="row.auditStatus === 0">
@@ -212,7 +212,10 @@ async function audit(row: any, pass: boolean) {
   }
 }
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const auditParam = activeTab.value === 'all' ? undefined : Number(activeTab.value);
@@ -224,15 +227,16 @@ async function load() {
       page: page.value,
       size: size.value,
     });
+    if (seq !== loadSeq) return;
     records.value = data?.records || [];
     total.value = Number(data?.total || 0);
     if (Array.isArray(data?.cityOptions)) {
       cityOptions.value = data.cityOptions;
     }
   } catch (e: any) {
-    ElMessage.error(e?.message || '骑手列表加载失败');
+    if (seq === loadSeq) ElMessage.error(e?.message || '骑手列表加载失败');
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

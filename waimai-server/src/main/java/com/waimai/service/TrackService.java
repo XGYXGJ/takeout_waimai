@@ -141,8 +141,13 @@ public class TrackService {
         var set = redis.opsForZSet().rangeWithScores(key, 0, -1);
         if (set == null || set.isEmpty()) return 0;
 
-        // 本单起点：早于它的点属于上一单，不能算进本单
-        Orders order = ordersMapper.selectById(orderId);
+        // 对订单行加 FOR UPDATE 串行化同单并发归档，避免两个事务读到同一 lastArchivedAt 水位线导致轨迹点双写
+        Orders order = ordersMapper.selectOne(new QueryWrapper<Orders>()
+                .eq("id", orderId)
+                .last("FOR UPDATE"));
+        if (order == null) {
+            order = ordersMapper.selectById(orderId);
+        }
         long since = Math.max(lastArchivedAt(riderId, orderId), orderStartMs(order));
 
         List<RiderLocation> batch = new ArrayList<>();

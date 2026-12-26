@@ -50,15 +50,15 @@
         :title="runtime.message" />
 
       <el-table :data="models" v-loading="loading" row-key="id">
-        <el-table-column label="优先级" width="90" align="center">
+        <el-table-column label="序" width="56" align="center">
           <template #default="{ $index }">
-            <el-tag :type="$index === 0 ? 'success' : 'info'">{{ $index + 1 }}</el-tag>
+            <el-tag :type="$index === 0 ? 'success' : 'info'" size="small">{{ $index + 1 }}</el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column prop="name" label="名称" width="170" />
+        <el-table-column prop="name" label="名称" min-width="126" show-overflow-tooltip />
 
-        <el-table-column label="类型" width="120">
+        <el-table-column label="类型" width="94">
           <template #default="{ row }">
             <el-tag :type="providerTag(row.provider)" size="small">
               {{ providerLabel(row.provider) }}
@@ -66,65 +66,66 @@
           </template>
         </el-table-column>
 
-        <el-table-column prop="modelId" label="模型标识" width="200" />
+        <el-table-column prop="modelId" label="模型标识" min-width="148" show-overflow-tooltip />
 
-        <el-table-column label="密钥" width="110">
+        <el-table-column label="密钥" width="76" align="center">
           <template #default="{ row }">
             <el-tag v-if="row.provider !== 'openai'" type="success" size="small">免密钥</el-tag>
             <el-tag v-else :type="row.hasKey ? 'success' : 'warning'" size="small">
-              {{ row.hasKey ? '已配置' : '未填写' }}
+              {{ row.hasKey ? '已配' : '未填' }}
             </el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column label="启用" width="80" align="center">
+        <el-table-column label="启用" width="64" align="center">
           <template #default="{ row }">
             <el-switch
               :model-value="row.enabled === 1"
+              :disabled="actingId === row.id"
               @change="(v: boolean) => toggle(row, v)" />
           </template>
         </el-table-column>
 
-        <el-table-column label="排序" width="160">
+        <el-table-column label="排序" width="142">
           <template #default="{ row, $index }">
-            <el-button size="small" :disabled="$index === 0" @click="move(row, 'up')">上移</el-button>
-            <el-button size="small" :disabled="$index === 0" @click="move(row, 'top')">置顶</el-button>
+            <el-button size="small" link type="primary" :disabled="$index === 0 || actingId === row.id" @click="move(row, 'up')">上移</el-button>
+            <el-button size="small" link type="primary" :disabled="$index === 0 || actingId === row.id" @click="move(row, 'top')">置顶</el-button>
             <el-button
               size="small"
-              :disabled="$index === models.length - 1"
+              link
+              type="primary"
+              :disabled="$index === models.length - 1 || actingId === row.id"
               @click="move(row, 'down')">下移</el-button>
           </template>
         </el-table-column>
 
-        <el-table-column label="最近调用" width="150">
+        <el-table-column label="最近调用" width="96">
           <template #default="{ row }">
             <template v-if="statusOf(row)">
               <el-tag v-if="statusOf(row).ok" type="success" size="small">正常</el-tag>
               <el-tooltip v-else :content="statusOf(row).error || '调用失败'" placement="top">
                 <el-tag type="danger" size="small">
-                  失败{{ statusOf(row).cooldownSec ? ` · 冷却 ${statusOf(row).cooldownSec}s` : '' }}
+                  失败{{ statusOf(row).cooldownSec ? ` ${statusOf(row).cooldownSec}s` : '' }}
                 </el-tag>
               </el-tooltip>
             </template>
-            <span v-else style="color: #c0c4cc; font-size: 12px">未调用</span>
+            <span v-else style="color: var(--app-text-tertiary, #909399); font-size: 12px">未调用</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="220">
+        <el-table-column label="操作" width="176" align="right">
           <template #default="{ row }">
-            <el-button size="small" type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button size="small" type="success" :loading="row.__testing" @click="testRow(row)">
+            <el-button size="small" type="primary" link @click="openEdit(row)">编辑</el-button>
+            <el-button size="small" type="success" link :loading="row.__testing" @click="testRow(row)">
               测试
             </el-button>
             <el-popconfirm title="确定删除该模型？" @confirm="remove(row)">
               <template #reference>
-                <el-button size="small" type="danger">删除</el-button>
+                <el-button size="small" type="danger" link :disabled="actingId === row.id">删除</el-button>
               </template>
             </el-popconfirm>
           </template>
         </el-table-column>
-
-        <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip />
       </el-table>
     </el-card>
 
@@ -401,32 +402,46 @@ async function submit() {
   }
 }
 
+const actingId = ref<number | null>(null);
+
 async function toggle(row: any, val: boolean) {
+  if (actingId.value !== null) return;
+  actingId.value = row.id;
   try {
     await apiToggleAiModel(row.id, val ? 1 : 0);
     row.enabled = val ? 1 : 0;
     ElMessage.success(val ? '已启用' : '已禁用');
   } catch (e: any) {
     ElMessage.error(e.message || '操作失败');
+  } finally {
+    actingId.value = null;
   }
 }
 
 async function move(row: any, direction: string) {
+  if (actingId.value !== null) return;
+  actingId.value = row.id;
   try {
     await apiMoveAiModel(row.id, direction);
     await load();
   } catch (e: any) {
     ElMessage.error(e.message || '排序失败');
+  } finally {
+    actingId.value = null;
   }
 }
 
 async function remove(row: any) {
+  if (actingId.value !== null) return;
+  actingId.value = row.id;
   try {
     await apiDeleteAiModel(row.id);
     ElMessage.success('已删除');
     await load();
   } catch (e: any) {
     ElMessage.error(e.message || '删除失败');
+  } finally {
+    actingId.value = null;
   }
 }
 

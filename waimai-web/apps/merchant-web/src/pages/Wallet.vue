@@ -127,33 +127,33 @@
           </div>
 
           <el-table :data="ledgers" v-loading="loadingLedgers" stripe empty-text="暂无资金流水">
-            <el-table-column label="时间" width="165">
+            <el-table-column label="时间" width="148">
               <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
             </el-table-column>
-            <el-table-column label="类型" width="130">
+            <el-table-column label="类型" width="114">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.direction === 'IN' ? 'success' : 'warning'">
                   {{ row.bizTypeText }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="变动金额" width="125" align="right">
+            <el-table-column label="变动金额" width="110" align="right">
               <template #default="{ row }">
                 <span :class="row.direction === 'IN' ? 'amt-in' : 'amt-out'">
                   {{ row.direction === 'IN' ? '+' : '-' }}¥{{ money(row.amount) }}
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="变动前" width="110" align="right">
+            <el-table-column label="变动前" width="96" align="right">
               <template #default="{ row }">¥{{ money(row.balanceBefore) }}</template>
             </el-table-column>
-            <el-table-column label="变动后" width="110" align="right">
+            <el-table-column label="变动后" width="96" align="right">
               <template #default="{ row }"><strong>¥{{ money(row.balanceAfter) }}</strong></template>
             </el-table-column>
-            <el-table-column prop="refNo" label="关联单号" width="180" show-overflow-tooltip>
+            <el-table-column prop="refNo" label="关联单号" width="162" show-overflow-tooltip>
               <template #default="{ row }">{{ row.refNo || '—' }}</template>
             </el-table-column>
-            <el-table-column prop="remark" label="备注说明" min-width="200" show-overflow-tooltip />
+            <el-table-column prop="remark" label="备注说明" min-width="150" show-overflow-tooltip />
           </el-table>
 
           <div class="pager-wrap">

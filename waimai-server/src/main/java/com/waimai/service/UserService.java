@@ -260,16 +260,29 @@ public class UserService {
 
     public void saveSearch(Long userId, String keyword) {
         if (keyword == null || keyword.isBlank()) return;
+        String kw = keyword.trim();
+        if (kw.length() > 64) kw = kw.substring(0, 64);
+        // 去重置顶：先删同名旧记录再插新记录，避免搜索历史刷出重复标签
+        searchHistoryMapper.delete(new QueryWrapper<SearchHistory>()
+                .eq("user_id", userId).eq("keyword", kw));
         SearchHistory h = new SearchHistory();
         h.setUserId(userId);
-        h.setKeyword(keyword.trim());
+        h.setKeyword(kw);
         searchHistoryMapper.insert(h);
     }
 
     public Map<String, Object> searchHistory(Long userId) {
-        var list = searchHistoryMapper.selectList(new QueryWrapper<SearchHistory>()
-                .eq("user_id", userId).orderByDesc("created_at").last("limit 10"));
-        return Map.of("records", list);
+        var raw = searchHistoryMapper.selectList(new QueryWrapper<SearchHistory>()
+                .eq("user_id", userId).orderByDesc("created_at", "id").last("limit 30"));
+        Map<String, SearchHistory> dedup = new LinkedHashMap<>();
+        for (SearchHistory h : raw) {
+            if (h == null || h.getKeyword() == null) continue;
+            String k = h.getKeyword().trim();
+            if (k.isEmpty()) continue;
+            dedup.putIfAbsent(k, h);
+            if (dedup.size() >= 10) break;
+        }
+        return Map.of("records", new ArrayList<>(dedup.values()));
     }
 
     /* ---------- 行为埋点（推荐数据源） ---------- */

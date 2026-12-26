@@ -18,6 +18,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 })
 public class WaimaiApplication {
     public static void main(String[] args) {
+        // 固定 JVM 默认时区为东八区，避免部署在 UTC 容器时定时任务与 LocalDateTime.now() 产生 8 小时偏移
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Shanghai"));
         SpringApplication application = new SpringApplication(WaimaiApplication.class);
         // 依赖服务（Redis / RabbitMQ / AI）在容器 refresh 之前拉起，避免启动期的连接报错
         application.addListeners(new DependencyPreflight());
