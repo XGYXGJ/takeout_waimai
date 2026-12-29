@@ -115,12 +115,25 @@ public class ReviewService {
                 .filter(java.util.Objects::nonNull)
                 .collect(java.util.stream.Collectors.toMap(com.waimai.entity.User::getId, u -> u, (a, b) -> a));
 
+        java.util.Set<Long> orderIds = list.stream()
+                .map(Review::getOrderId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        Map<Long, Orders> orderMap = (ordersMapper == null || orderIds.isEmpty())
+                ? java.util.Collections.emptyMap()
+                : ordersMapper.selectBatchIds(orderIds).stream()
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toMap(Orders::getId, o -> o, (a, b) -> a));
+
         List<Map<String, Object>> records = new java.util.ArrayList<>(list.size());
         for (Review r : list) {
             com.waimai.entity.User u = r.getUserId() == null ? null : userMap.get(r.getUserId());
+            Orders ord = r.getOrderId() == null ? null : orderMap.get(r.getOrderId());
             Map<String, Object> vo = new LinkedHashMap<>();
             vo.put("id", r.getId());
             vo.put("orderId", r.getOrderId());
+            vo.put("orderNo", ord == null ? null : ord.getOrderNo());
+            vo.put("orderPayAmount", ord == null ? null : ord.getPayAmount());
             vo.put("userId", r.getUserId());
             vo.put("merchantId", r.getMerchantId());
             vo.put("rating", r.getRating());

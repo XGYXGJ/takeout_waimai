@@ -8,6 +8,7 @@
           <el-tag size="small" type="success" effect="plain">好评率 {{ goodRate }}%</el-tag>
           <el-tag size="small" type="info" effect="plain">共 {{ reviews.length }} 条</el-tag>
           <el-tag v-if="unrepliedCount > 0" size="small" type="danger" effect="plain">待回复 {{ unrepliedCount }} 条</el-tag>
+          <span class="rv-hint">点击任意评价行可展开完整详情卡片</span>
         </div>
         <div class="rv-head-right">
           <el-radio-group v-model="filterMode" size="small">
@@ -19,46 +20,164 @@
         </div>
       </div>
     </template>
-    <el-table :data="filteredReviews" v-loading="loading" empty-text="暂无符合条件的评价">
-      <el-table-column prop="rating" label="评分" width="84">
-        <template #default="{ row }">⭐ {{ row.rating }}</template>
+
+    <el-table
+      ref="tableRef"
+      :data="filteredReviews"
+      row-key="id"
+      :expand-row-keys="expandedRowKeys"
+      row-class-name="rv-clickable-row"
+      v-loading="loading"
+      empty-text="暂无符合条件的评价"
+      @row-click="onRowClick"
+      @expand-change="onExpandChange"
+    >
+      <!-- 行内展开：评价详情卡片（用户信息 + 完整评价信息 + 晒图 + 订单跳转 + 回复） -->
+      <el-table-column type="expand" width="42">
+        <template #default="{ row }">
+          <div class="rv-detail-card" @click.stop>
+            <div class="rdc-top">
+              <div class="rdc-user">
+                <div class="rdc-avatar">
+                  <img
+                    v-if="row.userAvatar"
+                    :src="resolveAssetUrl(row.userAvatar)"
+                    alt="用户头像"
+                    class="rdc-avatar-img"
+                  />
+                  <span v-else>{{ (row.userNickname || '客')[0] }}</span>
+                </div>
+                <div class="rdc-user-info">
+                  <div class="rdc-user-row">
+                    <span class="rdc-name">{{ row.userNickname || '匿名顾客' }}</span>
+                    <span v-if="row.userPhone" class="rdc-phone tabular-nums">{{ row.userPhone }}</span>
+                    <el-tag v-if="row.sentiment" size="small" :type="sentimentTagType(row.sentiment)" effect="plain">
+                      {{ sentimentText(row.sentiment) }}
+                    </el-tag>
+                  </div>
+                  <div class="rdc-meta-row tabular-nums">
+                    <el-rate :model-value="Number(row.rating || 5)" disabled size="small" />
+                    <span class="rdc-score">{{ Number(row.rating || 5).toFixed(1) }} 分</span>
+                    <span class="rdc-dot">·</span>
+                    <span>评价于 {{ formatDateTime(row.createdAt) }}</span>
+                    <template v-if="row.orderId">
+                      <span class="rdc-dot">·</span>
+                      <el-button
+                        size="small"
+                        type="primary"
+                        link
+                        @click="goOrderDetail(row.orderId)"
+                      >
+                        关联订单 {{ row.orderNo || `#${row.orderId}` }}
+                        <template v-if="row.orderPayAmount != null">（¥{{ Number(row.orderPayAmount).toFixed(2) }}）</template>
+                        →
+                      </el-button>
+                    </template>
+                  </div>
+                </div>
+              </div>
+
+              <div class="rdc-actions">
+                <el-button
+                  v-if="!row.reply"
+                  size="small"
+                  type="primary"
+                  :loading="replyingId === row.id"
+                  @click="reply(row)"
+                >
+                  回复此评价
+                </el-button>
+                <el-tag v-else size="small" type="success" effect="plain">已回复</el-tag>
+              </div>
+            </div>
+
+            <div class="rdc-body">
+              <div class="rdc-section-label">评价内容</div>
+              <p class="rdc-content">{{ row.content || '该用户未填写文字评价' }}</p>
+
+              <div v-if="parseImages(row.images).length" class="rdc-gallery">
+                <el-image
+                  v-for="(img, idx) in parseImages(row.images)"
+                  :key="idx"
+                  :src="resolveAssetUrl(img)"
+                  :preview-src-list="parseImages(row.images).map(resolveAssetUrl)"
+                  :initial-index="idx"
+                  preview-teleported
+                  class="rdc-img"
+                  fit="cover"
+                />
+              </div>
+
+              <div v-if="row.reply" class="rdc-reply-box">
+                <span class="rdc-reply-label">商家回复：</span>
+                <span class="rdc-reply-text">{{ row.reply }}</span>
+              </div>
+            </div>
+          </div>
+        </template>
+      </el-table-column>
+
+      <el-table-column label="评价人" width="148">
+        <template #default="{ row }">
+          <div class="rv-user-cell">
+            <span class="rv-user-name">{{ row.userNickname || '匿名顾客' }}</span>
+            <span v-if="row.userPhone" class="rv-user-phone tabular-nums">{{ row.userPhone }}</span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="rating" label="评分" width="82">
+        <template #default="{ row }"><span class="tabular-nums rv-star">★ {{ row.rating }}</span></template>
       </el-table-column>
       <el-table-column prop="content" label="评价内容" min-width="200" show-overflow-tooltip />
-      <el-table-column label="晒图" width="130">
+      <el-table-column label="晒图" width="118">
         <template #default="{ row }">
-          <div v-if="parseImages(row.images).length" class="rv-imgs">
+          <div v-if="parseImages(row.images).length" class="rv-imgs" @click.stop>
             <el-image
               v-for="(img, idx) in parseImages(row.images).slice(0, 3)"
               :key="idx"
-              :src="img"
-              :preview-src-list="parseImages(row.images)"
+              :src="resolveAssetUrl(img)"
+              :preview-src-list="parseImages(row.images).map(resolveAssetUrl)"
               :initial-index="idx"
               preview-teleported
               class="rv-thumb"
               fit="cover"
             />
           </div>
-          <span v-else style="color: #c0c4cc">—</span>
+          <span v-else class="rv-muted">—</span>
         </template>
       </el-table-column>
-      <el-table-column label="情感" width="90">
+      <el-table-column label="情感" width="82">
         <template #default="{ row }">
-          <el-tag v-if="row.sentiment" size="small" :type="row.sentiment === 'NEG' ? 'danger' : row.sentiment === 'POS' ? 'success' : 'info'">
+          <el-tag v-if="row.sentiment" size="small" :type="sentimentTagType(row.sentiment)">
             {{ sentimentText(row.sentiment) }}
           </el-tag>
-          <span v-else>—</span>
+          <span v-else class="rv-muted">—</span>
         </template>
       </el-table-column>
-      <el-table-column prop="reply" label="商家回复" min-width="160" show-overflow-tooltip>
+      <el-table-column prop="reply" label="商家回复" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">{{ row.reply || '—' }}</template>
       </el-table-column>
-      <el-table-column label="评价时间" width="160">
-        <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+      <el-table-column label="评价时间" width="148">
+        <template #default="{ row }"><span class="tabular-nums rv-muted">{{ formatDateTime(row.createdAt) }}</span></template>
       </el-table-column>
-      <el-table-column label="操作" width="100" fixed="right">
+      <el-table-column label="操作" width="144" fixed="right" align="right">
         <template #default="{ row }">
-          <el-button v-if="!row.reply" size="small" type="primary" plain :loading="replyingId === row.id" @click="reply(row)">回复</el-button>
-          <el-tag v-else size="small" type="info" effect="plain">已回复</el-tag>
+          <div class="rv-row-ops" @click.stop>
+            <el-button size="small" link type="primary" @click="toggleExpand(row)">
+              {{ isExpanded(row.id) ? '收起' : '详情' }}
+            </el-button>
+            <el-button
+              v-if="!row.reply"
+              size="small"
+              type="primary"
+              plain
+              :loading="replyingId === row.id"
+              @click="reply(row)"
+            >
+              回复
+            </el-button>
+            <el-tag v-else size="small" type="info" effect="plain">已回复</el-tag>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -67,14 +186,18 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { formatDateTime } from '@waimai/shared';
+import { formatDateTime, resolveAssetUrl } from '@waimai/shared';
 import { apiShopInfo, apiMerchantReviews, apiReplyReview } from '@/api';
 
+const router = useRouter();
+const tableRef = ref<any>(null);
 const reviews = ref<any[]>([]);
 const loading = ref(false);
 const filterMode = ref<'all' | 'unreplied' | 'neg'>('all');
 const replyingId = ref<number | null>(null);
+const expandedRowKeys = ref<Array<number | string>>([]);
 
 const avgRating = computed(() => {
   if (!reviews.value.length) return '5.0';
@@ -96,6 +219,32 @@ const filteredReviews = computed(() => {
   return reviews.value;
 });
 
+function isExpanded(id: number | string) {
+  return expandedRowKeys.value.includes(id);
+}
+
+function toggleExpand(row: any) {
+  const id = row?.id;
+  if (id == null) return;
+  if (isExpanded(id)) {
+    expandedRowKeys.value = expandedRowKeys.value.filter((k) => k !== id);
+  } else {
+    expandedRowKeys.value = [...expandedRowKeys.value, id];
+  }
+}
+
+function onRowClick(row: any) {
+  toggleExpand(row);
+}
+
+function onExpandChange(_row: any, expandedRows: any[]) {
+  expandedRowKeys.value = (expandedRows || []).map((r) => r.id).filter((id) => id != null);
+}
+
+function goOrderDetail(orderId: number) {
+  router.push(`/orders/${orderId}`);
+}
+
 function parseImages(raw: any): string[] {
   if (!raw) return [];
   if (Array.isArray(raw)) return raw.filter(Boolean);
@@ -107,7 +256,14 @@ function parseImages(raw: any): string[] {
 }
 
 function sentimentText(s: string) {
-  return { POS: '好评', NEU: '中性', NEG: '差评' }[s] || s;
+  return ({ POS: '好评', POSITIVE: '好评', NEU: '中性', NEUTRAL: '中性', NEG: '差评', NEGATIVE: '差评' } as Record<string, string>)[String(s || '').toUpperCase()] || s;
+}
+
+function sentimentTagType(s: string): any {
+  const u = String(s || '').toUpperCase();
+  if (u === 'NEG' || u === 'NEGATIVE') return 'danger';
+  if (u === 'POS' || u === 'POSITIVE') return 'success';
+  return 'info';
 }
 
 async function reply(row: any) {
@@ -169,6 +325,28 @@ onMounted(load);
   font-weight: 600;
   margin-right: 4px;
 }
+.rv-hint {
+  font-size: 12px;
+  color: var(--app-text-tertiary);
+}
+.rv-user-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rv-user-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+}
+.rv-user-phone {
+  font-size: 11.5px;
+  color: var(--app-text-tertiary);
+}
+.rv-star {
+  font-weight: 600;
+  color: #ff9500;
+}
 .rv-imgs {
   display: flex;
   gap: 4px;
@@ -177,5 +355,147 @@ onMounted(load);
   width: 34px;
   height: 34px;
   border-radius: 6px;
+}
+.rv-muted {
+  color: var(--app-text-tertiary);
+  font-size: 12px;
+}
+.rv-row-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- 展开后的评价详情卡片 ---------- */
+.rv-detail-card {
+  margin: 6px 14px 10px 44px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--app-bg-subtle);
+  border: 1px solid var(--app-separator);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rdc-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--app-separator);
+}
+.rdc-user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.rdc-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+  font-size: 15px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 1px solid var(--app-separator);
+}
+.rdc-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rdc-user-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.rdc-user-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rdc-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+}
+.rdc-phone {
+  font-size: 12.5px;
+  color: var(--app-text-secondary);
+}
+.rdc-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--app-text-tertiary);
+}
+.rdc-score {
+  font-weight: 700;
+  color: #ff9500;
+}
+.rdc-dot {
+  opacity: 0.6;
+}
+.rdc-actions {
+  flex-shrink: 0;
+}
+.rdc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rdc-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-tertiary);
+}
+.rdc-content {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--app-text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rdc-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rdc-img {
+  width: 78px;
+  height: 78px;
+  border-radius: 8px;
+  border: 1px solid var(--app-separator);
+}
+.rdc-reply-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--app-text-secondary);
+}
+.rdc-reply-label {
+  font-weight: 600;
+  color: var(--app-accent);
+}
+</style>
+
+<style>
+.el-table .rv-clickable-row {
+  cursor: pointer;
 }
 </style>
