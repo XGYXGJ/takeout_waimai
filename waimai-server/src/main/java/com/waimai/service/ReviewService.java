@@ -34,6 +34,9 @@ public class ReviewService {
     private final MerchantService merchantService;
     private final MerchantMapper merchantMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.mapper.UserMapper userMapper;
+
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void submit(Long userId, Long orderId, WebDTO.ReviewReq req) {
         Orders o = ordersMapper.selectOne(new QueryWrapper<Orders>()
@@ -90,7 +93,7 @@ public class ReviewService {
         merchantMapper.updateById(upd);
     }
 
-    /** 商家详情页评价：返回汇总评分 + 评价列表 */
+    /** 商家详情页评价：返回汇总评分 + 评价列表（附带脱敏后的用户昵称/手机号/头像，避免明文隐私泄露） */
     public Map<String, Object> merchantReviews(Long merchantId, int limit) {
         int safeLimit = Math.min(Math.max(1, limit), 100);
         List<Review> list = reviewMapper.selectList(new QueryWrapper<Review>()
@@ -101,11 +104,43 @@ public class ReviewService {
         double avg = all.isEmpty() ? 0
                 : all.stream().mapToInt(Review::getRating).average().orElse(0);
         long posCount = all.stream().filter(r -> r.getRating() != null && r.getRating() >= 4).count();
+
+        java.util.Set<Long> userIds = list.stream()
+                .map(Review::getUserId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        Map<Long, com.waimai.entity.User> userMap = (userMapper == null || userIds.isEmpty())
+                ? java.util.Collections.emptyMap()
+                : userMapper.selectBatchIds(userIds).stream()
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toMap(com.waimai.entity.User::getId, u -> u, (a, b) -> a));
+
+        List<Map<String, Object>> records = new java.util.ArrayList<>(list.size());
+        for (Review r : list) {
+            com.waimai.entity.User u = r.getUserId() == null ? null : userMap.get(r.getUserId());
+            Map<String, Object> vo = new LinkedHashMap<>();
+            vo.put("id", r.getId());
+            vo.put("orderId", r.getOrderId());
+            vo.put("userId", r.getUserId());
+            vo.put("merchantId", r.getMerchantId());
+            vo.put("rating", r.getRating());
+            vo.put("content", r.getContent());
+            vo.put("images", r.getImages());
+            vo.put("sentiment", r.getSentiment());
+            vo.put("sentimentScore", r.getSentimentScore());
+            vo.put("reply", r.getReply());
+            vo.put("createdAt", r.getCreatedAt());
+            vo.put("userNickname", u == null ? "匿名顾客" : BidService.maskPersonName(u.getNickname()));
+            vo.put("userPhone", u == null ? "" : BidService.maskPhoneNumber(u.getPhone()));
+            vo.put("userAvatar", u == null ? null : u.getAvatar());
+            records.add(vo);
+        }
+
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("avgRating", Math.round(avg * 10) / 10.0);
         resp.put("total", all.size());
         resp.put("goodRate", all.isEmpty() ? 0 : Math.round((posCount * 100.0 / all.size()) * 10) / 10.0);
-        resp.put("records", list);
+        resp.put("records", records);
         return resp;
     }
 

@@ -496,4 +496,40 @@ class FullAuditP0P1FixTest {
         assertEquals(0, new BigDecimal("388.00").compareTo((BigDecimal) curWinners.get(0).get("amount")));
         assertEquals(0, new BigDecimal("520.00").compareTo((BigDecimal) nextBoard.get(0).get("amount")));
     }
+
+    @Test
+    @DisplayName("商家评价详情: merchantReviews 批量返回脱敏后的用户昵称、脱敏手机号与头像")
+    @SuppressWarnings("unchecked")
+    void reviewServiceMerchantReviewsIncludesMaskedUserInfo() {
+        ReviewMapper reviewMapper = mock(ReviewMapper.class);
+        UserMapper userMapper = mock(UserMapper.class);
+        ReviewService svc = new ReviewService(
+                reviewMapper, mock(OrdersMapper.class), mock(AiService.class),
+                mock(MerchantService.class), mock(MerchantMapper.class));
+        ReflectionTestUtils.setField(svc, "userMapper", userMapper);
+
+        Review rv = new Review();
+        rv.setId(301L);
+        rv.setMerchantId(1L);
+        rv.setUserId(101L);
+        rv.setRating(5);
+        rv.setContent("味道很正宗，分量足！");
+        rv.setSentiment("POS");
+        when(reviewMapper.selectList(any())).thenReturn(List.of(rv));
+
+        User u = new User();
+        u.setId(101L);
+        u.setNickname("黄志明");
+        u.setPhone("13800001234");
+        u.setAvatar("/uploads/u101.png");
+        when(userMapper.selectBatchIds(any())).thenReturn(List.of(u));
+
+        java.util.Map<String, Object> res = svc.merchantReviews(1L, 20);
+        List<java.util.Map<String, Object>> records = (List<java.util.Map<String, Object>>) res.get("records");
+        assertEquals(1, records.size());
+        assertEquals("黄*明", records.get(0).get("userNickname"));
+        assertEquals("138****1234", records.get(0).get("userPhone"));
+        assertEquals("/uploads/u101.png", records.get(0).get("userAvatar"));
+        assertEquals("味道很正宗，分量足！", records.get(0).get("content"));
+    }
 }
