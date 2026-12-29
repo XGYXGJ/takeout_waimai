@@ -330,12 +330,12 @@ public class BidHallService {
             vo.put("monthlySales", wm == null || wm.getMonthlySales() == null ? 0 : wm.getMonthlySales());
             vo.put("isSelf", isSelf);
             vo.put("settledAt", w.getSettledAt());
-            if (isSelf) vo.put("amount", w.getAmount());
+            vo.put("amount", w.getAmount());
             curWinnerVos.add(vo);
         }
 
-        // 2) 下周本城密封竞选榜（不暴露其他商户出价金额）
-        List<Map<String, Object>> nextBoard = buildOfferBoard(nextWeek, city, false, m.getId());
+        // 2) 下周本城实时竞选榜（公开展示同城其他商家出价金额与排名）
+        List<Map<String, Object>> nextBoard = buildOfferBoard(nextWeek, city, true, m.getId());
         HallOffer myNextOffer = offerMapper.selectOne(new QueryWrapper<HallOffer>()
                 .eq("merchant_id", m.getId()).eq("week_key", nextWeek));
         Integer myNextRank = myNextOffer == null ? null : rankOf(nextWeek, city, m.getId());

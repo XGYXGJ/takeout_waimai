@@ -281,6 +281,12 @@ public class SchemaInitializer implements CommandLineRunner {
                 "BIGINT DEFAULT NULL COMMENT '上报毫秒时间戳（归档水位线）'");
         ensureIndex("rider_location", "idx_rider_order_ts", "rider_id, order_id, ts_ms");
 
+        // 关键词搜索推广点击日志：补充访客标识与在店停留秒数，支持商户端查看点击-停留-下单归因
+        ensureColumn("bid_log", "visitor_key",
+                "VARCHAR(64) DEFAULT NULL COMMENT '访客标识（匿名点击归因与停留归属校验）'");
+        ensureColumn("bid_log", "stay_seconds",
+                "INT DEFAULT NULL COMMENT '本次点击进店累计停留秒数'");
+
         jdbcTemplate.execute("""
                 CREATE TABLE IF NOT EXISTS platform_log (
                   id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键',

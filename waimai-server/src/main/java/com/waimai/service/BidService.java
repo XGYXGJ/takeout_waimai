@@ -50,6 +50,24 @@ public class BidService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.waimai.job.ScheduleJobs scheduleJobs;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.mapper.UserMapper userMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.mapper.OrdersMapper ordersMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.mapper.OrderItemMapper orderItemMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.mapper.ShopTrafficEventMapper trafficMapper;
+
+    /** 单次停留时长上限（30 分钟），防止挂机导致平均停留失真 */
+    public static final int MAX_STAY_SECONDS = 1800;
+    /** 点击后归因下单窗口（小时）：外卖即点即买场景取 2 小时 */
+    public static final int ATTRIBUTION_WINDOW_HOURS = 2;
+    private static final Set<String> EXCLUDED_ORDER_STATUS = Set.of("PENDING_PAYMENT", "CANCELLED", "REFUNDED");
+
     /** 跨自然日懒补偿：确保今日花费不会残留昨日或历史演示数据（同日内零 DB/Redis 开销） */
     private void ensureTodayBudgetFresh() {
         if (scheduleJobs != null) {
@@ -377,20 +395,26 @@ public class BidService {
         return result;
     }
 
-    /** 记录一次广告曝光/点击（计费）。点击时按平台统一单价原子扣减商家推广余额与日预算。 */
+    /** 记录一次广告曝光/点击（计费）。兼容原有 4 参调用签名。 */
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void log(Long campaignId, Long userId, Integer position, Integer clicked) {
+        log(campaignId, userId, position, clicked, null);
+    }
+
+    /** 记录一次广告曝光/点击（计费），返回新插入的 bid_log.id 供前端上报在店停留时长。 */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public Long log(Long campaignId, Long userId, Integer position, Integer clicked, String visitorKey) {
         ensureTodayBudgetFresh();
         BidCampaign c = campaignMapper.selectById(campaignId);
-        if (c == null || c.getStatus() == null || c.getStatus() != 1) return;
+        if (c == null || c.getStatus() == null || c.getStatus() != 1) return null;
         // 校验商家处于审核通过且营业中状态，避免已打烊/封禁商家被刷广告费
         Merchant m = merchantMapper.selectById(c.getMerchantId());
         if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus()) || !Integer.valueOf(1).equals(m.getOpenStatus())) {
-            return;
+            return null;
         }
         LocalDate today = LocalDate.now();
-        if (c.getStartDate() != null && today.isBefore(c.getStartDate())) return;
-        if (c.getEndDate() != null && today.isAfter(c.getEndDate())) return;
+        if (c.getStartDate() != null && today.isBefore(c.getStartDate())) return null;
+        if (c.getEndDate() != null && today.isAfter(c.getEndDate())) return null;
 
         BigDecimal cost = (clicked != null && clicked == 1) ? platformUnitBid() : BigDecimal.ZERO;
         if (cost.compareTo(BigDecimal.ZERO) > 0) {
@@ -401,7 +425,7 @@ public class BidService {
                             .eq("id", campaignId)
                             .eq("status", 1)
                             .apply("IFNULL(today_spent, 0) + " + cost.toPlainString() + " <= daily_budget"));
-            if (updated == 0) return;
+            if (updated == 0) return null;
 
             // 2) 再从商家统一钱包原子扣款并记录 AD_CLICK 流水；余额不足则回退当日预算
             boolean deducted;
@@ -420,15 +444,401 @@ public class BidService {
                         new UpdateWrapper<BidCampaign>()
                                 .setSql("today_spent = GREATEST(0, IFNULL(today_spent, 0) - " + cost.toPlainString() + ")")
                                 .eq("id", campaignId));
-                return;
+                return null;
             }
         }
         BidLog log = new BidLog();
         log.setCampaignId(campaignId);
         log.setUserId(userId);
-        log.setPosition(position);
+        log.setPosition(position == null ? 1 : position);
         log.setClicked(clicked == null ? 0 : clicked);
         log.setCost(cost);
+        log.setVisitorKey(visitorKey);
         bidLogMapper.insert(log);
+        return log.getId();
+    }
+
+    /** 去重窗口命中时找回同访客同计划最近一次点击的 logId，便于继续累加在店停留时长 */
+    public Long findRecentLogId(Long campaignId, Long userId, String visitorKey) {
+        if (campaignId == null || campaignId <= 0) return null;
+        QueryWrapper<BidLog> q = new QueryWrapper<BidLog>()
+                .eq("campaign_id", campaignId)
+                .eq("clicked", 1)
+                .ge("created_at", LocalDateTime.now().minusMinutes(10))
+                .orderByDesc("id")
+                .last("LIMIT 1");
+        if (userId != null) {
+            q.eq("user_id", userId);
+        } else if (visitorKey != null && !visitorKey.isBlank()) {
+            q.eq("visitor_key", visitorKey);
+        } else {
+            return null;
+        }
+        BidLog latest = bidLogMapper.selectOne(q);
+        return latest == null ? null : latest.getId();
+    }
+
+    /** 上报并累加某次广告点击进店后的页面停留秒数（校验访客归属并封顶 1800s） */
+    public void recordStay(Long logId, int addSeconds, Long userId, String visitorKey) {
+        if (logId == null || logId <= 0 || addSeconds <= 0) return;
+        int clamped = Math.min(addSeconds, MAX_STAY_SECONDS);
+        BidLog existing = bidLogMapper.selectById(logId);
+        if (existing == null) return;
+        if (existing.getCreatedAt() != null && existing.getCreatedAt().isBefore(LocalDateTime.now().minusHours(24))) {
+            return;
+        }
+        // 归属校验：防止他人恶意篡改停留时长
+        boolean ownerMatched = false;
+        if (existing.getUserId() != null) {
+            ownerMatched = existing.getUserId().equals(userId)
+                    || (visitorKey != null && visitorKey.equals(existing.getVisitorKey()));
+        } else if (existing.getVisitorKey() != null && !existing.getVisitorKey().isBlank()) {
+            ownerMatched = existing.getVisitorKey().equals(visitorKey);
+        } else {
+            ownerMatched = true;
+        }
+        if (!ownerMatched) return;
+
+        bidLogMapper.update(null, new UpdateWrapper<BidLog>()
+                .setSql("stay_seconds = LEAST(" + MAX_STAY_SECONDS + ", IFNULL(stay_seconds, 0) + " + clamped + ")")
+                .eq("id", logId));
+    }
+
+    /* ---------- 商户端：关键词点击日志、转化归因与脱敏统计 ---------- */
+
+    /**
+     * 查询某条搜索关键词推广计划的点击日志、在店停留、购买明细与转化统计。
+     * 姓名与手机号在服务端直接按外卖小票规则中间星号脱敏，避免明文隐私泄露。
+     */
+    public Map<String, Object> campaignLogs(Long merchantUserId, Long campaignId,
+                                            Integer days, String purchased,
+                                            Integer page, Integer size) {
+        ensureTodayBudgetFresh();
+        Merchant merchant = merchantOf(merchantUserId);
+        BidCampaign campaign = campaignMapper.selectById(campaignId);
+        if (campaign == null || !merchant.getId().equals(campaign.getMerchantId())) {
+            throw new BizException(ResultCode.FORBIDDEN, "推广计划不存在或无权查看");
+        }
+
+        int p = page == null || page < 1 ? 1 : Math.min(page, 10000);
+        int s = size == null || size < 1 ? 15 : Math.min(size, 100);
+        int d = days == null ? 7 : days;
+        LocalDateTime since = null;
+        if (d == 1) {
+            since = LocalDate.now().atStartOfDay();
+        } else if (d > 1) {
+            since = LocalDate.now().minusDays(d - 1L).atStartOfDay();
+        }
+
+        QueryWrapper<BidLog> logQuery = new QueryWrapper<BidLog>()
+                .eq("campaign_id", campaignId)
+                .eq("clicked", 1)
+                .orderByDesc("created_at")
+                .orderByDesc("id")
+                .last("LIMIT 2000");
+        if (since != null) {
+            logQuery.ge("created_at", since);
+        }
+        List<BidLog> rawLogs = bidLogMapper.selectList(logQuery);
+        if (rawLogs == null) rawLogs = List.of();
+
+        // 1) 批量拉取点击用户信息（0 N+1）
+        Set<Long> userIds = rawLogs.stream()
+                .map(BidLog::getUserId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, com.waimai.entity.User> userMap = (userMapper == null || userIds.isEmpty())
+                ? Collections.emptyMap()
+                : userMapper.selectBatchIds(userIds).stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(com.waimai.entity.User::getId, u -> u, (a, b) -> a));
+
+        // 2) 计算每条点击的归因窗口：从 clickTime 到 min(clickTime + 2h, 同用户下一次同计划点击时间)
+        LocalDateTime minClickAt = rawLogs.stream()
+                .map(BidLog::getCreatedAt).filter(Objects::nonNull)
+                .min(LocalDateTime::compareTo).orElse(null);
+        LocalDateTime maxClickAt = rawLogs.stream()
+                .map(BidLog::getCreatedAt).filter(Objects::nonNull)
+                .max(LocalDateTime::compareTo).orElse(null);
+
+        Map<Long, List<com.waimai.entity.Orders>> ordersByUser = new HashMap<>();
+        Map<Long, List<com.waimai.entity.OrderItem>> itemsByOrder = new HashMap<>();
+        if (ordersMapper != null && !userIds.isEmpty() && minClickAt != null && maxClickAt != null) {
+            List<com.waimai.entity.Orders> merchantOrders = ordersMapper.selectList(
+                    new QueryWrapper<com.waimai.entity.Orders>()
+                            .eq("merchant_id", merchant.getId())
+                            .in("user_id", userIds)
+                            .ge("created_at", minClickAt)
+                            .le("created_at", maxClickAt.plusHours(ATTRIBUTION_WINDOW_HOURS))
+                            .orderByAsc("created_at"));
+            if (merchantOrders != null && !merchantOrders.isEmpty()) {
+                Set<Long> orderIds = new HashSet<>();
+                for (com.waimai.entity.Orders o : merchantOrders) {
+                    if (o.getUserId() == null) continue;
+                    ordersByUser.computeIfAbsent(o.getUserId(), k -> new ArrayList<>()).add(o);
+                    if (o.getId() != null) orderIds.add(o.getId());
+                }
+                if (orderItemMapper != null && !orderIds.isEmpty()) {
+                    List<com.waimai.entity.OrderItem> allItems = orderItemMapper.selectList(
+                            new QueryWrapper<com.waimai.entity.OrderItem>().in("order_id", orderIds));
+                    if (allItems != null) {
+                        for (com.waimai.entity.OrderItem it : allItems) {
+                            itemsByOrder.computeIfAbsent(it.getOrderId(), k -> new ArrayList<>()).add(it);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3) 批量拉取点击窗口内的加购事件，辅助判断用户进店后的互动深度
+        Map<String, List<LocalDateTime>> cartAddTimesByKey = new HashMap<>();
+        if (trafficMapper != null && minClickAt != null && maxClickAt != null) {
+            List<com.waimai.entity.ShopTrafficEvent> cartEvents = trafficMapper.selectList(
+                    new QueryWrapper<com.waimai.entity.ShopTrafficEvent>()
+                            .eq("merchant_id", merchant.getId())
+                            .eq("event_type", "CART_ADD")
+                            .ge("created_at", minClickAt)
+                            .le("created_at", maxClickAt.plusHours(ATTRIBUTION_WINDOW_HOURS)));
+            if (cartEvents != null) {
+                for (com.waimai.entity.ShopTrafficEvent ev : cartEvents) {
+                    if (ev.getCreatedAt() == null) continue;
+                    if (ev.getUserId() != null) {
+                        cartAddTimesByKey.computeIfAbsent("u:" + ev.getUserId(), k -> new ArrayList<>()).add(ev.getCreatedAt());
+                    }
+                    if (ev.getVisitorKey() != null && !ev.getVisitorKey().isBlank()) {
+                        cartAddTimesByKey.computeIfAbsent(ev.getVisitorKey(), k -> new ArrayList<>()).add(ev.getCreatedAt());
+                    }
+                }
+            }
+        }
+
+        // 4) 预计算同用户下一次点击时间，防止同一订单被重复归因到多次连续点击
+        List<BidLog> ascLogs = new ArrayList<>(rawLogs);
+        ascLogs.sort(Comparator.comparing(BidLog::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(BidLog::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+        Map<Long, LocalDateTime> nextClickByLogId = new HashMap<>();
+        Map<Long, BidLog> prevLogByUser = new HashMap<>();
+        for (BidLog l : ascLogs) {
+            if (l.getUserId() == null) continue;
+            BidLog prev = prevLogByUser.put(l.getUserId(), l);
+            if (prev != null && prev.getId() != null && l.getCreatedAt() != null) {
+                nextClickByLogId.put(prev.getId(), l.getCreatedAt());
+            }
+        }
+
+        // 5) 逐条装配视图并汇总统计
+        Set<String> uniqueVisitors = new HashSet<>();
+        BigDecimal totalCost = BigDecimal.ZERO;
+        long totalStaySec = 0L;
+        int staySampleCount = 0;
+        int cartAddCount = 0;
+        int convertedClicks = 0;
+        int totalValidOrders = 0;
+        BigDecimal totalGmv = BigDecimal.ZERO;
+
+        List<Map<String, Object>> allRows = new ArrayList<>(rawLogs.size());
+        for (BidLog l : rawLogs) {
+            BigDecimal cost = l.getCost() == null ? BigDecimal.ZERO : l.getCost();
+            totalCost = totalCost.add(cost);
+
+            String visitorToken = l.getUserId() != null
+                    ? ("u:" + l.getUserId())
+                    : (l.getVisitorKey() != null && !l.getVisitorKey().isBlank() ? l.getVisitorKey() : ("log:" + l.getId()));
+            uniqueVisitors.add(visitorToken);
+
+            Integer stay = l.getStaySeconds();
+            if (stay != null && stay > 0) {
+                totalStaySec += stay;
+                staySampleCount++;
+            }
+
+            LocalDateTime clickAt = l.getCreatedAt();
+            LocalDateTime winEnd = clickAt == null ? null : clickAt.plusHours(ATTRIBUTION_WINDOW_HOURS);
+            LocalDateTime nextAt = l.getId() == null ? null : nextClickByLogId.get(l.getId());
+            if (winEnd != null && nextAt != null && nextAt.isBefore(winEnd)) {
+                winEnd = nextAt;
+            }
+
+            // 加购判断
+            boolean cartAdded = false;
+            if (clickAt != null && winEnd != null) {
+                List<LocalDateTime> cTimes = l.getUserId() != null
+                        ? cartAddTimesByKey.get("u:" + l.getUserId())
+                        : (l.getVisitorKey() != null ? cartAddTimesByKey.get(l.getVisitorKey()) : null);
+                if (cTimes != null) {
+                    for (LocalDateTime ct : cTimes) {
+                        if (!ct.isBefore(clickAt) && ct.isBefore(winEnd)) {
+                            cartAdded = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // 订单归因
+            List<com.waimai.entity.Orders> matchedOrders = new ArrayList<>();
+            if (l.getUserId() != null && clickAt != null && winEnd != null) {
+                List<com.waimai.entity.Orders> uOrders = ordersByUser.getOrDefault(l.getUserId(), List.of());
+                for (com.waimai.entity.Orders o : uOrders) {
+                    if (o.getCreatedAt() == null) continue;
+                    if (!o.getCreatedAt().isBefore(clickAt) && o.getCreatedAt().isBefore(winEnd)) {
+                        matchedOrders.add(o);
+                    }
+                }
+            }
+            List<com.waimai.entity.Orders> validOrders = matchedOrders.stream()
+                    .filter(o -> !EXCLUDED_ORDER_STATUS.contains(o.getStatus()))
+                    .toList();
+
+            boolean purchasedValid = !validOrders.isEmpty();
+            if (purchasedValid) {
+                cartAdded = true;
+                convertedClicks++;
+                totalValidOrders += validOrders.size();
+            }
+            if (cartAdded) cartAddCount++;
+
+            // 汇总本次点击带来的订单与菜品详情（优先展示有效成交单，其次展示最近一笔未支付/退款单）
+            List<com.waimai.entity.Orders> displayOrders = purchasedValid ? validOrders : matchedOrders;
+            BigDecimal rowOrderAmount = BigDecimal.ZERO;
+            List<Map<String, Object>> dishList = new ArrayList<>();
+            Long primaryOrderId = null;
+            String primaryOrderNo = null;
+            String primaryOrderStatus = null;
+            for (com.waimai.entity.Orders o : displayOrders) {
+                if (primaryOrderId == null) {
+                    primaryOrderId = o.getId();
+                    primaryOrderNo = o.getOrderNo();
+                    primaryOrderStatus = o.getStatus();
+                }
+                if (!EXCLUDED_ORDER_STATUS.contains(o.getStatus()) && o.getPayAmount() != null) {
+                    rowOrderAmount = rowOrderAmount.add(o.getPayAmount());
+                    totalGmv = totalGmv.add(o.getPayAmount());
+                }
+                for (com.waimai.entity.OrderItem it : itemsByOrder.getOrDefault(o.getId(), List.of())) {
+                    Map<String, Object> di = new LinkedHashMap<>();
+                    di.put("dishName", it.getDishName());
+                    di.put("specText", it.getSpecText());
+                    di.put("quantity", it.getQuantity());
+                    di.put("price", it.getPrice());
+                    dishList.add(di);
+                }
+            }
+
+            // 姓名与手机号严格按外卖小票规则脱敏
+            com.waimai.entity.User u = l.getUserId() == null ? null : userMap.get(l.getUserId());
+            String maskedName = u == null ? "匿名访客" : maskPersonName(u.getNickname());
+            String maskedPhone = u == null ? "" : maskPhoneNumber(u.getPhone());
+
+            String purchaseStatus;
+            if (purchasedValid) {
+                purchaseStatus = "PURCHASED";
+            } else if (!matchedOrders.isEmpty()) {
+                purchaseStatus = "PENDING_PAYMENT".equals(primaryOrderStatus) ? "UNPAID" : "CANCELLED_OR_REFUNDED";
+            } else {
+                purchaseStatus = "NONE";
+            }
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", l.getId());
+            row.put("clickedAt", clickAt);
+            row.put("position", l.getPosition());
+            row.put("cost", cost.setScale(2, RoundingMode.HALF_UP));
+            row.put("visitorName", maskedName);
+            row.put("visitorPhone", maskedPhone);
+            row.put("isGuest", u == null);
+            row.put("staySeconds", stay);
+            row.put("cartAdded", cartAdded);
+            row.put("purchased", purchasedValid);
+            row.put("purchaseStatus", purchaseStatus);
+            row.put("orderCount", validOrders.size());
+            row.put("orderId", primaryOrderId);
+            row.put("orderNo", primaryOrderNo);
+            row.put("orderStatus", primaryOrderStatus);
+            row.put("orderAmount", rowOrderAmount.setScale(2, RoundingMode.HALF_UP));
+            row.put("items", dishList);
+            allRows.add(row);
+        }
+
+        // 6) 按购买状态过滤并分页
+        String filterPurchased = purchased == null ? "" : purchased.trim().toUpperCase(Locale.ROOT);
+        List<Map<String, Object>> filtered = allRows;
+        if ("YES".equals(filterPurchased) || "TRUE".equals(filterPurchased) || "1".equals(filterPurchased)) {
+            filtered = allRows.stream().filter(r -> Boolean.TRUE.equals(r.get("purchased"))).toList();
+        } else if ("NO".equals(filterPurchased) || "FALSE".equals(filterPurchased) || "0".equals(filterPurchased)) {
+            filtered = allRows.stream().filter(r -> !Boolean.TRUE.equals(r.get("purchased"))).toList();
+        }
+
+        int total = filtered.size();
+        int from = Math.min((p - 1) * s, total);
+        int to = Math.min(from + s, total);
+        List<Map<String, Object>> pageRows = filtered.subList(from, to);
+
+        int totalClicks = rawLogs.size();
+        double cvr = totalClicks == 0 ? 0.0
+                : BigDecimal.valueOf(convertedClicks * 100.0 / totalClicks).setScale(1, RoundingMode.HALF_UP).doubleValue();
+        double roi = totalCost.compareTo(BigDecimal.ZERO) > 0
+                ? totalGmv.divide(totalCost, 2, RoundingMode.HALF_UP).doubleValue() : 0.0;
+        Integer avgStay = staySampleCount == 0 ? null : (int) Math.round((double) totalStaySec / staySampleCount);
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("totalClicks", totalClicks);
+        summary.put("uniqueVisitors", uniqueVisitors.size());
+        summary.put("totalCost", totalCost.setScale(2, RoundingMode.HALF_UP));
+        summary.put("avgStaySeconds", avgStay);
+        summary.put("staySampleCount", staySampleCount);
+        summary.put("cartAddCount", cartAddCount);
+        summary.put("convertedClicks", convertedClicks);
+        summary.put("orderCount", totalValidOrders);
+        summary.put("conversionRate", cvr);
+        summary.put("gmv", totalGmv.setScale(2, RoundingMode.HALF_UP));
+        summary.put("roi", roi);
+        summary.put("attributionHours", ATTRIBUTION_WINDOW_HOURS);
+
+        Map<String, Object> campVo = new LinkedHashMap<>();
+        campVo.put("id", campaign.getId());
+        campVo.put("keyword", campaign.getKeyword());
+        campVo.put("dailyBudget", campaign.getDailyBudget());
+        campVo.put("todaySpent", campaign.getTodaySpent());
+        campVo.put("bid", platformUnitBid());
+        campVo.put("status", campaign.getStatus());
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("campaign", campVo);
+        resp.put("summary", summary);
+        resp.put("records", pageRows);
+        resp.put("total", total);
+        resp.put("page", p);
+        resp.put("size", s);
+        return resp;
+    }
+
+    /** 仿外卖小票规则：姓名中间星号脱敏（1字->*，2字->张*，3字+->黄*明） */
+    public static String maskPersonName(String raw) {
+        if (raw == null || raw.isBlank()) return "匿名顾客";
+        String s = raw.trim();
+        int[] cps = s.codePoints().toArray();
+        if (cps.length == 1) return "*";
+        if (cps.length == 2) return new String(cps, 0, 1) + "*";
+        return new String(cps, 0, 1)
+                + "*".repeat(cps.length - 2)
+                + new String(cps, cps.length - 1, 1);
+    }
+
+    /** 仿外卖小票规则：手机号中间星号脱敏（11位->138****0001） */
+    public static String maskPhoneNumber(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String digits = raw.trim().replaceAll("[\\s-]+", "").replaceFirst("^\\+?86", "");
+        if (digits.length() >= 11) {
+            return digits.substring(0, 3) + "****" + digits.substring(digits.length() - 4);
+        }
+        if (digits.length() >= 7) {
+            return digits.substring(0, 3) + "*".repeat(Math.max(2, digits.length() - 5))
+                    + digits.substring(digits.length() - 2);
+        }
+        if (digits.length() >= 3) {
+            return digits.charAt(0) + "*".repeat(digits.length() - 2) + digits.charAt(digits.length() - 1);
+        }
+        return "***";
     }
 }

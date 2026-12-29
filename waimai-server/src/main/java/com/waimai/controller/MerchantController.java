@@ -214,6 +214,16 @@ public class MerchantController {
         return R.ok();
     }
 
+    @RequireRole("MERCHANT")
+    @GetMapping("/campaign/{id}/logs")
+    public R<Map<String, Object>> campaignLogs(@PathVariable Long id,
+                                               @RequestParam(defaultValue = "7") Integer days,
+                                               @RequestParam(required = false) String purchased,
+                                               @RequestParam(defaultValue = "1") Integer page,
+                                               @RequestParam(defaultValue = "15") Integer size) {
+        return R.ok(bidService.campaignLogs(UserContext.userId(), id, days, purchased, page, size));
+    }
+
     /* ---------- 用户端：竞价大厅展示位（公开） ---------- */
 
     /** 首页/专场「本周星选」：严格按当前城市返回本周当选前三名，附带店铺照片与招牌菜 */

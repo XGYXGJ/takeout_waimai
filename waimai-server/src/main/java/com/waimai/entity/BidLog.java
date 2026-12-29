@@ -24,5 +24,11 @@ public class BidLog {
 
     private BigDecimal cost;
 
+    /** 访客标识（用于未登录匿名点击归因与停留时长归属校验） */
+    private String visitorKey;
+
+    /** 本次点击进店后的累计页面停留秒数（上限 1800s，老日志未采集时为 null） */
+    private Integer staySeconds;
+
     private LocalDateTime createdAt;
 }

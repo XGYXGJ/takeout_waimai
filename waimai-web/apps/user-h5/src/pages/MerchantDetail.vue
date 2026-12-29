@@ -290,7 +290,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import {
@@ -298,7 +298,7 @@ import {
   apiToggleFavorite, apiToggleDishFavorite, apiFavoriteStatus, apiReceiveCoupon,
 } from '@/api';
 import type { Dish } from '@waimai/shared';
-import { normalizeSource, rememberShopSource, trackTrafficEvent } from '@/utils/traffic';
+import { normalizeSource, rememberShopSource, reportAdStay, trackTrafficEvent } from '@/utils/traffic';
 
 const route = useRoute();
 const router = useRouter();
@@ -698,7 +698,35 @@ async function load() {
   } catch {}
 }
 
-onMounted(load);
+let stayStartMs = Date.now();
+
+function flushAdStay() {
+  if (!stayStartMs) return;
+  const elapsedSec = Math.round((Date.now() - stayStartMs) / 1000);
+  stayStartMs = 0;
+  if (elapsedSec >= 1) {
+    reportAdStay(merchantId, elapsedSec);
+  }
+}
+
+function onVisibilityChange() {
+  if (document.hidden) {
+    flushAdStay();
+  } else {
+    stayStartMs = Date.now();
+  }
+}
+
+onMounted(() => {
+  stayStartMs = Date.now();
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  load();
+});
+
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  flushAdStay();
+});
 </script>
 
 <style scoped>

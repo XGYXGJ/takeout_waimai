@@ -286,7 +286,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showImagePreview, showToast } from 'vant';
 import {
@@ -297,6 +297,7 @@ import {
   apiFavoriteStatus,
   apiToggleDishFavorite,
 } from '@/api';
+import { reportAdStay } from '@/utils/traffic';
 
 const route = useRoute();
 const router = useRouter();
@@ -495,7 +496,25 @@ async function toggleFav() {
   }
 }
 
+let stayStartMs = Date.now();
+
+function flushAdStay() {
+  if (!stayStartMs) return;
+  const elapsedSec = Math.round((Date.now() - stayStartMs) / 1000);
+  stayStartMs = 0;
+  if (elapsedSec >= 1) {
+    reportAdStay(merchantId, elapsedSec);
+  }
+}
+
+function onVisibilityChange() {
+  if (document.hidden) flushAdStay();
+  else stayStartMs = Date.now();
+}
+
 onMounted(async () => {
+  stayStartMs = Date.now();
+  document.addEventListener('visibilitychange', onVisibilityChange);
   try {
     const data: any = await apiDishDetail(dishId);
     dish.value = data?.dish || {};
@@ -511,6 +530,11 @@ onMounted(async () => {
       favorited.value = ids.includes(dishId);
     })
     .catch(() => {});
+});
+
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  flushAdStay();
 });
 </script>
 

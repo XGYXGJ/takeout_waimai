@@ -273,7 +273,7 @@ class P0SecurityAndMoneyFixTest {
         // 1) IP 限流拦截 -> 不调 bidService.log
         when(rateLimitUtil.allow(eq("rl:adclick:ip:10.0.0.5"), anyInt(), eq(60))).thenReturn(false);
         controller.adClick(101L, 1, req);
-        verify(bidService, never()).log(anyLong(), any(), any(), anyInt());
+        verify(bidService, never()).log(anyLong(), any(), any(), anyInt(), any());
 
         // 2) 首次点击放行 -> 调用扣费
         when(rateLimitUtil.allow(eq("rl:adclick:ip:10.0.0.5"), anyInt(), eq(60))).thenReturn(true);
@@ -284,7 +284,7 @@ class P0SecurityAndMoneyFixTest {
         controller.adClick(101L, 1, req);
         // 3) 5 分钟内重复点击 -> 拦截不重复扣费
         controller.adClick(101L, 1, req);
-        verify(bidService, times(1)).log(101L, null, 1, 1);
+        verify(bidService, times(1)).log(101L, null, 1, 1, "ip:10.0.0.5");
     }
 
     @Test

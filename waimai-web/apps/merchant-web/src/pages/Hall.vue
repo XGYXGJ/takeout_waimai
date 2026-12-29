@@ -32,7 +32,7 @@
             </div>
             <div class="winner-sub tabular-nums">
               评分 {{ Number(w.rating || 4.6).toFixed(1) }} · 月售 {{ w.monthlySales || 0 }}
-              <template v-if="w.isSelf && w.amount != null"> · 当选价 ¥{{ Number(w.amount).toFixed(2) }}</template>
+              <template v-if="w.amount != null"> · 当选价 ¥{{ Number(w.amount).toFixed(2) }}</template>
             </div>
           </div>
           <span class="winner-rank-txt">第 {{ w.rankNo }} 名</span>
@@ -129,23 +129,23 @@
       </div>
     </el-card>
 
-    <!-- 3. 下周密封竞选（仅可竞选下周；不公开其他商户报价，只展示排名） -->
+    <!-- 3. 下周公开竞选（实时展示同城商家出价与排名） -->
     <el-card>
       <div class="hall-header">
         <div class="hall-title-row">
-          <span class="hall-title">下周竞选（密封出价）</span>
+          <span class="hall-title">下周竞选（公开实时竞价）</span>
           <el-tag type="primary" size="small">{{ nextWeekKey || '下周' }}</el-tag>
           <el-tag type="warning" effect="plain" size="small">{{ city || '本城' }}赛道</el-tag>
         </div>
         <span class="hall-sub">
-          出价仅竞选下周展示位 · 密封竞价不展示他人出价金额，仅公示实时排名 · 下周一凌晨自动结算公布
+          出价仅竞选下周展示位 · 公开实时公示同城各商家出价与排名 · 下周一凌晨自动结算公布
         </span>
       </div>
 
       <el-card shadow="never" style="margin-bottom: 16px">
         <el-row :gutter="16" align="middle">
           <el-col :span="8">
-            <div class="meta-label">我的下周出价（仅本人可见）</div>
+            <div class="meta-label">我的下周出价</div>
             <div class="bid-figure tabular-nums">
               {{ myNextAmount != null ? '¥' + myNextAmount : '未出价' }}
             </div>
@@ -173,7 +173,7 @@
         </el-row>
       </el-card>
 
-      <!-- 下周同城实时排名榜（严禁显示他人出价） -->
+      <!-- 下周同城实时排名榜（公开展示同城参选商家出价） -->
       <el-table
         :data="nextBoard"
         v-loading="loading"
@@ -191,12 +191,19 @@
             <el-tag v-if="row.isSelf" size="small" type="warning" style="margin-left: 6px">我的</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="出价（密封）" width="150">
+        <el-table-column label="当前出价" width="150">
           <template #default="{ row }">
-            <span v-if="row.isSelf && row.amount != null" class="tabular-nums" style="font-weight: 700; color: var(--app-accent)">
+            <span
+              v-if="row.amount != null"
+              class="tabular-nums"
+              :style="{
+                fontWeight: 700,
+                color: row.isSelf ? 'var(--app-accent)' : 'var(--app-text-primary)',
+              }"
+            >
               ¥{{ Number(row.amount).toFixed(2) }}
             </span>
-            <span v-else class="sealed-mask">密封保密</span>
+            <span v-else class="sealed-mask">—</span>
           </template>
         </el-table-column>
         <el-table-column label="首次出价时间" width="170">

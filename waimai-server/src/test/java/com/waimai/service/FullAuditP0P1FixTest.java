@@ -300,4 +300,200 @@ class FullAuditP0P1FixTest {
                 eq(com.waimai.job.ScheduleJobs.LAST_DAILY_RESET_DATE_KEY),
                 eq(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString()));
     }
+
+    @Test
+    @DisplayName("关键词推广日志: 2小时归因统计、买没买/买了什么明细与仿小票姓名手机号星号脱敏，且拦截跨店越权")
+    @SuppressWarnings("unchecked")
+    void bidCampaignLogsMasksPrivacyAggregatesStatsAndBlocksIdor() {
+        BidCampaignMapper campaignMapper = mock(BidCampaignMapper.class);
+        BidLogMapper bidLogMapper = mock(BidLogMapper.class);
+        MerchantMapper merchantMapper = mock(MerchantMapper.class);
+        UserMapper userMapper = mock(UserMapper.class);
+        OrdersMapper ordersMapper = mock(OrdersMapper.class);
+        OrderItemMapper orderItemMapper = mock(OrderItemMapper.class);
+        ShopTrafficEventMapper trafficMapper = mock(ShopTrafficEventMapper.class);
+        SysConfigService sysConfigService = mock(SysConfigService.class);
+
+        BidService bidService = new BidService(
+                campaignMapper, bidLogMapper, merchantMapper, mock(MerchantAdRechargeMapper.class),
+                mock(PricingService.class), sysConfigService);
+        ReflectionTestUtils.setField(bidService, "userMapper", userMapper);
+        ReflectionTestUtils.setField(bidService, "ordersMapper", ordersMapper);
+        ReflectionTestUtils.setField(bidService, "orderItemMapper", orderItemMapper);
+        ReflectionTestUtils.setField(bidService, "trafficMapper", trafficMapper);
+
+        when(sysConfigService.getDouble(eq("bid.cpc.min_bid"), anyDouble())).thenReturn(0.01);
+        when(sysConfigService.getDouble(eq("bid.cpc.max_bid"), anyDouble())).thenReturn(5.0);
+        when(sysConfigService.getDouble(eq("bid.cpc.default_bid"), anyDouble())).thenReturn(0.30);
+
+        Merchant m = new Merchant();
+        m.setId(1L);
+        m.setUserId(2L);
+        when(merchantMapper.selectOne(any())).thenReturn(m);
+
+        BidCampaign camp = new BidCampaign();
+        camp.setId(1007L);
+        camp.setMerchantId(1L);
+        camp.setKeyword("炒饭");
+        camp.setDailyBudget(new BigDecimal("30.00"));
+        camp.setTodaySpent(new BigDecimal("0.60"));
+        camp.setStatus(1);
+        when(campaignMapper.selectById(1007L)).thenReturn(camp);
+
+        // 越权校验：别人的计划拒绝访问
+        BidCampaign otherCamp = new BidCampaign();
+        otherCamp.setId(9999L);
+        otherCamp.setMerchantId(99L);
+        when(campaignMapper.selectById(9999L)).thenReturn(otherCamp);
+        assertThrows(com.waimai.common.exception.BizException.class,
+                () -> bidService.campaignLogs(2L, 9999L, 7, null, 1, 15));
+
+        LocalDateTime t1 = LocalDateTime.now().minusMinutes(50);
+        LocalDateTime t2 = LocalDateTime.now().minusMinutes(20);
+        BidLog log1 = new BidLog();
+        log1.setId(11L);
+        log1.setCampaignId(1007L);
+        log1.setUserId(101L);
+        log1.setPosition(1);
+        log1.setClicked(1);
+        log1.setCost(new BigDecimal("0.30"));
+        log1.setStaySeconds(95);
+        log1.setCreatedAt(t1);
+
+        BidLog log2 = new BidLog();
+        log2.setId(12L);
+        log2.setCampaignId(1007L);
+        log2.setUserId(null);
+        log2.setVisitorKey("anon:v_guest_1");
+        log2.setPosition(1);
+        log2.setClicked(1);
+        log2.setCost(new BigDecimal("0.30"));
+        log2.setStaySeconds(25);
+        log2.setCreatedAt(t2);
+        when(bidLogMapper.selectList(any())).thenReturn(List.of(log2, log1));
+
+        User buyer = new User();
+        buyer.setId(101L);
+        buyer.setNickname("黄志明");
+        buyer.setPhone("13800001234");
+        when(userMapper.selectBatchIds(any())).thenReturn(List.of(buyer));
+
+        Orders ord = new Orders();
+        ord.setId(501L);
+        ord.setOrderNo("WM202612290501");
+        ord.setMerchantId(1L);
+        ord.setUserId(101L);
+        ord.setStatus("DELIVERED");
+        ord.setPayAmount(new BigDecimal("36.00"));
+        ord.setCreatedAt(t1.plusMinutes(8));
+        when(ordersMapper.selectList(any())).thenReturn(List.of(ord));
+
+        OrderItem oi = new OrderItem();
+        oi.setOrderId(501L);
+        oi.setDishName("扬州炒饭");
+        oi.setSpecText("加蛋");
+        oi.setQuantity(2);
+        oi.setPrice(new BigDecimal("18.00"));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(oi));
+        when(trafficMapper.selectList(any())).thenReturn(List.of());
+
+        java.util.Map<String, Object> res = bidService.campaignLogs(2L, 1007L, 7, null, 1, 15);
+        java.util.Map<String, Object> summary = (java.util.Map<String, Object>) res.get("summary");
+        List<java.util.Map<String, Object>> rows = (List<java.util.Map<String, Object>>) res.get("records");
+
+        assertEquals(2, summary.get("totalClicks"));
+        assertEquals(2, summary.get("uniqueVisitors"));
+        assertEquals(60, summary.get("avgStaySeconds")); // (95+25)/2
+        assertEquals(1, summary.get("orderCount"));
+        assertEquals(50.0, (Double) summary.get("conversionRate"), 0.01);
+        assertEquals(0, new BigDecimal("36.00").compareTo((BigDecimal) summary.get("gmv")));
+        assertEquals(60.0, (Double) summary.get("roi"), 0.01); // 36.00 / 0.60
+
+        java.util.Map<String, Object> purchasedRow = rows.stream()
+                .filter(r -> Long.valueOf(11L).equals(r.get("id"))).findFirst().orElseThrow();
+        assertEquals("黄*明", purchasedRow.get("visitorName"));
+        assertEquals("138****1234", purchasedRow.get("visitorPhone"));
+        assertEquals(true, purchasedRow.get("purchased"));
+        assertEquals("WM202612290501", purchasedRow.get("orderNo"));
+        List<java.util.Map<String, Object>> items = (List<java.util.Map<String, Object>>) purchasedRow.get("items");
+        assertEquals(1, items.size());
+        assertEquals("扬州炒饭", items.get(0).get("dishName"));
+    }
+
+    @Test
+    @DisplayName("停留时长上报: 校验访客归属且单次上报封顶 1800 秒，他人无法篡改")
+    void bidStayChecksOwnerAndClampsMaxSeconds() {
+        BidLogMapper bidLogMapper = mock(BidLogMapper.class);
+        BidService bidService = new BidService(
+                mock(BidCampaignMapper.class), bidLogMapper, mock(MerchantMapper.class),
+                mock(MerchantAdRechargeMapper.class), mock(PricingService.class), mock(SysConfigService.class));
+
+        BidLog logRec = new BidLog();
+        logRec.setId(88L);
+        logRec.setUserId(101L);
+        logRec.setVisitorKey("anon:v1");
+        logRec.setCreatedAt(LocalDateTime.now().minusMinutes(5));
+        when(bidLogMapper.selectById(88L)).thenReturn(logRec);
+
+        // 非本人上报直接忽略
+        bidService.recordStay(88L, 60, 999L, "anon:hacker");
+        verify(bidLogMapper, never()).update(isNull(), any());
+
+        // 本人上报正常累加（且封顶 1800）
+        bidService.recordStay(88L, 99999, 101L, "anon:v1");
+        verify(bidLogMapper, times(1)).update(isNull(), any());
+    }
+
+    @Test
+    @DisplayName("星选竞价大厅: 商户端 merchantView 公开展示同城其他商家本周当选价与下周实时出价")
+    @SuppressWarnings("unchecked")
+    void bidHallMerchantViewRevealsCompetitorOfferAmounts() {
+        HallOfferMapper offerMapper = mock(HallOfferMapper.class);
+        HallWinnerMapper winnerMapper = mock(HallWinnerMapper.class);
+        MerchantMapper merchantMapper = mock(MerchantMapper.class);
+        DishMapper dishMapper = mock(DishMapper.class);
+        SysConfigService sysConfigService = mock(SysConfigService.class);
+
+        BidHallService hallService = new BidHallService(
+                offerMapper, winnerMapper, merchantMapper, dishMapper,
+                mock(ShopTrafficEventMapper.class), mock(OrdersMapper.class), sysConfigService);
+
+        Merchant self = new Merchant();
+        self.setId(1L);
+        self.setUserId(2L);
+        self.setShopName("张记小厨");
+        self.setAddress("广东省阳江市江城区建设路1号");
+        Merchant rival = new Merchant();
+        rival.setId(2L);
+        rival.setShopName("粤味烧鹅");
+        rival.setAddress("广东省阳江市江城区建设路2号");
+
+        when(merchantMapper.selectOne(any())).thenReturn(self);
+        when(merchantMapper.selectById(2L)).thenReturn(rival);
+        when(sysConfigService.getInt(eq("bid.hall.slots"), anyInt())).thenReturn(3);
+        when(sysConfigService.getDouble(eq("bid.hall.min_amount"), anyDouble())).thenReturn(50.0);
+        when(sysConfigService.getDouble(eq("bid.hall.max_amount"), anyDouble())).thenReturn(99999.0);
+
+        HallWinner wRival = new HallWinner();
+        wRival.setRankNo(1);
+        wRival.setMerchantId(2L);
+        wRival.setAmount(new BigDecimal("388.00"));
+        when(winnerMapper.selectCount(any())).thenReturn(1L);
+        when(winnerMapper.selectList(any())).thenReturn(List.of(wRival));
+
+        HallOffer oRival = new HallOffer();
+        oRival.setMerchantId(2L);
+        oRival.setAmount(new BigDecimal("520.00"));
+        oRival.setOfferTime(LocalDateTime.now().minusHours(1));
+        when(offerMapper.selectList(any())).thenReturn(List.of(oRival));
+        when(offerMapper.selectOne(any())).thenReturn(null);
+        when(dishMapper.selectList(any())).thenReturn(List.of());
+
+        java.util.Map<String, Object> view = hallService.merchantView(2L);
+        List<java.util.Map<String, Object>> curWinners = (List<java.util.Map<String, Object>>) view.get("currentWinners");
+        List<java.util.Map<String, Object>> nextBoard = (List<java.util.Map<String, Object>>) view.get("nextBoard");
+
+        assertEquals(0, new BigDecimal("388.00").compareTo((BigDecimal) curWinners.get(0).get("amount")));
+        assertEquals(0, new BigDecimal("520.00").compareTo((BigDecimal) nextBoard.get(0).get("amount")));
+    }
 }

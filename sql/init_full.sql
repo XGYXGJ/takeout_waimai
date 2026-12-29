@@ -85,6 +85,8 @@ CREATE TABLE IF NOT EXISTS `bid_log` (
   `position` int NOT NULL,
   `clicked` tinyint NOT NULL DEFAULT '0',
   `cost` decimal(6,2) NOT NULL DEFAULT '0.00',
+  `visitor_key` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '匿名/访客标识',
+  `stay_seconds` int DEFAULT NULL COMMENT '点击进店累计停留秒数',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_campaign` (`campaign_id`,`created_at`)

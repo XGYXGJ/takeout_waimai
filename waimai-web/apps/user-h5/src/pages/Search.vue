@@ -213,7 +213,7 @@ import { ref, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getSavedLocation } from '@waimai/shared';
 import { apiMerchantList, apiSearchHistory, apiSaveSearch, apiAdClick } from '@/api';
-import { trackImpressions, type TrafficSource } from '@/utils/traffic';
+import { getVisitorKey, rememberAdClickLog, trackImpressions, type TrafficSource } from '@/utils/traffic';
 
 const route = useRoute();
 const router = useRouter();
@@ -349,7 +349,11 @@ function selectSort(key: 'default' | 'rating' | 'sales' | 'distance') {
 
 function openMerchant(m: any, idx: number) {
   if (m?.isAd && m?.adCampaignId) {
-    apiAdClick(Number(m.adCampaignId), idx + 1).catch(() => {});
+    apiAdClick(Number(m.adCampaignId), idx + 1, getVisitorKey())
+      .then((res) => {
+        if (res?.logId) rememberAdClickLog(Number(m.id), Number(res.logId));
+      })
+      .catch(() => {});
   }
   router.push({ path: `/merchant/${m.id}`, query: { source: m?.isAd ? 'SEARCH_AD' : 'SEARCH' } });
 }
@@ -357,7 +361,11 @@ function openMerchant(m: any, idx: number) {
 function openDish(m: any, dishId: number, idx: number) {
   if (!m?.id || !dishId) return;
   if (m?.isAd && m?.adCampaignId) {
-    apiAdClick(Number(m.adCampaignId), idx + 1).catch(() => {});
+    apiAdClick(Number(m.adCampaignId), idx + 1, getVisitorKey())
+      .then((res) => {
+        if (res?.logId) rememberAdClickLog(Number(m.id), Number(res.logId));
+      })
+      .catch(() => {});
   }
   router.push({
     path: `/merchant/${m.id}/dish/${dishId}`,

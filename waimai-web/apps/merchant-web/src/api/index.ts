@@ -59,6 +59,10 @@ export const apiCampaigns = () => get('/merchant/campaigns');
 export const apiCreateCampaign = (data: any) => post('/merchant/campaign', data);
 export const apiUpdateCampaign = (id: number, data: any) => put(`/merchant/campaign/${id}`, data);
 export const apiCampaignStatus = (id: number, status: number) => post(`/merchant/campaign/${id}/status`, null, { params: { status } });
+export const apiCampaignLogs = (
+  id: number,
+  params: { days?: number; purchased?: string; page?: number; size?: number } = {},
+) => get(`/merchant/campaign/${id}/logs`, params);
 
 /* ---------- 平台公告与登录必读弹窗 ---------- */
 export const apiAnnouncements = () => get('/announcements');

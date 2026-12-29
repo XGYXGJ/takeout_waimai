@@ -44,9 +44,9 @@ export const apiHallWinners = (lng?: number, lat?: number, city?: string) =>
     lat,
     ...(city ? { city } : {}),
   });
-// 竞价广告点击回传（CPC 扣费）
-export const apiAdClick = (campaignId: number, position?: number) =>
-  post('/common/ad-click', null, { params: { campaignId, position } });
+// 竞价广告点击回传（CPC 扣费，返回 logId 供后续在店停留时长上报）
+export const apiAdClick = (campaignId: number, position?: number, visitorKey?: string) =>
+  post<{ logId?: number }>('/common/ad-click', null, { params: { campaignId, position, visitorKey } });
 
 // 购物车（支持按店铺隔离查询/清空；不传 merchantId 时返回全量与按店分组 groups）
 export interface CartMerchantGroup {

@@ -1,4 +1,4 @@
-import { post } from '@waimai/shared';
+import { BASE_URL, getToken, post } from '@waimai/shared';
 
 export type TrafficSource =
   | 'HOME_HALL'
@@ -11,6 +11,64 @@ export type TrafficSource =
 
 const VISITOR_KEY = 'wm_visitor_id';
 const SOURCE_PREFIX = 'wm_shop_source_';
+const AD_LOG_PREFIX = 'wm_ad_log_';
+const AD_LOG_TTL_MS = 2 * 60 * 60 * 1000;
+
+/** 记住从搜索推广点进该店铺的 bid_log.id（2 小时内有效，用于累加在店停留时长） */
+export function rememberAdClickLog(merchantId: number, logId?: number | null) {
+  if (!merchantId || !logId || logId <= 0) return;
+  try {
+    sessionStorage.setItem(
+      AD_LOG_PREFIX + merchantId,
+      JSON.stringify({ logId: Number(logId), ts: Date.now() }),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getActiveAdClickLogId(merchantId: number): number | null {
+  if (!merchantId) return null;
+  try {
+    const raw = sessionStorage.getItem(AD_LOG_PREFIX + merchantId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.logId || !parsed?.ts) return null;
+    if (Date.now() - Number(parsed.ts) > AD_LOG_TTL_MS) {
+      sessionStorage.removeItem(AD_LOG_PREFIX + merchantId);
+      return null;
+    }
+    return Number(parsed.logId);
+  } catch {
+    return null;
+  }
+}
+
+/** 静默上报本次广告点击进店的页面停留秒数（采用 keepalive 防离开/切后台丢包） */
+export function reportAdStay(merchantId: number, staySeconds: number) {
+  const secs = Math.floor(Number(staySeconds || 0));
+  if (!merchantId || secs < 1) return;
+  const logId = getActiveAdClickLogId(merchantId);
+  if (!logId) return;
+  const payload = JSON.stringify({
+    logId,
+    staySeconds: Math.min(secs, 1800),
+    visitorKey: getVisitorKey(),
+  });
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  try {
+    fetch(`${BASE_URL}/common/ad-stay`, {
+      method: 'POST',
+      headers,
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}
 
 /** 持久化匿名访客标识（用于未登录时统计曝光/进店 UV） */
 export function getVisitorKey(): string {
