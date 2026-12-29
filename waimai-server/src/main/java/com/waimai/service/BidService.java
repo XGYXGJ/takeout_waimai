@@ -47,6 +47,16 @@ public class BidService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private WalletService walletService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.job.ScheduleJobs scheduleJobs;
+
+    /** 跨自然日懒补偿：确保今日花费不会残留昨日或历史演示数据（同日内零 DB/Redis 开销） */
+    private void ensureTodayBudgetFresh() {
+        if (scheduleJobs != null) {
+            scheduleJobs.ensureDailyResetForToday();
+        }
+    }
+
     /** 平台当前统一单次点击单价（由管理端 sys_config: bid.cpc.default_bid 实时控制） */
     public BigDecimal platformUnitBid() {
         double minBid = Math.max(0.01, sysConfigService.getDouble("bid.cpc.min_bid", 0.01));
@@ -89,6 +99,7 @@ public class BidService {
 
     /** 商户推广钱包（方案 B：统一读取商家主钱包可用余额与充值记录） */
     public Map<String, Object> adWallet(Long merchantUserId) {
+        ensureTodayBudgetFresh();
         Merchant m = merchantOf(merchantUserId);
         BigDecimal balance;
         BigDecimal frozenBalance = BigDecimal.ZERO;
@@ -170,6 +181,7 @@ public class BidService {
     }
 
     public List<BidCampaign> myCampaigns(Long merchantUserId) {
+        ensureTodayBudgetFresh();
         Long merchantId = merchantIdOf(merchantUserId);
         BigDecimal unitBid = platformUnitBid();
         List<BidCampaign> list = campaignMapper.selectList(new QueryWrapper<BidCampaign>()
@@ -285,6 +297,7 @@ public class BidService {
      */
     public List<Map<String, Object>> adsForKeyword(String keyword, Double lng, Double lat, Long userId) {
         if (keyword == null || keyword.isBlank()) return List.of();
+        ensureTodayBudgetFresh();
         int maxAds = Math.max(0, Math.min(10, sysConfigService.getInt("bid.cpc.max_ads_per_search", 3)));
         if (maxAds == 0) return List.of();
 
@@ -367,6 +380,7 @@ public class BidService {
     /** 记录一次广告曝光/点击（计费）。点击时按平台统一单价原子扣减商家推广余额与日预算。 */
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void log(Long campaignId, Long userId, Integer position, Integer clicked) {
+        ensureTodayBudgetFresh();
         BidCampaign c = campaignMapper.selectById(campaignId);
         if (c == null || c.getStatus() == null || c.getStatus() != 1) return;
         // 校验商家处于审核通过且营业中状态，避免已打烊/封禁商家被刷广告费

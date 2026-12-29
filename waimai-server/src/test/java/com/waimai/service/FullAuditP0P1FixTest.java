@@ -262,4 +262,42 @@ class FullAuditP0P1FixTest {
         verify(wsPusher).pushNewOrder(200L, 801L, "ORD801", 38.0);
         verify(wsPusher).pushOrderStatus(10L, 801L, "ORD801", "PENDING_PAYMENT", "PAID");
     }
+
+    @Test
+    @DisplayName("跨自然日补偿清零: 错过凌晨 0:00 定时任务后自动清空历史 today_spent 并按当日真实 bid_log 回填，同日二次调用零查询")
+    void scheduleJobsEnsureDailyResetForTodayClearsStaleAndPreservesTodayLogs() {
+        BidCampaignMapper bidCampaignMapper = mock(BidCampaignMapper.class);
+        BidLogMapper bidLogMapper = mock(BidLogMapper.class);
+        RiderMapper riderMapper = mock(RiderMapper.class);
+        OrdersMapper ordersMapper = mock(OrdersMapper.class);
+        SysConfigService sysConfigService = mock(SysConfigService.class);
+
+        com.waimai.job.ScheduleJobs jobs = new com.waimai.job.ScheduleJobs(
+                mock(UserBehaviorMapper.class), mock(DishMapper.class), mock(DishSalesDailyMapper.class),
+                mock(OrderItemMapper.class), ordersMapper, riderMapper, bidCampaignMapper,
+                mock(UserCouponMapper.class), mock(CouponMapper.class), null,
+                mock(OrderService.class), mock(TrackService.class), mock(BidHallService.class),
+                mock(WsPusher.class), mock(com.waimai.ai.engine.BehaviorStatsService.class),
+                sysConfigService);
+        ReflectionTestUtils.setField(jobs, "bidLogMapper", bidLogMapper);
+
+        when(sysConfigService.get(com.waimai.job.ScheduleJobs.LAST_DAILY_RESET_DATE_KEY)).thenReturn("2026-12-14");
+        BidLog todayLog = new BidLog();
+        todayLog.setCampaignId(1007L);
+        todayLog.setCost(new BigDecimal("0.30"));
+        todayLog.setCreatedAt(LocalDateTime.now());
+        when(bidLogMapper.selectList(any())).thenReturn(List.of(todayLog));
+        when(ordersMapper.selectList(any())).thenReturn(List.of());
+
+        jobs.ensureDailyResetForToday();
+        // 同日第二次调用命中内存日期缓存，不应再次触发数据库清零或查配置
+        jobs.ensureDailyResetForToday();
+
+        // 1 次全表清零过期 today_spent + 1 次按今日真实 bid_log 回填 campaignId=1007
+        verify(bidCampaignMapper, times(2)).update(isNull(), any());
+        verify(riderMapper, times(1)).update(isNull(), any());
+        verify(sysConfigService, times(1)).set(
+                eq(com.waimai.job.ScheduleJobs.LAST_DAILY_RESET_DATE_KEY),
+                eq(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString()));
+    }
 }

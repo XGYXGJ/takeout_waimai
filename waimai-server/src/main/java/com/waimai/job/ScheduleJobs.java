@@ -43,6 +43,12 @@ public class ScheduleJobs {
     /** 统一业务时区（与 @Scheduled(zone = "Asia/Shanghai") 严格一致，避免 UTC 容器中出现 8 小时偏移） */
     private static final ZoneId CN_ZONE = ZoneId.of("Asia/Shanghai");
 
+    /** sys_config 中记录最近一次完成日清零的自然日期（yyyy-MM-dd），用于跨天重启自动补清零 */
+    public static final String LAST_DAILY_RESET_DATE_KEY = "system.last_daily_reset_date";
+
+    /** 进程内日清零日期高速缓存，同日内零 DB / Redis 开销 */
+    private volatile LocalDate lastDailyResetDate;
+
     private final UserBehaviorMapper userBehaviorMapper;
     private final DishMapper dishMapper;
     private final DishSalesDailyMapper dishSalesDailyMapper;
@@ -62,6 +68,9 @@ public class ScheduleJobs {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.waimai.service.WalletService walletService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BidLogMapper bidLogMapper;
 
     /**
      * 基于 Redis SET NX EX 的轻量分布式锁封装：
@@ -196,6 +205,100 @@ public class ScheduleJobs {
         });
     }
 
+    /* ---------- 启动自动跨日补偿：解决本地开发/关机错过凌晨 0:00 定时任务导致“今日花费/今日单量”残留旧值 ---------- */
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void onApplicationReady() {
+        try {
+            ensureDailyResetForToday();
+        } catch (Exception e) {
+            log.warn("[job] 启动跨日清零补偿跳过: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 确保当日的推广日预算（bid_campaign.today_spent）与骑手今日单量（rider.today_orders）已完成跨日归零：
+     * - 同日内仅比对内存 {@code lastDailyResetDate}，零额外 SQL / Redis 开销；
+     * - 跨天或首次升级启动时，在分布式锁内先清零历史残留，再按当日真实 bid_log / DELIVERED 订单回填，绝不误清今天已发生的真实数据。
+     */
+    public void ensureDailyResetForToday() {
+        LocalDate today = LocalDate.now(CN_ZONE);
+        if (today.equals(lastDailyResetDate)) return;
+        if (sysConfigService == null) return;
+        String todayStr = today.toString();
+        if (todayStr.equals(sysConfigService.get(LAST_DAILY_RESET_DATE_KEY))) {
+            lastDailyResetDate = today;
+            return;
+        }
+        runWithLock("daily_reset_catchup:" + todayStr, 60, () -> {
+            if (todayStr.equals(sysConfigService.get(LAST_DAILY_RESET_DATE_KEY))) {
+                lastDailyResetDate = today;
+                return;
+            }
+            int bidCleared = reconcileTodayBidSpent(today);
+            int riderCleared = reconcileTodayRiderOrders(today);
+            sysConfigService.set(LAST_DAILY_RESET_DATE_KEY, todayStr);
+            lastDailyResetDate = today;
+            log.info("[job] 跨自然日自动补偿清零完成 date={}, clearedBidCampaigns={}, clearedRiders={}",
+                    todayStr, bidCleared, riderCleared);
+        });
+    }
+
+    private int reconcileTodayBidSpent(LocalDate today) {
+        int cleared = bidCampaignMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<BidCampaign>()
+                        .set("today_spent", java.math.BigDecimal.ZERO)
+                        .gt("today_spent", java.math.BigDecimal.ZERO));
+        if (bidLogMapper != null) {
+            LocalDateTime startOfToday = today.atStartOfDay();
+            List<BidLog> todayLogs = bidLogMapper.selectList(new QueryWrapper<BidLog>()
+                    .ge("created_at", startOfToday)
+                    .gt("cost", java.math.BigDecimal.ZERO));
+            if (todayLogs != null && !todayLogs.isEmpty()) {
+                Map<Long, java.math.BigDecimal> byCampaign = new HashMap<>();
+                for (BidLog l : todayLogs) {
+                    if (l.getCampaignId() == null || l.getCost() == null) continue;
+                    byCampaign.merge(l.getCampaignId(), l.getCost(), java.math.BigDecimal::add);
+                }
+                for (Map.Entry<Long, java.math.BigDecimal> e : byCampaign.entrySet()) {
+                    bidCampaignMapper.update(null,
+                            new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<BidCampaign>()
+                                    .set("today_spent", e.getValue().setScale(2, java.math.RoundingMode.HALF_UP))
+                                    .eq("id", e.getKey()));
+                }
+            }
+        }
+        return cleared;
+    }
+
+    private int reconcileTodayRiderOrders(LocalDate today) {
+        int cleared = riderMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Rider>()
+                        .set("today_orders", 0)
+                        .gt("today_orders", 0));
+        if (ordersMapper != null) {
+            LocalDateTime startOfToday = today.atStartOfDay();
+            List<Orders> deliveredToday = ordersMapper.selectList(new QueryWrapper<Orders>()
+                    .eq("status", "DELIVERED")
+                    .isNotNull("rider_id")
+                    .ge("delivered_time", startOfToday));
+            if (deliveredToday != null && !deliveredToday.isEmpty()) {
+                Map<Long, Integer> byRider = new HashMap<>();
+                for (Orders o : deliveredToday) {
+                    if (o.getRiderId() == null) continue;
+                    byRider.merge(o.getRiderId(), 1, Integer::sum);
+                }
+                for (Map.Entry<Long, Integer> e : byRider.entrySet()) {
+                    riderMapper.update(null,
+                            new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Rider>()
+                                    .set("today_orders", e.getValue())
+                                    .eq("id", e.getKey()));
+                }
+            }
+        }
+        return cleared;
+    }
+
     /* ---------- 竞价日预算重置（每日 0:00） ---------- */
 
     @Scheduled(cron = "0 0 0 * * ?", zone = "Asia/Shanghai")
@@ -206,6 +309,11 @@ public class ScheduleJobs {
                     new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<BidCampaign>()
                             .set("today_spent", java.math.BigDecimal.ZERO)
                             .gt("today_spent", java.math.BigDecimal.ZERO));
+            LocalDate today = LocalDate.now(CN_ZONE);
+            lastDailyResetDate = today;
+            if (sysConfigService != null) {
+                sysConfigService.set(LAST_DAILY_RESET_DATE_KEY, today.toString());
+            }
             log.info("[job] bid budget reset done, campaigns={}", rows);
         });
     }
