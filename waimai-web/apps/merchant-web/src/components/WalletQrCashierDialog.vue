@@ -212,6 +212,7 @@ async function initCashier() {
   }
   if (unmounted || seq !== initSeq || !props.visible || props.trade?.tradeNo !== targetTradeNo) return;
   if (tradeStatus.value === 'CREATED') {
+    stopPolling();
     pollTimer = window.setInterval(pollStatus, 2000);
   }
 }
@@ -227,6 +228,7 @@ async function mockConfirmHere() {
   } catch (e: any) {
     ElMessage.error(e?.message || '模拟确认失败，请重试');
     if (!unmounted && props.visible && !terminalHandled && props.trade?.tradeNo === targetTradeNo) {
+      stopPolling();
       pollTimer = window.setInterval(pollStatus, 2000);
     }
   } finally {

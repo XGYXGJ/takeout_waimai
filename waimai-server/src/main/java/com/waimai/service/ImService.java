@@ -204,8 +204,15 @@ public class ImService {
         if ("IMAGE".equals(type)) {
             List<String> images = req.getImages() == null ? List.of()
                     : req.getImages().stream().filter(Objects::nonNull)
-                            .filter(x -> !x.isBlank()).collect(Collectors.toList());
+                            .map(String::trim)
+                            .filter(x -> !x.isEmpty()).collect(Collectors.toList());
             if (images.isEmpty()) throw new BizException("请先选择图片");
+            if (images.size() > 9) throw new BizException("单次最多发送 9 张图片");
+            for (String imgUrl : images) {
+                if (!isSafeImageUrl(imgUrl)) {
+                    throw new BizException("图片地址不合法，仅支持站内 /uploads/ 或 http(s) 图片链接");
+                }
+            }
             payload = Map.of("images", images);
             if (content.isEmpty()) content = "[图片]";
         } else if ("ORDER".equals(type)) {
@@ -220,14 +227,9 @@ public class ImService {
             if (content.length() > 1000) content = content.substring(0, 1000);
         }
 
-        if ("CLOSED".equals(s.getStatus())) {
-            s.setStatus("OPEN");
-            sessionMapper.updateById(s);
-        }
-
         ImMessage m = insertMessage(s, side, type, content, payload);
-        touchSession(s, content);
-        incrUnread(s, side);
+        // 原子合并更新会话打开状态、最新消息预览与对侧未读数，彻底消除并发收发/清未读引起的未读漂移
+        touchAndIncrUnreadAtomic(s, side, content);
 
         // WS 秒达三方；轮询作为兜底保留
         try {
@@ -863,17 +865,31 @@ public class ImService {
         return closeReasonOf(requireSession(sessionId)) == null;
     }
 
+    private static boolean isSafeImageUrl(String url) {
+        if (url == null || url.isEmpty() || url.length() > 512) return false;
+        if (url.contains("\r") || url.contains("\n") || url.contains(" ")) return false;
+        if (url.startsWith("/uploads/")) return !url.contains("..");
+        String lower = url.toLowerCase(Locale.ROOT);
+        return lower.startsWith("http://") || lower.startsWith("https://");
+    }
+
     /**
      * 回填会话里的骑手：接单发生在会话创建之后，所以每次读会话都要看一眼订单上的
-     * rider_id 有没有新值。旧会话在迁移脚本里回填过一次，这里覆盖「新接单」的情况。
+     * rider_id 有没有新值。使用条件字段更新避免覆写并发修改的未读数与最新消息。
      */
     private void syncRider(ImSession s) {
         Orders o = ordersMapper.selectById(s.getOrderId());
         if (o == null || o.getRiderId() == null) return;
         if (Objects.equals(s.getRiderId(), o.getRiderId())) return;
-        s.setRiderId(o.getRiderId());
-        if (s.getRiderUnread() == null) s.setRiderUnread(0);
-        sessionMapper.updateById(s);
+        int affected = sessionMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ImSession>()
+                .set("rider_id", o.getRiderId())
+                .setSql("rider_unread = IFNULL(rider_unread, 0)")
+                .eq("id", s.getId())
+                .isNull("rider_id"));
+        if (affected > 0 || s.getRiderId() == null) {
+            s.setRiderId(o.getRiderId());
+            if (s.getRiderUnread() == null) s.setRiderUnread(0);
+        }
     }
 
     private static String sideLabel(String side) {
@@ -904,45 +920,91 @@ public class ImService {
         return m;
     }
 
-    private void touchSession(ImSession s, String preview) {
-        s.setLastMsg(preview == null ? "" : (preview.length() > 100 ? preview.substring(0, 100) : preview));
-        s.setLastMsgAt(LocalDateTime.now());
-        sessionMapper.updateById(s);
-    }
-
-    /** 发件方的对侧未读 +1（其余两方各 +1） */
-    private void incrUnread(ImSession s, String senderRole) {
+    /** 原子更新会话最后消息、时间及对侧未读数（单条 SQL 避免整行 updateById 并发覆盖未读数） */
+    private void touchAndIncrUnreadAtomic(ImSession s, String senderRole, String preview) {
+        String safePreview = preview == null ? "" : (preview.length() > 100 ? preview.substring(0, 100) : preview);
+        LocalDateTime now = LocalDateTime.now();
+        com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ImSession> uw =
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ImSession>()
+                        .set("last_msg", safePreview)
+                        .set("last_msg_at", now)
+                        .eq("id", s.getId());
+        if ("CLOSED".equals(s.getStatus())) {
+            uw.set("status", "OPEN");
+            s.setStatus("OPEN");
+        }
         if (!SIDE_MERCHANT.equals(senderRole)) {
+            uw.setSql("merchant_unread = IFNULL(merchant_unread, 0) + 1");
             s.setMerchantUnread((s.getMerchantUnread() == null ? 0 : s.getMerchantUnread()) + 1);
         }
         if (!SIDE_USER.equals(senderRole)) {
+            uw.setSql("user_unread = IFNULL(user_unread, 0) + 1");
             s.setUserUnread((s.getUserUnread() == null ? 0 : s.getUserUnread()) + 1);
         }
         if (!SIDE_RIDER.equals(senderRole) && s.getRiderId() != null) {
+            uw.setSql("rider_unread = IFNULL(rider_unread, 0) + 1");
             s.setRiderUnread((s.getRiderUnread() == null ? 0 : s.getRiderUnread()) + 1);
         }
-        sessionMapper.updateById(s);
+        s.setLastMsg(safePreview);
+        s.setLastMsgAt(now);
+        sessionMapper.update(null, uw);
+    }
+
+    private void touchSession(ImSession s, String preview) {
+        String safePreview = preview == null ? "" : (preview.length() > 100 ? preview.substring(0, 100) : preview);
+        LocalDateTime now = LocalDateTime.now();
+        s.setLastMsg(safePreview);
+        s.setLastMsgAt(now);
+        sessionMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ImSession>()
+                .set("last_msg", safePreview)
+                .set("last_msg_at", now)
+                .eq("id", s.getId()));
+    }
+
+    /** 发件方的对侧未读 +1（原子增量更新） */
+    private void incrUnread(ImSession s, String senderRole) {
+        com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ImSession> uw =
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ImSession>()
+                        .eq("id", s.getId());
+        boolean any = false;
+        if (!SIDE_MERCHANT.equals(senderRole)) {
+            uw.setSql("merchant_unread = IFNULL(merchant_unread, 0) + 1");
+            s.setMerchantUnread((s.getMerchantUnread() == null ? 0 : s.getMerchantUnread()) + 1);
+            any = true;
+        }
+        if (!SIDE_USER.equals(senderRole)) {
+            uw.setSql("user_unread = IFNULL(user_unread, 0) + 1");
+            s.setUserUnread((s.getUserUnread() == null ? 0 : s.getUserUnread()) + 1);
+            any = true;
+        }
+        if (!SIDE_RIDER.equals(senderRole) && s.getRiderId() != null) {
+            uw.setSql("rider_unread = IFNULL(rider_unread, 0) + 1");
+            s.setRiderUnread((s.getRiderUnread() == null ? 0 : s.getRiderUnread()) + 1);
+            any = true;
+        }
+        if (any) {
+            sessionMapper.update(null, uw);
+        }
     }
 
     private void clearUnread(ImSession s, String side) {
-        boolean dirty = false;
-        Integer v;
+        String col = switch (side) {
+            case SIDE_USER -> "user_unread";
+            case SIDE_MERCHANT -> "merchant_unread";
+            case SIDE_RIDER -> "rider_unread";
+            default -> null;
+        };
+        if (col == null) return;
+        sessionMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ImSession>()
+                .set(col, 0)
+                .eq("id", s.getId())
+                .gt(col, 0));
         switch (side) {
-            case SIDE_USER -> v = s.getUserUnread();
-            case SIDE_MERCHANT -> v = s.getMerchantUnread();
-            case SIDE_RIDER -> v = s.getRiderUnread();
-            default -> v = null;
+            case SIDE_USER -> s.setUserUnread(0);
+            case SIDE_MERCHANT -> s.setMerchantUnread(0);
+            case SIDE_RIDER -> s.setRiderUnread(0);
+            default -> { }
         }
-        if (v != null && v > 0) {
-            switch (side) {
-                case SIDE_USER -> s.setUserUnread(0);
-                case SIDE_MERCHANT -> s.setMerchantUnread(0);
-                case SIDE_RIDER -> s.setRiderUnread(0);
-                default -> { }
-            }
-            dirty = true;
-        }
-        if (dirty) sessionMapper.updateById(s);
     }
 
     /** 订单快照：订单号、金额、状态、菜品摘要 */

@@ -365,7 +365,11 @@ instance.interceptors.response.use(
         const sentToken = extractBearerToken(cfg.headers);
         const fresh = await ensureFreshToken(true, false, sentToken);
         if (fresh) {
-          cfg.headers = { ...(cfg.headers || {}), Authorization: `Bearer ${fresh}` };
+          if (cfg.headers && typeof (cfg.headers as any).set === 'function') {
+            (cfg.headers as any).set('Authorization', `Bearer ${fresh}`);
+          } else {
+            cfg.headers = { ...(cfg.headers || {}), Authorization: `Bearer ${fresh}` } as any;
+          }
           return instance.request(cfg);
         }
       }

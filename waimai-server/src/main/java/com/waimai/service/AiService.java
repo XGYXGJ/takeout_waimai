@@ -697,7 +697,8 @@ public class AiService {
             Rider r = riderMapper.selectById(o.getRiderId());
             if (r != null) {
                 ctx.put("riderName", r.getRealName());
-                ctx.put("riderPhone", r.getPhone() == null ? "" : r.getPhone());
+                // 发往外部模型的上下文仅提供脱敏骑手手机号，避免明文 PII 外泄
+                ctx.put("riderPhone", r.getPhone() == null ? "" : BidService.maskPhoneNumber(r.getPhone()));
             }
         }
         return ctx;
@@ -965,7 +966,7 @@ public class AiService {
         try {
             String content = r.getContent();
             String raw = llmGateway.chat(List.of(
-                    Map.of("role", "system", "content", AiPrompts.SENTIMENT_SYSTEM.replace("{content}", content)),
+                    Map.of("role", "system", "content", AiPrompts.SENTIMENT_SYSTEM),
                     Map.of("role", "user", "content", content)
             ), true, 0.2, 100);
             JsonNode node = llmGateway.parseJson(raw);

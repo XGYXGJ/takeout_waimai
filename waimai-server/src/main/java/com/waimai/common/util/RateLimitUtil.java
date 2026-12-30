@@ -54,17 +54,33 @@ public class RateLimitUtil {
         }
     }
 
-    /** 取客户端 IP：仅当来源为可信内网/回环反向代理时采信 XFF / X-Real-IP，防止公网伪造头绕过限流 */
+    /**
+     * 取客户端真实 IP（防 X-Forwarded-For 伪造绕过限流与匿名广告去重）：
+     * - 仅当直连来源为可信内网/回环反向代理时才采信代理头；
+     * - 优先采信由边缘反代覆写的 X-Real-IP（Nginx 置为 $remote_addr）；
+     * - 仅当无 X-Real-IP 时才解析 X-Forwarded-For，并自右向左跳过可信内网代理取首个非代理 IP，防止客户端在最左侧伪造头。
+     */
     public static String clientIp(jakarta.servlet.http.HttpServletRequest request) {
         String remote = request.getRemoteAddr();
         if (isTrustedProxy(remote)) {
+            String real = request.getHeader("X-Real-IP");
+            if (real != null && !real.isBlank()) {
+                return real.trim();
+            }
             String xff = request.getHeader("X-Forwarded-For");
             if (xff != null && !xff.isBlank()) {
-                int comma = xff.indexOf(',');
-                return (comma > 0 ? xff.substring(0, comma) : xff).trim();
+                String[] parts = xff.split(",");
+                String fallback = null;
+                for (int i = parts.length - 1; i >= 0; i--) {
+                    String candidate = parts[i].trim();
+                    if (candidate.isEmpty()) continue;
+                    if (fallback == null) fallback = candidate;
+                    if (!isTrustedProxy(candidate)) {
+                        return candidate;
+                    }
+                }
+                if (fallback != null) return fallback;
             }
-            String real = request.getHeader("X-Real-IP");
-            if (real != null && !real.isBlank()) return real.trim();
         }
         return remote == null ? "unknown" : remote;
     }

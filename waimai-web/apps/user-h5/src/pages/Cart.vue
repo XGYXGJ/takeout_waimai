@@ -1062,6 +1062,9 @@ async function load() {
   rangeTip.value = '';
   deliveryFee.value = 0;
   packageFee.value = 0;
+  fullReductionAmount.value = 0;
+  fullReductionLabel.value = '';
+  minOrderAmount.value = 0;
   remark.value = '';
   dishAmount.value = 0;
   clientToken.value = newToken();

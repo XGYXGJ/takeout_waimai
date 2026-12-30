@@ -421,6 +421,7 @@ async function mockConfirmHere() {
   } catch (e: any) {
     showToast(e?.message || '模拟确认失败');
     if (!unmounted && showCashier.value && !tradeTerminalHandled && activeTrade.value?.tradeNo === targetTradeNo) {
+      stopPolling();
       pollTimer = window.setInterval(pollTradeStatus, 2000);
     }
   } finally {

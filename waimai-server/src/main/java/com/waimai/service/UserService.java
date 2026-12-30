@@ -59,8 +59,9 @@ public class UserService {
         }
         userMapper.updateById(u);
         if (passwordChanged) {
-            // 与 /auth/change-password 保持一致：改密后立即吊销历史全部 Token
+            // 与 /auth/change-password 保持一致：改密后立即吊销历史全部 Token 并踢断已有 WebSocket 长连接
             tokenBlacklistService.revokeUserBeforeNow(userId);
+            com.waimai.websocket.WaimaiWsHandler.kickUser(userId, "登录密码已修改，请重新登录");
         }
 
         Map<String, Object> resp = new LinkedHashMap<>();

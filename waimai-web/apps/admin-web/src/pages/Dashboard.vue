@@ -161,13 +161,17 @@ function renderTrendChart() {
   });
 }
 
+let unmounted = false;
+
 onMounted(async () => {
+  unmounted = false;
   window.addEventListener('resize', onResize);
   unsubTheme = subscribeTheme(() => {
-    renderTrendChart();
+    if (!unmounted) renderTrendChart();
   });
   try {
     const data: any = await apiDashboard();
+    if (unmounted) return;
     stats.value[0].value = String(data.userCount || 0);
     stats.value[1].value = String(data.merchantCount || 0);
     stats.value[2].value = String(data.orderCount || 0);
@@ -178,6 +182,7 @@ onMounted(async () => {
     trendData = Array.isArray(data.orderTrend) ? data.orderTrend : [];
 
     await nextTick();
+    if (unmounted) return;
     renderTrendChart();
   } catch {}
 });
@@ -187,6 +192,7 @@ function onResize() {
 }
 
 onUnmounted(() => {
+  unmounted = true;
   unsubTheme?.();
   unsubTheme = null;
   window.removeEventListener('resize', onResize);

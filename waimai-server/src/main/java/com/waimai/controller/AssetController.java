@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.net.URLDecoder;
+import org.springframework.web.util.UriUtils;
+
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,7 +43,13 @@ public class AssetController {
         if (idx < 0) return ResponseEntity.notFound().build();
 
         String rawKey = uri.substring(idx + PREFIX.length());
-        String relativeKey = URLDecoder.decode(rawKey, StandardCharsets.UTF_8);
+        String relativeKey;
+        try {
+            // 使用 RFC 3986 路径解码（保留文件名中的合法 '+' 号，不会像 URLDecoder 那样错转为空格）
+            relativeKey = UriUtils.decode(rawKey, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().build();
+        }
         String cleanKey = HybridStorageService.sanitizeKey(relativeKey);
         if (cleanKey.isEmpty()) {
             return ResponseEntity.badRequest().build();

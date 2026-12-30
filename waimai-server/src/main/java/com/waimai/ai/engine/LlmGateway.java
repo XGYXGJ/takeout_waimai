@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
@@ -18,6 +19,10 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -51,6 +56,26 @@ public class LlmGateway {
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
+
+    /** 守护取消监控线程：客户端断开 SSE 时及时关闭阻塞中的上游 InputStream，立即唤醒 readLine() 释放线程 */
+    private static final ScheduledExecutorService STREAM_CANCEL_WATCHER =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "llm-stream-cancel-watcher");
+                t.setDaemon(true);
+                return t;
+            });
+
+    private static ScheduledFuture<?> watchCancel(InputStream stream, BooleanSupplier cancelled) {
+        if (stream == null || cancelled == null) return null;
+        return STREAM_CANCEL_WATCHER.scheduleAtFixedRate(() -> {
+            try {
+                if (cancelled.getAsBoolean()) {
+                    stream.close();
+                }
+            } catch (Exception ignored) {
+            }
+        }, 200, 200, TimeUnit.MILLISECONDS);
+    }
 
     /** 简单文本/JSON 对话（沿模型池降级链依次尝试） */
     public String chat(List<Map<String, Object>> messages, boolean jsonMode, double temperature, int maxTokens) {
@@ -384,7 +409,9 @@ public class LlmGateway {
 
         StringBuilder contentBuf = new StringBuilder();
         Map<Integer, ToolCallAcc> toolAccMap = new TreeMap<>();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+        InputStream stream = resp.body();
+        ScheduledFuture<?> watcher = watchCancel(stream, cancelled);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 if (cancelled.getAsBoolean()) {
@@ -432,6 +459,13 @@ public class LlmGateway {
                     }
                 }
             }
+        } catch (IOException io) {
+            if (cancelled.getAsBoolean()) {
+                throw new StreamCancelledException();
+            }
+            throw io;
+        } finally {
+            if (watcher != null) watcher.cancel(false);
         }
 
         List<ToolCall> calls = new ArrayList<>();
@@ -501,12 +535,17 @@ public class LlmGateway {
 
         HttpResponse<InputStream> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
         if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-            String err = new String(resp.body().readAllBytes(), StandardCharsets.UTF_8);
+            String err;
+            try (InputStream errIn = resp.body()) {
+                err = new String(errIn.readAllBytes(), StandardCharsets.UTF_8);
+            }
             throw new IllegalStateException("HTTP " + resp.statusCode() + " " + abbreviate(err, 200));
         }
 
         StringBuilder sb = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+        InputStream stream = resp.body();
+        ScheduledFuture<?> watcher = watchCancel(stream, cancelled);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 if (cancelled != null && cancelled.getAsBoolean()) {
@@ -530,6 +569,13 @@ public class LlmGateway {
                 } catch (Exception ignored) {
                 }
             }
+        } catch (IOException io) {
+            if (cancelled != null && cancelled.getAsBoolean()) {
+                throw new StreamCancelledException();
+            }
+            throw io;
+        } finally {
+            if (watcher != null) watcher.cancel(false);
         }
         String text = sb.toString().trim();
         if (text.isEmpty()) {
@@ -639,7 +685,9 @@ public class LlmGateway {
         }
 
         StringBuilder sb = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+        InputStream stream = resp.body();
+        ScheduledFuture<?> watcher = watchCancel(stream, cancelled);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 if (cancelled.getAsBoolean()) throw new StreamCancelledException();
@@ -656,6 +704,13 @@ public class LlmGateway {
                 }
                 if (root.path("done").asBoolean(false)) break;
             }
+        } catch (IOException io) {
+            if (cancelled.getAsBoolean()) {
+                throw new StreamCancelledException();
+            }
+            throw io;
+        } finally {
+            if (watcher != null) watcher.cancel(false);
         }
         String text = sb.toString().trim();
         if (text.isEmpty()) {

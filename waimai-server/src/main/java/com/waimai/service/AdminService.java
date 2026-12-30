@@ -44,7 +44,7 @@ public class AdminService {
     private final TokenBlacklistService tokenBlacklistService;
 
     private static int clampPage(int page) {
-        return Math.max(page, 1);
+        return Math.min(Math.max(page, 1), 100_000);
     }
 
     private static int clampSize(int size) {
@@ -72,8 +72,9 @@ public class AdminService {
             qw.orderByDesc("created_at");
         }
         long total = merchantMapper.selectCount(qw);
-        int p = clampPage(page), s = clampSize(size);
-        List<Merchant> list = merchantMapper.selectList(qw.last("limit " + ((p - 1) * s) + "," + s));
+        int p = clampPage(page), s = Math.min(clampSize(size), 100);
+        long offset = (long) (p - 1) * s;
+        List<Merchant> list = merchantMapper.selectList(qw.last("limit " + offset + "," + s));
         return Map.of("total", total, "records", list);
     }
 
@@ -853,10 +854,11 @@ public class AdminService {
         }
         qw.orderByDesc("created_at");
 
-        int safePage = Math.max(1, page);
+        int safePage = clampPage(page);
         int safeSize = Math.min(Math.max(1, size), 100);
         long total = ordersMapper.selectCount(qw);
-        List<Orders> list = ordersMapper.selectList(qw.last("limit " + ((safePage - 1) * safeSize) + "," + safeSize));
+        long offset = (long) (safePage - 1) * safeSize;
+        List<Orders> list = ordersMapper.selectList(qw.last("limit " + offset + "," + safeSize));
 
         Set<Long> mIds = list.stream().map(Orders::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet());
         Set<Long> uIds = list.stream().map(Orders::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
@@ -1107,9 +1109,10 @@ public class AdminService {
         qw.orderByDesc("created_at");
 
         long total = reviewMapper.selectCount(qw);
-        int safePage = Math.max(1, page);
+        int safePage = clampPage(page);
         int safeSize = Math.max(1, Math.min(size, 100));
-        List<Review> list = reviewMapper.selectList(qw.last("limit " + ((safePage - 1) * safeSize) + "," + safeSize));
+        long offset = (long) (safePage - 1) * safeSize;
+        List<Review> list = reviewMapper.selectList(qw.last("limit " + offset + "," + safeSize));
 
         // 情感分布概览（兼容 NEG/NEGATIVE、NEU/NEUTRAL、POS/POSITIVE 历史与实时双口径）
         long allCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId));

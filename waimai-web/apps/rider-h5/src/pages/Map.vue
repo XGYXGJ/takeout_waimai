@@ -783,7 +783,15 @@ function initSelfPosition() {
     if (!navigator.geolocation) return resolve();
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        if (unmounted) {
+          resolve();
+          return;
+        }
         const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+        if (unmounted) {
+          resolve();
+          return;
+        }
         applyPosition(gcj.lng, gcj.lat);
         resolve();
       },

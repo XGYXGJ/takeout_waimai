@@ -53,8 +53,9 @@ class OperationLogAndBlacklistTest {
         bl.blacklist("jwt-token-xyz", future);
         verify(valueOps).set(startsWith("auth:bl:"), eq("1"), any(Duration.class));
 
-        when(redis.hasKey(startsWith("auth:bl:"))).thenReturn(true);
         assertTrue(bl.isBlacklisted("jwt-token-xyz"));
+        when(redis.hasKey(startsWith("auth:bl:"))).thenReturn(true);
+        assertTrue(bl.isBlacklisted("jwt-token-from-peer"));
 
         long changedAt = System.currentTimeMillis();
         when(valueOps.get("auth:pwd_changed:88")).thenReturn(String.valueOf(changedAt));

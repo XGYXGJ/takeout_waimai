@@ -150,6 +150,7 @@ class Round2SecurityAndValidationTest {
 
         HttpServletRequest proxied = mock(HttpServletRequest.class);
         when(proxied.getRemoteAddr()).thenReturn("127.0.0.1");
+        when(proxied.getHeader("X-Real-IP")).thenReturn(null);
         when(proxied.getHeader("X-Forwarded-For")).thenReturn("198.51.100.7, 10.0.0.1");
         assertEquals("198.51.100.7", RateLimitUtil.clientIp(proxied));
     }

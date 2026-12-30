@@ -82,8 +82,34 @@ public class HybridStorageService {
         String dateDir = LocalDate.now().format(DAY_FMT);
         String relativeKey = dateDir + "/" + UUID.randomUUID().toString().replace("-", "") + ext;
         byte[] bytes = file.getBytes();
+        if (!matchesImageMagic(ext, bytes)) {
+            throw new IllegalArgumentException("文件内容与图片格式不匹配，仅支持真实的 jpg/jpeg/png/gif/webp/bmp 图片");
+        }
         String contentType = detectContentType(relativeKey, file.getContentType());
         return uploadBytes(relativeKey, bytes, contentType);
+    }
+
+    /** 校验文件头二进制魔数与声明扩展名是否一致，防止任意脚本/非图片文件改后缀绕过上传白名单 */
+    public static boolean matchesImageMagic(String ext, byte[] bytes) {
+        if (ext == null || bytes == null || bytes.length < 4) return false;
+        return switch (ext.toLowerCase(Locale.ROOT)) {
+            case ".jpg", ".jpeg" -> (bytes[0] & 0xFF) == 0xFF
+                    && (bytes[1] & 0xFF) == 0xD8
+                    && (bytes[2] & 0xFF) == 0xFF;
+            case ".png" -> bytes.length >= 8
+                    && (bytes[0] & 0xFF) == 0x89
+                    && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G'
+                    && (bytes[4] & 0xFF) == 0x0D && (bytes[5] & 0xFF) == 0x0A
+                    && (bytes[6] & 0xFF) == 0x1A && (bytes[7] & 0xFF) == 0x0A;
+            case ".gif" -> bytes.length >= 6
+                    && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F'
+                    && bytes[3] == '8' && (bytes[4] == '7' || bytes[4] == '9') && bytes[5] == 'a';
+            case ".webp" -> bytes.length >= 12
+                    && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                    && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+            case ".bmp" -> bytes[0] == 'B' && bytes[1] == 'M';
+            default -> false;
+        };
     }
 
     /** 上传字节流（本地先落盘兜底，再尝试线上 OSS） */
