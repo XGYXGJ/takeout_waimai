@@ -533,12 +533,14 @@ public class ImService {
                 throw new BizException("关联订单已退款或已取消，无法再同意退赔工单");
             }
             BigDecimal deductAmt = BigDecimal.ZERO;
+            BigDecimal orderRefundCap = null;
             if (isRefund && ord != null && "DELIVERED".equals(ord.getStatus())) {
                 // 整单退款统一按商家实际入账 merchantIncome 扣回（与 OrderService.refundOrder 口径一致），
-                // 并扣减该订单此前已扣过的赔付/退款金额，杜绝部分小额扣款却整单全退或重复扣款
+                // 锁外仅做非锁定预判，最终封顶裁剪收口在 wallet_account 行锁内的 current-read 中完成
                 BigDecimal baseIncome = ord.getMerchantIncome() != null
                         ? ord.getMerchantIncome().max(BigDecimal.ZERO)
                         : BigDecimal.ZERO;
+                orderRefundCap = baseIncome;
                 BigDecimal already = walletService != null
                         ? walletService.sumRefundDeductedForOrder(merchantId, ord.getOrderNo())
                         : BigDecimal.ZERO;
@@ -548,6 +550,7 @@ public class ImService {
                 BigDecimal reqAmt = t.getAmount();
                 if (ord != null) {
                     BigDecimal maxCap = computeOrderRefundCap(ord);
+                    orderRefundCap = maxCap;
                     BigDecimal already = walletService != null
                             ? walletService.sumRefundDeductedForOrder(merchantId, ord.getOrderNo())
                             : BigDecimal.ZERO;
@@ -566,8 +569,11 @@ public class ImService {
                 String orderNo = ord != null ? ord.getOrderNo() : ("T" + t.getId());
                 String reasonDesc = (isRefund ? "售后退款工单通过扣款" : "售后赔付工单通过扣款")
                         + "（订单 " + orderNo + "）";
-                boolean deducted = walletService.tryDeductMerchantRefund(
-                        merchantId, deductAmt, t.getId(), orderNo, reasonDesc);
+                boolean deducted = orderRefundCap != null
+                        ? walletService.tryDeductMerchantRefund(
+                                merchantId, deductAmt, orderRefundCap, isCompensate, t.getId(), orderNo, reasonDesc)
+                        : walletService.tryDeductMerchantRefund(
+                                merchantId, deductAmt, t.getId(), orderNo, reasonDesc);
                 if (!deducted) {
                     Map<String, Object> makeupTrade = walletService.createRefundMakeupTrade(
                             merchantId, userId, t.getId(), orderNo, deductAmt, reply);
@@ -645,7 +651,7 @@ public class ImService {
             return true;
         }
         BigDecimal maxCap = computeOrderRefundCap(ord);
-        BigDecimal alreadyDeducted = walletService.sumRefundDeductedForOrder(ord.getMerchantId(), ord.getOrderNo());
+        BigDecimal alreadyDeducted = walletService.sumRefundDeductedForOrderLocked(ord.getMerchantId(), ord.getOrderNo());
         BigDecimal remaining = maxCap.subtract(alreadyDeducted).max(BigDecimal.ZERO);
         return remaining.compareTo(requestedDeduct) >= 0;
     }
@@ -666,7 +672,7 @@ public class ImService {
         }
         BigDecimal maxCap = computeOrderRefundCap(ord);
         BigDecimal alreadyDeducted = walletService.sumRefundDeductedForOrder(ord.getMerchantId(), ord.getOrderNo());
-        BigDecimal remaining = maxCap.subtract(alreadyDeducted).max(BigDecimal.ZERO);
+        BigDecimal remaining = maxCap.subtract(alreadyDeducted == null ? BigDecimal.ZERO : alreadyDeducted).max(BigDecimal.ZERO);
         return remaining.compareTo(requestedDeduct) >= 0;
     }
 

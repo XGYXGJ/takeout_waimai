@@ -227,7 +227,8 @@ public class SchemaInitializer implements CommandLineRunner {
                   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                   UNIQUE KEY uk_wallet_ledger_idem (idempotent_key),
                   KEY idx_account_time (account_id, created_at),
-                  KEY idx_ref (owner_type, owner_id, biz_type, ref_id)
+                  KEY idx_ref (owner_type, owner_id, biz_type, ref_id),
+                  KEY idx_ref_no (owner_type, owner_id, biz_type, ref_no)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='钱包资金流水明细'
                 """);
         ensureColumn("wallet_ledger", "idempotent_key",
@@ -247,6 +248,7 @@ public class SchemaInitializer implements CommandLineRunner {
                 WHERE wl.idempotent_key IS NULL
                 """);
         ensureUniqueIndex("wallet_ledger", "uk_wallet_ledger_idem", "idempotent_key");
+        ensureIndex("wallet_ledger", "idx_ref_no", "owner_type, owner_id, biz_type, ref_no");
 
         jdbcTemplate.execute("""
                 CREATE TABLE IF NOT EXISTS wallet_trade (

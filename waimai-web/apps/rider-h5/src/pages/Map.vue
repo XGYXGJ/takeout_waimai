@@ -547,7 +547,10 @@ function normalizeLeg(raw: any): RouteLeg | null {
   };
 }
 
+let routeSeq = 0;
+
 async function buildRoutes() {
+  const seq = ++routeSeq;
   pickupLeg.value = null;
   deliveryLeg.value = null;
   simPoints = [];
@@ -560,6 +563,7 @@ async function buildRoutes() {
   } catch {
     res = null;
   }
+  if (unmounted || seq !== routeSeq) return;
 
   const r2m = normalizeLeg(res?.riderToMerchant);
   const m2c = normalizeLeg(res?.merchantToCustomer);

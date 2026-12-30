@@ -142,15 +142,32 @@ public class WalletService {
         return true;
     }
 
-    /** 汇总该商家针对某订单已发生的售后退款/赔付扣款总额（使用当前读 FOR UPDATE 避免 REPEATABLE READ 快照读漏算并发扣款） */
+    /**
+     * 汇总该商家针对某订单已发生的售后退款/赔付扣款总额（普通非锁定读，供锁外前置预判使用，避免在获取 wallet_account 锁之前锁 wallet_ledger）。
+     */
     public BigDecimal sumRefundDeductedForOrder(Long merchantId, String orderNo) {
+        return queryRefundDeductedForOrder(merchantId, orderNo, false);
+    }
+
+    /**
+     * 当前读版汇总该订单已发生的退赔扣款总额（FOR UPDATE）。
+     * 仅允许在已持有 wallet_account 行锁后调用，严格保持 wallet_account -> wallet_ledger 单向锁序，防止间隙锁 AB-BA 死锁。
+     */
+    public BigDecimal sumRefundDeductedForOrderLocked(Long merchantId, String orderNo) {
+        return queryRefundDeductedForOrder(merchantId, orderNo, true);
+    }
+
+    private BigDecimal queryRefundDeductedForOrder(Long merchantId, String orderNo, boolean forUpdate) {
         if (merchantId == null || orderNo == null || orderNo.isBlank()) return BigDecimal.ZERO;
-        List<WalletLedger> rows = ledgerMapper.selectList(new QueryWrapper<WalletLedger>()
+        QueryWrapper<WalletLedger> qw = new QueryWrapper<WalletLedger>()
                 .eq("owner_type", OWNER_MERCHANT)
                 .eq("owner_id", merchantId)
                 .eq("biz_type", "REFUND_DEDUCT")
-                .eq("ref_no", orderNo)
-                .last("FOR UPDATE"));
+                .eq("ref_no", orderNo);
+        if (forUpdate) {
+            qw.last("FOR UPDATE");
+        }
+        List<WalletLedger> rows = ledgerMapper.selectList(qw);
         BigDecimal sum = BigDecimal.ZERO;
         if (rows != null) {
             for (WalletLedger r : rows) {
@@ -366,6 +383,16 @@ public class WalletService {
      */
     @Transactional(rollbackFor = Exception.class)
     public boolean tryDeductMerchantRefund(Long merchantId, BigDecimal amount, Long refId, String refNo, String remark) {
+        return tryDeductMerchantRefund(merchantId, amount, null, false, refId, refNo, remark);
+    }
+
+    /**
+     * 带订单累计退赔封顶二次校验的售后扣款：先锁 wallet_account，再以当前读复核 wallet_ledger 累计已扣总额，
+     * 严格遵守 wallet_account -> wallet_ledger 单向锁序并防止并发双扣。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean tryDeductMerchantRefund(Long merchantId, BigDecimal amount, BigDecimal maxOrderCap, boolean strictCap,
+                                           Long refId, String refNo, String remark) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return true;
         String idemKey = "REFUND_DEDUCT_TICKET:" + merchantId + ":" + refId;
 
@@ -379,6 +406,19 @@ public class WalletService {
         if (exists != null && exists > 0) return true;
 
         BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
+        if (maxOrderCap != null && refNo != null && !refNo.isBlank()) {
+            BigDecimal already = sumRefundDeductedForOrderLocked(merchantId, refNo);
+            BigDecimal remaining = maxOrderCap.max(BigDecimal.ZERO).subtract(already).max(BigDecimal.ZERO)
+                    .setScale(2, RoundingMode.HALF_UP);
+            if (strictCap && amt.compareTo(remaining) > 0) {
+                throw new BizException("该订单累计退赔金额不能超过上限 ¥" + maxOrderCap
+                        + "（已退赔 ¥" + already + "，当前最多可赔付 ¥" + remaining + "）");
+            }
+            amt = amt.min(remaining);
+            if (amt.compareTo(BigDecimal.ZERO) <= 0) {
+                return true;
+            }
+        }
         int affected = accountMapper.update(null, new UpdateWrapper<WalletAccount>()
                 .setSql("balance = balance - " + amt.toPlainString()
                         + ", total_expense = total_expense + " + amt.toPlainString())
@@ -422,7 +462,7 @@ public class WalletService {
 
         BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
         if (maxOrderCap != null && refNo != null && !refNo.isBlank()) {
-            BigDecimal already = sumRefundDeductedForOrder(merchantId, refNo);
+            BigDecimal already = sumRefundDeductedForOrderLocked(merchantId, refNo);
             BigDecimal remaining = maxOrderCap.max(BigDecimal.ZERO).subtract(already).max(BigDecimal.ZERO)
                     .setScale(2, RoundingMode.HALF_UP);
             amt = amt.min(remaining);

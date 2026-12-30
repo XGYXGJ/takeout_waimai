@@ -738,7 +738,8 @@ CREATE TABLE IF NOT EXISTS `wallet_ledger` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_wallet_ledger_idem` (`idempotent_key`),
   KEY `idx_account_time` (`account_id`,`created_at`),
-  KEY `idx_ref` (`owner_type`,`owner_id`,`biz_type`,`ref_id`)
+  KEY `idx_ref` (`owner_type`,`owner_id`,`biz_type`,`ref_id`),
+  KEY `idx_ref_no` (`owner_type`,`owner_id`,`biz_type`,`ref_no`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='钱包资金流水明细';
 
 -- ----------------------------

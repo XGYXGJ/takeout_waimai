@@ -447,6 +447,9 @@ public class BidHallService {
     public void updateShowcaseDishes(Long merchantUserId, List<Long> dishIds) {
         ensureCityAndCurrentWeekReady();
         Merchant m = merchantOf(merchantUserId);
+        if (!Integer.valueOf(1).equals(m.getAuditStatus())) {
+            throw new BizException(com.waimai.common.result.ResultCode.FORBIDDEN, "商户审核通过后方可配置星选招牌菜");
+        }
         String city = cityOf(m);
         String curWeek = currentWeekKey();
         String nextWeek = nextWeekKey();

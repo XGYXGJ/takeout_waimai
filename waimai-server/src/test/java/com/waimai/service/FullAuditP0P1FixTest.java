@@ -616,13 +616,14 @@ class FullAuditP0P1FixTest {
                 offerMapper, winnerMapper, merchantMapper, dishMapper,
                 mock(ShopTrafficEventMapper.class), mock(OrdersMapper.class), sysConfigService);
 
-        // 1) 未审核商户调用 merchantView 被拒绝，无法窥探同城竞价
+        // 1) 未审核商户调用 merchantView 与 updateShowcaseDishes 均被拒绝
         Merchant pending = new Merchant();
         pending.setId(9L);
         pending.setUserId(99L);
         pending.setAuditStatus(0);
         when(merchantMapper.selectOne(any())).thenReturn(pending);
         assertThrows(com.waimai.common.exception.BizException.class, () -> hallService.merchantView(99L));
+        assertThrows(com.waimai.common.exception.BizException.class, () -> hallService.updateShowcaseDishes(99L, List.of(1L)));
 
         // 2) 已驳回高价商家必须从 nextBoard 中过滤，不能挤压合法商家排名
         Merchant self = new Merchant();
@@ -722,5 +723,11 @@ class FullAuditP0P1FixTest {
         org.mockito.ArgumentCaptor<WalletLedger> ledgerCap = org.mockito.ArgumentCaptor.forClass(WalletLedger.class);
         verify(ledgerMapper, times(1)).insert(ledgerCap.capture());
         assertEquals(0, new BigDecimal("15.00").compareTo(ledgerCap.getValue().getAmount()));
+
+        // 3) 验证 tryDeductMerchantRefund 带封顶重载遵循 wallet_account -> wallet_ledger 锁序，并在超限时拦截
+        assertThrows(com.waimai.common.exception.BizException.class, () ->
+                walletService.tryDeductMerchantRefund(
+                        10L, new BigDecimal("20.00"), new BigDecimal("50.00"), true,
+                        9002L, "ORD9001", "赔付超限校验"));
     }
 }

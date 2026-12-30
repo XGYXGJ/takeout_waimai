@@ -598,7 +598,7 @@ public class OrderService {
                 BigDecimal deduct = baseIncome.subtract(already).max(BigDecimal.ZERO);
                 if (deduct.compareTo(BigDecimal.ZERO) > 0) {
                     walletService.deductMerchantRefundAllowNegative(
-                            order.getMerchantId(), deduct, order.getId(), order.getOrderNo(),
+                            order.getMerchantId(), deduct, baseIncome, order.getId(), order.getOrderNo(),
                             "平台管理端强制退款扣款（订单 " + order.getOrderNo() + "）");
                 }
             }

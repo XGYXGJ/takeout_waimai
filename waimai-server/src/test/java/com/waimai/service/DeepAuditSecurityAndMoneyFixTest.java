@@ -280,6 +280,7 @@ class DeepAuditSecurityAndMoneyFixTest {
         when(walletService.sumRefundDeductedForOrder(10L, "ORD501")).thenReturn(BigDecimal.ZERO);
 
         svc.refundOrder(501L, "admin:1", "ADMIN", "强制退款", true);
+        verify(walletService, never()).deductMerchantRefundAllowNegative(any(), any(), any(), any(), any(), any());
         verify(walletService, never()).deductMerchantRefundAllowNegative(any(), any(), any(), any(), any());
 
         // 场景 B: merchantIncome = 85.00，但此前售后工单已扣 30.00，管理员强退只补扣剩余 55.00
@@ -297,7 +298,7 @@ class DeepAuditSecurityAndMoneyFixTest {
 
         svc.refundOrder(502L, "admin:1", "ADMIN", "强制退款", true);
         verify(walletService, times(1)).deductMerchantRefundAllowNegative(
-                eq(10L), eq(new BigDecimal("55.00")), eq(502L), eq("ORD502"), anyString());
+                eq(10L), eq(new BigDecimal("55.00")), eq(new BigDecimal("85.00")), eq(502L), eq("ORD502"), anyString());
     }
 
     @Test
