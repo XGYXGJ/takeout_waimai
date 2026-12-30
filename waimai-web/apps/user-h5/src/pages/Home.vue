@@ -394,7 +394,6 @@ import {
   apiRecommendFeedback,
   apiHallWinners,
   apiAdClick,
-  apiSaveSearch,
   apiCartList,
   apiCartAdd,
 } from '@/api';
@@ -412,7 +411,14 @@ import {
   type ResolvedTheme,
   type RecommendItem,
 } from '@waimai/shared';
-import { trackImpressions, trackTrafficEvent, rememberShopSource, type TrafficSource } from '@/utils/traffic';
+import {
+  getVisitorKey,
+  registerPendingAdClick,
+  trackImpressions,
+  trackTrafficEvent,
+  rememberShopSource,
+  type TrafficSource,
+} from '@/utils/traffic';
 
 const brandLogoSvg = buildBrandLogoSvg('user', 30);
 
@@ -684,7 +690,7 @@ function goStarDish(merchantId: number, dishId: number) {
 
 function openMerchantCard(m: any, idx: number) {
   if (m?.isAd && m?.adCampaignId) {
-    apiAdClick(Number(m.adCampaignId), idx + 1).catch(() => {});
+    registerPendingAdClick(Number(m.id), apiAdClick(Number(m.adCampaignId), idx + 1, getVisitorKey()));
   }
   goMerchant(m.id, m?.isAd ? 'SEARCH_AD' : 'HOME_HALL');
 }

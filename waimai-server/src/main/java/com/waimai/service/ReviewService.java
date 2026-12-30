@@ -93,17 +93,114 @@ public class ReviewService {
         merchantMapper.updateById(upd);
     }
 
-    /** 商家详情页评价：返回汇总评分 + 评价列表（附带脱敏后的用户昵称/手机号/头像，避免明文隐私泄露） */
+    /**
+     * 公开商家详情页评价（@PublicApi 匿名可访问）：
+     * 严格最小化输出字段，严禁向匿名访客暴露 orderId / orderNo / orderPayAmount / userId / userPhone / 情感内部分数。
+     */
     public Map<String, Object> merchantReviews(Long merchantId, int limit) {
         int safeLimit = Math.min(Math.max(1, limit), 100);
         List<Review> list = reviewMapper.selectList(new QueryWrapper<Review>()
                 .eq("merchant_id", merchantId)
-                .orderByDesc("created_at").last("limit " + safeLimit));
-        // 汇总：平均分、总数、好评率
-        List<Review> all = reviewMapper.selectList(new QueryWrapper<Review>().eq("merchant_id", merchantId));
-        double avg = all.isEmpty() ? 0
-                : all.stream().mapToInt(Review::getRating).average().orElse(0);
-        long posCount = all.stream().filter(r -> r.getRating() != null && r.getRating() >= 4).count();
+                .orderByDesc("created_at")
+                .orderByDesc("id")
+                .last("limit " + safeLimit));
+        if (list == null) list = java.util.Collections.emptyList();
+
+        // 汇总：仅查 rating 列避免拉取历史大文本，并过滤 rating==null 防 NPE
+        List<Review> allRatings = reviewMapper.selectList(new QueryWrapper<Review>()
+                .eq("merchant_id", merchantId)
+                .select("rating"));
+        if (allRatings == null) allRatings = java.util.Collections.emptyList();
+        double avg = allRatings.stream()
+                .filter(r -> r != null && r.getRating() != null)
+                .mapToInt(Review::getRating)
+                .average()
+                .orElse(0);
+        long posCount = allRatings.stream()
+                .filter(r -> r != null && r.getRating() != null && r.getRating() >= 4)
+                .count();
+
+        java.util.Set<Long> userIds = list.stream()
+                .map(Review::getUserId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        Map<Long, com.waimai.entity.User> userMap = (userMapper == null || userIds.isEmpty())
+                ? java.util.Collections.emptyMap()
+                : userMapper.selectBatchIds(userIds).stream()
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toMap(com.waimai.entity.User::getId, u -> u, (a, b) -> a));
+
+        List<Map<String, Object>> records = new java.util.ArrayList<>(list.size());
+        for (Review r : list) {
+            com.waimai.entity.User u = r.getUserId() == null ? null : userMap.get(r.getUserId());
+            Map<String, Object> vo = new LinkedHashMap<>();
+            vo.put("id", r.getId());
+            vo.put("merchantId", r.getMerchantId());
+            vo.put("rating", r.getRating());
+            vo.put("content", r.getContent());
+            vo.put("images", r.getImages());
+            vo.put("reply", r.getReply());
+            vo.put("createdAt", r.getCreatedAt());
+            vo.put("userNickname", u == null ? "匿名顾客" : BidService.maskPersonName(u.getNickname()));
+            vo.put("userAvatar", u == null ? null : u.getAvatar());
+            records.add(vo);
+        }
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("avgRating", Math.round(avg * 10) / 10.0);
+        resp.put("total", allRatings.size());
+        resp.put("goodRate", allRatings.isEmpty() ? 0 : Math.round((posCount * 100.0 / allRatings.size()) * 10) / 10.0);
+        resp.put("records", records);
+        return resp;
+    }
+
+    /**
+     * 商户端专属评价管理分页列表（由 @RequireRole("MERCHANT") 接口调用，严格绑定当前商户）：
+     * 返回全量真实评分汇总 + 分页评价明细（附带脱敏手机号、脱敏昵称、关联订单号与实付金额、情感标签）。
+     */
+    public Map<String, Object> merchantManageReviews(Long merchantId, String filter, int page, int size) {
+        int safePage = Math.max(1, Math.min(page, 10000));
+        int safeSize = Math.min(Math.max(1, size), 100);
+        long offset = (long) (safePage - 1) * safeSize;
+
+        // 1) 全量汇总统计（仅查轻量列，过滤 rating==null 防 NPE）
+        List<Review> allMeta = reviewMapper.selectList(new QueryWrapper<Review>()
+                .eq("merchant_id", merchantId)
+                .select("id", "rating", "sentiment", "reply"));
+        if (allMeta == null) allMeta = java.util.Collections.emptyList();
+        double avg = allMeta.stream()
+                .filter(r -> r != null && r.getRating() != null)
+                .mapToInt(Review::getRating)
+                .average()
+                .orElse(0);
+        long posCount = allMeta.stream()
+                .filter(r -> r != null && r.getRating() != null && r.getRating() >= 4)
+                .count();
+        long negCount = allMeta.stream()
+                .filter(r -> r != null && ((r.getRating() != null && r.getRating() <= 2)
+                        || "NEG".equalsIgnoreCase(r.getSentiment())
+                        || "NEGATIVE".equalsIgnoreCase(r.getSentiment())))
+                .count();
+        long unrepliedCount = allMeta.stream()
+                .filter(r -> r != null && (r.getReply() == null || r.getReply().isBlank()))
+                .count();
+
+        // 2) 条件分页查询
+        QueryWrapper<Review> q = new QueryWrapper<Review>().eq("merchant_id", merchantId);
+        String f = filter == null ? "all" : filter.trim().toLowerCase();
+        if ("unreplied".equals(f)) {
+            q.and(w -> w.isNull("reply").or().eq("reply", ""));
+        } else if ("pos".equals(f)) {
+            q.ge("rating", 4);
+        } else if ("neg".equals(f)) {
+            q.and(w -> w.le("rating", 2).or().in("sentiment", "NEG", "NEGATIVE"));
+        }
+        Long filteredTotal = reviewMapper.selectCount(q);
+        List<Review> list = reviewMapper.selectList(q
+                .orderByDesc("created_at")
+                .orderByDesc("id")
+                .last("LIMIT " + offset + "," + safeSize));
+        if (list == null) list = java.util.Collections.emptyList();
 
         java.util.Set<Long> userIds = list.stream()
                 .map(Review::getUserId)
@@ -134,7 +231,6 @@ public class ReviewService {
             vo.put("orderId", r.getOrderId());
             vo.put("orderNo", ord == null ? null : ord.getOrderNo());
             vo.put("orderPayAmount", ord == null ? null : ord.getPayAmount());
-            vo.put("userId", r.getUserId());
             vo.put("merchantId", r.getMerchantId());
             vo.put("rating", r.getRating());
             vo.put("content", r.getContent());
@@ -151,8 +247,14 @@ public class ReviewService {
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("avgRating", Math.round(avg * 10) / 10.0);
-        resp.put("total", all.size());
-        resp.put("goodRate", all.isEmpty() ? 0 : Math.round((posCount * 100.0 / all.size()) * 10) / 10.0);
+        resp.put("total", allMeta.size());
+        resp.put("goodRate", allMeta.isEmpty() ? 0 : Math.round((posCount * 100.0 / allMeta.size()) * 10) / 10.0);
+        resp.put("unrepliedCount", unrepliedCount);
+        resp.put("posCount", posCount);
+        resp.put("negCount", negCount);
+        resp.put("filteredTotal", filteredTotal == null ? 0L : filteredTotal);
+        resp.put("page", safePage);
+        resp.put("size", safeSize);
         resp.put("records", records);
         return resp;
     }

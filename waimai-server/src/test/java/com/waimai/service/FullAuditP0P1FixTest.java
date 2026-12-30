@@ -281,7 +281,7 @@ class FullAuditP0P1FixTest {
                 sysConfigService);
         ReflectionTestUtils.setField(jobs, "bidLogMapper", bidLogMapper);
 
-        when(sysConfigService.get(com.waimai.job.ScheduleJobs.LAST_DAILY_RESET_DATE_KEY)).thenReturn("2026-12-14");
+        when(sysConfigService.getFresh(com.waimai.job.ScheduleJobs.LAST_DAILY_RESET_DATE_KEY)).thenReturn("2026-12-14");
         BidLog todayLog = new BidLog();
         todayLog.setCampaignId(1007L);
         todayLog.setCost(new BigDecimal("0.30"));
@@ -431,16 +431,29 @@ class FullAuditP0P1FixTest {
         BidLog logRec = new BidLog();
         logRec.setId(88L);
         logRec.setUserId(101L);
+        logRec.setClicked(1);
         logRec.setVisitorKey("anon:v1");
         logRec.setCreatedAt(LocalDateTime.now().minusMinutes(5));
         when(bidLogMapper.selectById(88L)).thenReturn(logRec);
 
-        // 非本人上报直接忽略
-        bidService.recordStay(88L, 60, 999L, "anon:hacker");
+        // 非本人上报直接忽略（即使传入相同 visitorKey 也禁止绕过）
+        bidService.recordStay(88L, 60, 999L, "anon:v1");
+        bidService.recordStay(88L, 60, null, "anon:v1");
         verify(bidLogMapper, never()).update(isNull(), any());
 
         // 本人上报正常累加（且封顶 1800）
         bidService.recordStay(88L, 99999, 101L, "anon:v1");
+        verify(bidLogMapper, times(1)).update(isNull(), any());
+
+        // 匿名空归属记录与纯 IP 兜底记录必须拒绝篡改
+        BidLog emptyAnonLog = new BidLog();
+        emptyAnonLog.setId(89L);
+        emptyAnonLog.setClicked(1);
+        emptyAnonLog.setUserId(null);
+        emptyAnonLog.setVisitorKey(null);
+        emptyAnonLog.setCreatedAt(LocalDateTime.now().minusMinutes(2));
+        when(bidLogMapper.selectById(89L)).thenReturn(emptyAnonLog);
+        bidService.recordStay(89L, 300, null, "anon:spoof");
         verify(bidLogMapper, times(1)).update(isNull(), any());
     }
 
@@ -461,10 +474,14 @@ class FullAuditP0P1FixTest {
         Merchant self = new Merchant();
         self.setId(1L);
         self.setUserId(2L);
+        self.setAuditStatus(1);
+        self.setOpenStatus(1);
         self.setShopName("张记小厨");
         self.setAddress("广东省阳江市江城区建设路1号");
         Merchant rival = new Merchant();
         rival.setId(2L);
+        rival.setAuditStatus(1);
+        rival.setOpenStatus(1);
         rival.setShopName("粤味烧鹅");
         rival.setAddress("广东省阳江市江城区建设路2号");
 
@@ -498,24 +515,27 @@ class FullAuditP0P1FixTest {
     }
 
     @Test
-    @DisplayName("商家评价详情: merchantReviews 批量返回脱敏后的用户昵称、脱敏手机号与头像")
+    @DisplayName("P1-1: 公开评价接口裁剪敏感字段，商户专属分页接口返回脱敏手机号、订单号与全量统计")
     @SuppressWarnings("unchecked")
     void reviewServiceMerchantReviewsIncludesMaskedUserInfo() {
         ReviewMapper reviewMapper = mock(ReviewMapper.class);
         UserMapper userMapper = mock(UserMapper.class);
+        OrdersMapper ordersMapper = mock(OrdersMapper.class);
         ReviewService svc = new ReviewService(
-                reviewMapper, mock(OrdersMapper.class), mock(AiService.class),
+                reviewMapper, ordersMapper, mock(AiService.class),
                 mock(MerchantService.class), mock(MerchantMapper.class));
         ReflectionTestUtils.setField(svc, "userMapper", userMapper);
 
         Review rv = new Review();
         rv.setId(301L);
+        rv.setOrderId(901L);
         rv.setMerchantId(1L);
         rv.setUserId(101L);
         rv.setRating(5);
         rv.setContent("味道很正宗，分量足！");
         rv.setSentiment("POS");
         when(reviewMapper.selectList(any())).thenReturn(List.of(rv));
+        when(reviewMapper.selectCount(any())).thenReturn(1L);
 
         User u = new User();
         u.setId(101L);
@@ -524,12 +544,183 @@ class FullAuditP0P1FixTest {
         u.setAvatar("/uploads/u101.png");
         when(userMapper.selectBatchIds(any())).thenReturn(List.of(u));
 
-        java.util.Map<String, Object> res = svc.merchantReviews(1L, 20);
-        List<java.util.Map<String, Object>> records = (List<java.util.Map<String, Object>>) res.get("records");
-        assertEquals(1, records.size());
-        assertEquals("黄*明", records.get(0).get("userNickname"));
-        assertEquals("138****1234", records.get(0).get("userPhone"));
-        assertEquals("/uploads/u101.png", records.get(0).get("userAvatar"));
-        assertEquals("味道很正宗，分量足！", records.get(0).get("content"));
+        Orders ord = new Orders();
+        ord.setId(901L);
+        ord.setOrderNo("WM202612300001");
+        ord.setPayAmount(new BigDecimal("46.30"));
+        when(ordersMapper.selectBatchIds(any())).thenReturn(List.of(ord));
+
+        // 1) @PublicApi 匿名公开接口严禁泄露手机号、订单号、实付金额、userId 与情感内部分数
+        java.util.Map<String, Object> pubRes = svc.merchantReviews(1L, 20);
+        List<java.util.Map<String, Object>> pubRecords = (List<java.util.Map<String, Object>>) pubRes.get("records");
+        assertEquals(1, pubRecords.size());
+        assertEquals("黄*明", pubRecords.get(0).get("userNickname"));
+        assertEquals("/uploads/u101.png", pubRecords.get(0).get("userAvatar"));
+        assertFalse(pubRecords.get(0).containsKey("userPhone"));
+        assertFalse(pubRecords.get(0).containsKey("orderNo"));
+        assertFalse(pubRecords.get(0).containsKey("orderPayAmount"));
+        assertFalse(pubRecords.get(0).containsKey("userId"));
+
+        // 2) 商户专属分页接口返回脱敏手机号、关联订单号与全量汇总统计
+        java.util.Map<String, Object> mRes = svc.merchantManageReviews(1L, "all", 1, 20);
+        List<java.util.Map<String, Object>> mRecords = (List<java.util.Map<String, Object>>) mRes.get("records");
+        assertEquals(1, mRecords.size());
+        assertEquals("黄*明", mRecords.get(0).get("userNickname"));
+        assertEquals("138****1234", mRecords.get(0).get("userPhone"));
+        assertEquals("WM202612300001", mRecords.get(0).get("orderNo"));
+        assertEquals(1, mRes.get("total"));
+        assertEquals(1L, mRes.get("filteredTotal"));
+    }
+
+    @Test
+    @DisplayName("P0-2: 匿名请求轮换不同 visitorKey 仍命中同 IP 5 分钟去重，且扣费失败自动释放去重窗")
+    void adClickAnonymousRotatingVisitorKeyStillDedupedByIpAndReleasesOnZeroCost() {
+        BidService bidService = mock(BidService.class);
+        com.waimai.common.util.RateLimitUtil rateLimitUtil = mock(com.waimai.common.util.RateLimitUtil.class);
+        org.springframework.data.redis.core.StringRedisTemplate redis = mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        org.springframework.data.redis.core.ValueOperations<String, String> valueOps = mock(org.springframework.data.redis.core.ValueOperations.class);
+        com.waimai.controller.BidController controller = new com.waimai.controller.BidController(bidService, rateLimitUtil, redis);
+
+        org.springframework.mock.web.MockHttpServletRequest req = new org.springframework.mock.web.MockHttpServletRequest();
+        req.setRemoteAddr("10.8.8.8");
+        when(rateLimitUtil.allow(eq("rl:adclick:ip:10.8.8.8"), eq(10), eq(60))).thenReturn(true);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.setIfAbsent(eq("dedup:adclick:202:ip:10.8.8.8"), eq("1"), eq(5L), eq(java.util.concurrent.TimeUnit.MINUTES)))
+                .thenReturn(true, false, true);
+        when(bidService.log(eq(202L), isNull(), eq(1), eq(1), eq("anon:v1"))).thenReturn(5001L);
+
+        // 匿名首次点击传 visitorKey=v1 -> 正常计费
+        controller.adClick(202L, 1, "v1", req);
+        // 匿名二次点击恶意轮换 visitorKey=v2 -> 命中同 IP 去重键，不重复扣费
+        controller.adClick(202L, 1, "v2", req);
+        verify(bidService, times(1)).log(eq(202L), isNull(), eq(1), eq(1), anyString());
+
+        // 若计费返回 null（如余额不足），自动删除去重键避免误锁 5 分钟
+        when(bidService.log(eq(202L), isNull(), eq(1), eq(1), eq("anon:v3"))).thenReturn(null);
+        controller.adClick(202L, 1, "v3", req);
+        verify(redis, times(1)).delete("dedup:adclick:202:ip:10.8.8.8");
+    }
+
+    @Test
+    @DisplayName("P1-4: 星选竞价大厅拦截未过审商户访问，并从公开榜单与排名中过滤已驳回商家")
+    @SuppressWarnings("unchecked")
+    void bidHallBlocksUnapprovedViewerAndFiltersRejectedOffers() {
+        HallOfferMapper offerMapper = mock(HallOfferMapper.class);
+        HallWinnerMapper winnerMapper = mock(HallWinnerMapper.class);
+        MerchantMapper merchantMapper = mock(MerchantMapper.class);
+        DishMapper dishMapper = mock(DishMapper.class);
+        SysConfigService sysConfigService = mock(SysConfigService.class);
+
+        BidHallService hallService = new BidHallService(
+                offerMapper, winnerMapper, merchantMapper, dishMapper,
+                mock(ShopTrafficEventMapper.class), mock(OrdersMapper.class), sysConfigService);
+
+        // 1) 未审核商户调用 merchantView 被拒绝，无法窥探同城竞价
+        Merchant pending = new Merchant();
+        pending.setId(9L);
+        pending.setUserId(99L);
+        pending.setAuditStatus(0);
+        when(merchantMapper.selectOne(any())).thenReturn(pending);
+        assertThrows(com.waimai.common.exception.BizException.class, () -> hallService.merchantView(99L));
+
+        // 2) 已驳回高价商家必须从 nextBoard 中过滤，不能挤压合法商家排名
+        Merchant self = new Merchant();
+        self.setId(1L);
+        self.setUserId(2L);
+        self.setAuditStatus(1);
+        self.setOpenStatus(1);
+        self.setShopName("合法商家");
+        self.setAddress("广东省阳江市江城区建设路1号");
+
+        Merchant rejected = new Merchant();
+        rejected.setId(8L);
+        rejected.setAuditStatus(2);
+        rejected.setShopName("已驳回违规店");
+
+        when(merchantMapper.selectOne(any())).thenReturn(self);
+        when(merchantMapper.selectBatchIds(any())).thenReturn(List.of(self, rejected));
+        when(sysConfigService.getInt(eq("bid.hall.slots"), anyInt())).thenReturn(3);
+        when(sysConfigService.getDouble(eq("bid.hall.min_amount"), anyDouble())).thenReturn(50.0);
+        when(sysConfigService.getDouble(eq("bid.hall.max_amount"), anyDouble())).thenReturn(99999.0);
+        when(winnerMapper.selectCount(any())).thenReturn(1L);
+        when(winnerMapper.selectList(any())).thenReturn(List.of());
+
+        HallOffer rejectedOffer = new HallOffer();
+        rejectedOffer.setMerchantId(8L);
+        rejectedOffer.setAmount(new BigDecimal("9999.00"));
+        HallOffer selfOffer = new HallOffer();
+        selfOffer.setMerchantId(1L);
+        selfOffer.setAmount(new BigDecimal("100.00"));
+        when(offerMapper.selectList(any())).thenReturn(List.of(rejectedOffer, selfOffer));
+        when(offerMapper.selectOne(any())).thenReturn(selfOffer);
+        when(dishMapper.selectList(any())).thenReturn(List.of());
+
+        java.util.Map<String, Object> view = hallService.merchantView(2L);
+        List<java.util.Map<String, Object>> nextBoard = (List<java.util.Map<String, Object>>) view.get("nextBoard");
+        assertEquals(1, nextBoard.size());
+        assertEquals(1L, nextBoard.get(0).get("merchantId"));
+        assertEquals(1, nextBoard.get(0).get("rank"));
+        assertEquals(1, view.get("myNextRank"));
+    }
+
+    @Test
+    @DisplayName("P0-1 & P1-5: closeExpiredTradeTx 先锁 wallet_account 再关单，强退扣款在锁内二次裁剪防双扣")
+    void walletCloseExpiredTradeLocksAccountFirstAndRefundDeductCapsInsideLock() {
+        WalletAccountMapper accountMapper = mock(WalletAccountMapper.class);
+        WalletLedgerMapper ledgerMapper = mock(WalletLedgerMapper.class);
+        WalletTradeMapper tradeMapper = mock(WalletTradeMapper.class);
+        MerchantMapper merchantMapper = mock(MerchantMapper.class);
+        RiderMapper riderMapper = mock(RiderMapper.class);
+        NotificationService notificationService = mock(NotificationService.class);
+        com.waimai.client.PaymentClient paymentClient = mock(com.waimai.client.PaymentClient.class);
+
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<ImService> imProvider = mock(org.springframework.beans.factory.ObjectProvider.class);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<WalletService> selfProvider = mock(org.springframework.beans.factory.ObjectProvider.class);
+        WalletService walletService = new WalletService(
+                accountMapper, ledgerMapper, tradeMapper, merchantMapper, riderMapper,
+                paymentClient, mock(com.waimai.common.util.OrderNoUtil.class),
+                mock(SysConfigService.class), notificationService, imProvider, selfProvider);
+
+        // 1) 验证 closeExpiredTradeTx 先 lockAccount 再 update trade，消除与 cancelTrade/handleNotify 的 AB-BA 死锁
+        WalletAccount acc = new WalletAccount();
+        acc.setId(77L);
+        acc.setOwnerType(WalletService.OWNER_MERCHANT);
+        acc.setOwnerId(10L);
+        acc.setBalance(new BigDecimal("100.00"));
+        when(accountMapper.selectOne(any())).thenReturn(acc);
+        when(tradeMapper.update(isNull(), any())).thenReturn(1);
+        when(accountMapper.selectById(77L)).thenReturn(acc);
+
+        WalletTrade stale = new WalletTrade();
+        stale.setId(801L);
+        stale.setAccountId(77L);
+        stale.setBizType(WalletService.BIZ_WALLET_WITHDRAW);
+        stale.setAmount(new BigDecimal("20.00"));
+        walletService.closeExpiredTradeTx(stale);
+
+        org.mockito.InOrder inOrder = inOrder(accountMapper, tradeMapper);
+        inOrder.verify(accountMapper).selectOne(any());
+        inOrder.verify(tradeMapper).update(isNull(), any());
+
+        // 2) 验证 deductMerchantRefundAllowNegative 带封顶重载在锁内以当前读裁剪，防止与售后工单并发双扣
+        Merchant m10 = new Merchant();
+        m10.setId(10L);
+        m10.setUserId(20L);
+        when(merchantMapper.selectById(10L)).thenReturn(m10);
+        WalletLedger prevDeduct = new WalletLedger();
+        prevDeduct.setAmount(new BigDecimal("35.00"));
+        when(ledgerMapper.selectCount(any())).thenReturn(0L);
+        when(ledgerMapper.selectList(any())).thenReturn(List.of(prevDeduct));
+
+        // 订单商家实收上限 ¥50，此前已扣 ¥35，即使请求扣 ¥50 也只允许扣剩余 ¥15
+        walletService.deductMerchantRefundAllowNegative(
+                10L, new BigDecimal("50.00"), new BigDecimal("50.00"),
+                9001L, "ORD9001", "强退封顶裁剪");
+        org.mockito.ArgumentCaptor<WalletLedger> ledgerCap = org.mockito.ArgumentCaptor.forClass(WalletLedger.class);
+        verify(ledgerMapper, times(1)).insert(ledgerCap.capture());
+        assertEquals(0, new BigDecimal("15.00").compareTo(ledgerCap.getValue().getAmount()));
     }
 }

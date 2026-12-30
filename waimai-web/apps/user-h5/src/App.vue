@@ -40,9 +40,9 @@
       </div>
     </aside>
 
-    <!-- 主视口内容 -->
+    <!-- 主视口内容（按 route.path 区分组件实例，避免 /merchant/A -> /merchant/B 同路由复用冻结旧店数据与错算停留） -->
     <div class="app-main">
-      <router-view />
+      <router-view :key="route.path" />
     </div>
 
     <!-- 窄屏（<768px）悬浮液态玻璃胶囊底栏 -->

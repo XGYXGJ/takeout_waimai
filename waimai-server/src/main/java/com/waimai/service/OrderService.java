@@ -588,8 +588,8 @@ public class OrderService {
         } else {
             // 已送达售后退款不虚增菜品库存，仅退回优惠券（若存在）
             couponService.revertCoupon(order.getUserCouponId());
-            // 管理端强制退款已送达订单时，按商家实际入账扣回（merchantIncome=0 时不再回退 payAmount），
-            // 并扣减该订单此前售后工单已扣金额，防止叠加重复扣款
+            // 管理端强制退款已送达订单时，此时 transit() 已持有 orders 行锁，与售后工单审批/补差回调保持同向锁序（orders -> wallet_account）；
+            // 先按当前读计算剩余可扣额，并在 deductMerchantRefundAllowNegative 内于 wallet_account 行锁下再次校验封顶，杜绝超额双扣
             if ("ADMIN".equalsIgnoreCase(cancelBy) && walletService != null && order.getMerchantId() != null) {
                 BigDecimal baseIncome = order.getMerchantIncome() != null
                         ? order.getMerchantIncome().max(BigDecimal.ZERO)

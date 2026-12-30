@@ -295,50 +295,63 @@ public class BidHallService {
     /* ---------- 商户端 ---------- */
 
     /**
-     * 商户视角「本周当选 + 下周密封竞选」：
-     * - 严格限定在当前商户所属城市；
-     * - 本周当选：展示本城当前生效的前 3 家餐厅（若本店在列可配置 3 道招牌菜）；
-     * - 下周竞选：密封竞价，只展示排名与是否入围前 3，**隐藏其他商户出价金额**。
+     * 商户视角「本周当选 + 下周公开竞选」：
+     * - 严格校验调用方商户审核状态（audit_status = 1），未过审商户不可窥探同城竞品出价；
+     * - 严格限定在当前商户所属城市，且统一过滤已驳回/未过审商家，保持与周结算口径完全一致。
      */
     public Map<String, Object> merchantView(Long merchantUserId) {
         Merchant m = merchantOf(merchantUserId);
+        if (!Integer.valueOf(1).equals(m.getAuditStatus())) {
+            throw new BizException(com.waimai.common.result.ResultCode.FORBIDDEN, "商户审核通过后方可参与或查看星选竞价大厅");
+        }
         String city = cityOf(m);
         ensureCityAndCurrentWeekReady(city);
         String curWeek = currentWeekKey();
         String nextWeek = nextWeekKey();
         int slots = currentSlots();
 
-        // 1) 本周本城当选名单
+        // 1) 本周本城当选名单（批量预加载商户并过滤已驳回/删除商家）
         List<HallWinner> curWinners = winnerMapper.selectList(new QueryWrapper<HallWinner>()
                 .eq("week_key", curWeek)
                 .eq("city", city)
                 .orderByAsc("rank_no"));
+        Map<Long, Merchant> winnerMerchantMap = loadMerchantMap(curWinners.stream()
+                .map(HallWinner::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet()));
         HallWinner myWin = curWinners.stream()
                 .filter(w -> w.getMerchantId().equals(m.getId()))
                 .findFirst().orElse(null);
 
         List<Map<String, Object>> curWinnerVos = new ArrayList<>();
         for (HallWinner w : curWinners) {
-            Merchant wm = merchantMapper.selectById(w.getMerchantId());
+            Merchant wm = winnerMerchantMap.get(w.getMerchantId());
+            if (wm == null || !Integer.valueOf(1).equals(wm.getAuditStatus())) {
+                continue;
+            }
             boolean isSelf = w.getMerchantId().equals(m.getId());
             Map<String, Object> vo = new LinkedHashMap<>();
             vo.put("rankNo", w.getRankNo());
             vo.put("merchantId", w.getMerchantId());
-            vo.put("shopName", wm == null ? "商家" : wm.getShopName());
-            vo.put("logo", wm == null ? null : wm.getLogo());
-            vo.put("rating", wm == null || wm.getRating() == null ? 4.6 : wm.getRating().doubleValue());
-            vo.put("monthlySales", wm == null || wm.getMonthlySales() == null ? 0 : wm.getMonthlySales());
+            vo.put("shopName", wm.getShopName());
+            vo.put("logo", wm.getLogo());
+            vo.put("rating", wm.getRating() == null ? 4.6 : wm.getRating().doubleValue());
+            vo.put("monthlySales", wm.getMonthlySales() == null ? 0 : wm.getMonthlySales());
             vo.put("isSelf", isSelf);
             vo.put("settledAt", w.getSettledAt());
             vo.put("amount", w.getAmount());
             curWinnerVos.add(vo);
         }
 
-        // 2) 下周本城实时竞选榜（公开展示同城其他商家出价金额与排名）
+        // 2) 下周本城实时竞选榜（公开展示同城过审商家出价金额与排名）
         List<Map<String, Object>> nextBoard = buildOfferBoard(nextWeek, city, true, m.getId());
         HallOffer myNextOffer = offerMapper.selectOne(new QueryWrapper<HallOffer>()
                 .eq("merchant_id", m.getId()).eq("week_key", nextWeek));
-        Integer myNextRank = myNextOffer == null ? null : rankOf(nextWeek, city, m.getId());
+        Integer myNextRank = null;
+        for (Map<String, Object> row : nextBoard) {
+            if (Boolean.TRUE.equals(row.get("isSelf"))) {
+                myNextRank = ((Number) row.get("rank")).intValue();
+                break;
+            }
+        }
         boolean myNextOnSlot = myNextRank != null && myNextRank <= slots;
 
         // 3) 招牌菜展示配置（仅本周当选商户生效，若同时参与下周也回显当前配置）
@@ -869,6 +882,23 @@ public class BidHallService {
 
     /* ---------- 内部工具 ---------- */
 
+    private Map<Long, Merchant> loadMerchantMap(Set<Long> ids) {
+        if (ids == null || ids.isEmpty()) return Collections.emptyMap();
+        List<Merchant> list = merchantMapper.selectBatchIds(ids);
+        if (list == null || list.isEmpty()) {
+            // 兼容单测仅 stub selectById 未 stub selectBatchIds 的场景
+            Map<Long, Merchant> fallback = new HashMap<>();
+            for (Long id : ids) {
+                Merchant one = merchantMapper.selectById(id);
+                if (one != null) fallback.put(id, one);
+            }
+            return fallback;
+        }
+        return list.stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(Merchant::getId, m -> m, (a, b) -> a));
+    }
+
     private List<Map<String, Object>> buildOfferBoard(String week, String city, boolean revealAllAmounts, Long selfMerchantId) {
         QueryWrapper<HallOffer> qw = new QueryWrapper<HallOffer>()
                 .eq("week_key", week)
@@ -876,29 +906,35 @@ public class BidHallService {
                 .orderByDesc("amount")
                 .orderByAsc("offer_time");
         List<HallOffer> offers = offerMapper.selectList(qw);
+        if (offers == null || offers.isEmpty()) return List.of();
+        Map<Long, Merchant> merchantMap = loadMerchantMap(offers.stream()
+                .map(HallOffer::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet()));
         int slots = currentSlots();
         List<Map<String, Object>> result = new ArrayList<>();
         int rank = 0;
         for (HallOffer o : offers) {
+            Merchant m = merchantMap.get(o.getMerchantId());
+            // 过滤未审核/已驳回/已删除商家，确保实时竞价榜与周结算口径严格一致
+            if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus())) {
+                continue;
+            }
             rank++;
-            Merchant m = merchantMapper.selectById(o.getMerchantId());
             boolean isSelf = selfMerchantId != null && selfMerchantId.equals(o.getMerchantId());
             Map<String, Object> vo = new LinkedHashMap<>();
             vo.put("city", city);
             vo.put("rank", rank);
             vo.put("merchantId", o.getMerchantId());
-            vo.put("shopName", m == null ? "商家" : m.getShopName());
-            // 密封竞价：仅管理端或本人可见出价金额，其余商户只展示排名
+            vo.put("shopName", m.getShopName());
+            // 公开透明实时竞价（当 revealAllAmounts=false 时仅本人可见）
             if (revealAllAmounts || isSelf) {
                 vo.put("amount", o.getAmount());
             }
             vo.put("offerTime", o.getOfferTime());
             vo.put("onSlot", rank <= slots);
             vo.put("isSelf", isSelf);
-            vo.put("open", m != null && Integer.valueOf(1).equals(m.getAuditStatus())
-                    && Integer.valueOf(1).equals(m.getOpenStatus()));
-            vo.put("rating", m == null || m.getRating() == null ? 4.5 : m.getRating().doubleValue());
-            vo.put("monthlySales", m == null || m.getMonthlySales() == null ? 0 : m.getMonthlySales());
+            vo.put("open", Integer.valueOf(1).equals(m.getOpenStatus()));
+            vo.put("rating", m.getRating() == null ? 4.5 : m.getRating().doubleValue());
+            vo.put("monthlySales", m.getMonthlySales() == null ? 0 : m.getMonthlySales());
             result.add(vo);
         }
         return result;
@@ -910,10 +946,17 @@ public class BidHallService {
                 .eq("city", city)
                 .orderByDesc("amount")
                 .orderByAsc("offer_time"));
-        int rank = 1;
+        if (offers == null || offers.isEmpty()) return null;
+        Map<Long, Merchant> merchantMap = loadMerchantMap(offers.stream()
+                .map(HallOffer::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet()));
+        int rank = 0;
         for (HallOffer o : offers) {
-            if (o.getMerchantId().equals(merchantId)) return rank;
+            Merchant m = merchantMap.get(o.getMerchantId());
+            if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus())) {
+                continue;
+            }
             rank++;
+            if (o.getMerchantId().equals(merchantId)) return rank;
         }
         return null;
     }

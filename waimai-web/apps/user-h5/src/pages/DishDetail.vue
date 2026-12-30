@@ -16,7 +16,7 @@
           >
             <van-icon :name="favorited ? 'like' : 'like-o'" size="18" />
           </button>
-          <button type="button" class="hero-btn" aria-label="去店铺" @click="router.push(`/merchant/${merchantId}`)">
+          <button type="button" class="hero-btn" aria-label="去店铺" @click="goShop">
             <van-icon name="shop-o" size="18" />
           </button>
         </div>
@@ -253,7 +253,7 @@
 
     <!-- 底部悬浮购物车条 -->
     <div class="cart-dock">
-      <div class="dock-left" @click="router.push(`/merchant/${merchantId}`)">
+      <div class="dock-left" @click="goShop">
         <van-badge :content="totalCartQty || undefined">
           <span class="dock-bag"><van-icon name="shopping-cart-o" size="20" /></span>
         </van-badge>
@@ -297,12 +297,18 @@ import {
   apiFavoriteStatus,
   apiToggleDishFavorite,
 } from '@/api';
-import { reportAdStay } from '@/utils/traffic';
+import { normalizeSource, rememberShopSource, reportAdStay, trackTrafficEvent } from '@/utils/traffic';
 
 const route = useRoute();
 const router = useRouter();
 const merchantId = Number(route.params.merchantId);
 const dishId = Number(route.params.dishId);
+const entrySource = normalizeSource(route.query.source);
+
+function goShop() {
+  rememberShopSource(merchantId, entrySource);
+  router.push({ path: `/merchant/${merchantId}`, query: { source: entrySource } });
+}
 
 const dish = ref<any>({});
 const merchant = ref<any>({});
@@ -423,6 +429,7 @@ async function confirmAddSpec() {
   specAdding.value = true;
   try {
     await apiCartAdd(dishId, 1, specText);
+    trackTrafficEvent({ merchantId, eventType: 'CART_ADD', source: entrySource, dishId });
     await loadCart();
     window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
     specPopupVisible.value = false;
@@ -476,7 +483,12 @@ async function changeQty(qty: number) {
   if (changingQty) return;
   changingQty = true;
   try {
-    await apiCartUpdate(dishId, Math.max(0, qty));
+    const prevQty = cartQty.value;
+    const nextQty = Math.max(0, qty);
+    await apiCartUpdate(dishId, nextQty);
+    if (nextQty > prevQty) {
+      trackTrafficEvent({ merchantId, eventType: 'CART_ADD', source: entrySource, dishId });
+    }
     await loadCart();
     window.dispatchEvent(new CustomEvent('waimai:cart-updated'));
   } catch (e: any) {
@@ -515,6 +527,8 @@ function onVisibilityChange() {
 onMounted(async () => {
   stayStartMs = Date.now();
   document.addEventListener('visibilitychange', onVisibilityChange);
+  rememberShopSource(merchantId, entrySource);
+  trackTrafficEvent({ merchantId, eventType: 'ENTER', source: entrySource, dishId });
   try {
     const data: any = await apiDishDetail(dishId);
     dish.value = data?.dish || {};

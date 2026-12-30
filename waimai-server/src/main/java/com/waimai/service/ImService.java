@@ -517,12 +517,21 @@ public class ImService {
             throw new BizException("请填写处理意见");
         }
 
-        // 商家同意退款或赔付工单时：已送达订单退款或金额 > 0 的赔付优先从商家钱包扣款；
-        // 余额不足时返回 needMakeup=true 及扫码补缴差额交易单，扫码补足后由回调自动完结退款与工单。
+        // 商家同意退款或赔付工单时：先按 im_ticket -> orders(FOR UPDATE) 锁定订单（与 OrderService.refundOrder / handleNotify 保持统一锁序），
+        // 避免与管理端强退并发导致 AB-BA 死锁或超额双扣；余额不足时返回 needMakeup=true 及扫码补缴差额交易单。
         if ("APPROVED".equals(action) && t.getOrderId() != null) {
-            Orders ord = ordersMapper.selectById(t.getOrderId());
+            Orders ord = ordersMapper.selectOne(new QueryWrapper<Orders>()
+                    .eq("id", t.getOrderId())
+                    .last("FOR UPDATE"));
+            if (ord == null || !Objects.equals(ord.getId(), t.getOrderId())) {
+                ord = ordersMapper.selectById(t.getOrderId());
+            }
             boolean isRefund = "REFUND".equals(t.getType());
             boolean isCompensate = "COMPENSATE".equals(t.getType()) || "COMPENSATION".equals(t.getType());
+            if ((isRefund || isCompensate) && ord != null
+                    && Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
+                throw new BizException("关联订单已退款或已取消，无法再同意退赔工单");
+            }
             BigDecimal deductAmt = BigDecimal.ZERO;
             if (isRefund && ord != null && "DELIVERED".equals(ord.getStatus())) {
                 // 整单退款统一按商家实际入账 merchantIncome 扣回（与 OrderService.refundOrder 口径一致），
@@ -586,9 +595,9 @@ public class ImService {
     }
 
     /**
-     * 供钱包补差回调在锁定 wallet_account 之前先锁定 im_ticket，
-     * 与 handleTicket() 保持统一的加锁顺序（im_ticket -> wallet_account）以彻底避免 AB-BA 死锁；
-     * 同时校验工单是否仍处于非终态且（若为退款工单）关联订单仍可退款。
+     * 供钱包补差回调在锁定 wallet_account 之前先按 im_ticket -> orders 顺序加 FOR UPDATE 锁，
+     * 与 OrderService.refundOrder(orders -> wallet_account) 及 handleTicket(im_ticket -> orders -> wallet_account)
+     * 保持严格一致的加锁偏序，彻底消灭 AB-BA 死锁；同时校验工单非终态且关联订单仍可退赔。
      */
     public boolean lockAndCheckTicketRefundable(Long ticketId) {
         if (ticketId == null) return false;
@@ -601,7 +610,12 @@ public class ImService {
         String type = t.getType() == null ? "" : t.getType().trim().toUpperCase();
         if (("REFUND".equals(type) || "COMPENSATE".equals(type) || "COMPENSATION".equals(type))
                 && t.getOrderId() != null) {
-            Orders ord = ordersMapper.selectById(t.getOrderId());
+            Orders ord = ordersMapper.selectOne(new QueryWrapper<Orders>()
+                    .eq("id", t.getOrderId())
+                    .last("FOR UPDATE"));
+            if (ord == null || !Objects.equals(ord.getId(), t.getOrderId())) {
+                ord = ordersMapper.selectById(t.getOrderId());
+            }
             if (ord == null || Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
                 return false;
             }
@@ -610,8 +624,8 @@ public class ImService {
     }
 
     /**
-     * 供钱包补差回调在获取 wallet_account 行锁之后，对关联订单加 FOR UPDATE 当前读并复核状态与累计退赔上限，
-     * 彻底杜绝与管理端强退并发执行导致同一订单被双倍扣款。
+     * 供钱包补差回调在获取 wallet_account 行锁之后（im_ticket 与 orders 均已在 lockAndCheckTicketRefundable 中锁定），
+     * 复核订单状态并通过当前读校验累计退赔上限，不再回头对 orders 加锁，杜绝 AB-BA 死锁与并发双扣。
      */
     public boolean lockOrderAndCheckTicketRefundCap(Long ticketId, BigDecimal requestedDeduct) {
         if (ticketId == null) return false;
@@ -620,12 +634,7 @@ public class ImService {
             return false;
         }
         if (t.getOrderId() == null) return false;
-        Orders ord = ordersMapper.selectOne(new QueryWrapper<Orders>()
-                .eq("id", t.getOrderId())
-                .last("FOR UPDATE"));
-        if (ord == null) {
-            ord = ordersMapper.selectById(t.getOrderId());
-        }
+        Orders ord = ordersMapper.selectById(t.getOrderId());
         if (ord == null || Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
             return false;
         }

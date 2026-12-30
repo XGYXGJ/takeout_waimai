@@ -62,6 +62,8 @@ public class BidService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.waimai.mapper.ShopTrafficEventMapper trafficMapper;
 
+    /** 统一业务时区 */
+    private static final java.time.ZoneId CN_ZONE = java.time.ZoneId.of("Asia/Shanghai");
     /** 单次停留时长上限（30 分钟），防止挂机导致平均停留失真 */
     public static final int MAX_STAY_SECONDS = 1800;
     /** 点击后归因下单窗口（小时）：外卖即点即买场景取 2 小时 */
@@ -69,7 +71,7 @@ public class BidService {
     private static final Set<String> EXCLUDED_ORDER_STATUS = Set.of("PENDING_PAYMENT", "CANCELLED", "REFUNDED");
 
     /** 跨自然日懒补偿：确保今日花费不会残留昨日或历史演示数据（同日内零 DB/Redis 开销） */
-    private void ensureTodayBudgetFresh() {
+    public void ensureTodayBudgetFresh() {
         if (scheduleJobs != null) {
             scheduleJobs.ensureDailyResetForToday();
         }
@@ -412,7 +414,7 @@ public class BidService {
         if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus()) || !Integer.valueOf(1).equals(m.getOpenStatus())) {
             return null;
         }
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(CN_ZONE);
         if (c.getStartDate() != null && today.isBefore(c.getStartDate())) return null;
         if (c.getEndDate() != null && today.isAfter(c.getEndDate())) return null;
 
@@ -478,24 +480,27 @@ public class BidService {
         return latest == null ? null : latest.getId();
     }
 
-    /** 上报并累加某次广告点击进店后的页面停留秒数（校验访客归属并封顶 1800s） */
+    /** 上报并累加某次广告点击进店后的页面停留秒数（严格校验访客归属，堵住匿名/同 IP IDOR 篡改，封顶 1800s） */
     public void recordStay(Long logId, int addSeconds, Long userId, String visitorKey) {
         if (logId == null || logId <= 0 || addSeconds <= 0) return;
         int clamped = Math.min(addSeconds, MAX_STAY_SECONDS);
         BidLog existing = bidLogMapper.selectById(logId);
-        if (existing == null) return;
+        if (existing == null || !Integer.valueOf(1).equals(existing.getClicked())) return;
         if (existing.getCreatedAt() != null && existing.getCreatedAt().isBefore(LocalDateTime.now().minusHours(24))) {
             return;
         }
-        // 归属校验：防止他人恶意篡改停留时长
-        boolean ownerMatched = false;
+        // 严格归属校验：
+        // 1) 已登录点击记录（existing.userId != null）必须由同一登录用户上报，不再允许凭 visitorKey 或同出口 IP 越权修改；
+        // 2) 匿名点击记录仅当 existing.visitorKey 非空、非纯 IP 兜底键且与本次 visitorKey 精确一致时放行，空归属记录一律拒绝
+        boolean ownerMatched;
         if (existing.getUserId() != null) {
-            ownerMatched = existing.getUserId().equals(userId)
-                    || (visitorKey != null && visitorKey.equals(existing.getVisitorKey()));
-        } else if (existing.getVisitorKey() != null && !existing.getVisitorKey().isBlank()) {
-            ownerMatched = existing.getVisitorKey().equals(visitorKey);
+            ownerMatched = existing.getUserId().equals(userId);
         } else {
-            ownerMatched = true;
+            String storedKey = existing.getVisitorKey();
+            ownerMatched = storedKey != null
+                    && !storedKey.isBlank()
+                    && !storedKey.startsWith("ip:")
+                    && storedKey.equals(visitorKey);
         }
         if (!ownerMatched) return;
 
@@ -522,12 +527,13 @@ public class BidService {
 
         int p = page == null || page < 1 ? 1 : Math.min(page, 10000);
         int s = size == null || size < 1 ? 15 : Math.min(size, 100);
-        int d = days == null ? 7 : days;
+        // days == 0 表示查询全部，正数钳制在 [1, 90] 避免极大值导致 LocalDate.minusDays 抛 DateTimeException
+        int d = days == null ? 7 : (days <= 0 ? 0 : Math.min(days, 90));
         LocalDateTime since = null;
         if (d == 1) {
-            since = LocalDate.now().atStartOfDay();
+            since = LocalDate.now(CN_ZONE).atStartOfDay();
         } else if (d > 1) {
-            since = LocalDate.now().minusDays(d - 1L).atStartOfDay();
+            since = LocalDate.now(CN_ZONE).minusDays(d - 1L).atStartOfDay();
         }
 
         QueryWrapper<BidLog> logQuery = new QueryWrapper<BidLog>()

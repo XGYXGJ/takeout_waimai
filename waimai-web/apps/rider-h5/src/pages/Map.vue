@@ -602,18 +602,18 @@ async function buildRoutes() {
   drawPolylines();
 }
 
+let modeSeq = 0;
+
 async function startSimulate() {
+  const seq = ++modeSeq;
   stopSimulate();
-  if (geoWatch != null) {
-    navigator.geolocation.clearWatch(geoWatch);
-    geoWatch = null;
-  }
+  stopRealGps();
   await buildRoutes();
-  if (unmounted) return;
+  if (unmounted || seq !== modeSeq || !simulate.value) return;
   if (!simPoints.length) {
     statusText.value = '缺少目标坐标，已按当前位置循环上报';
     timer = window.setInterval(() => {
-      if (unmounted) {
+      if (unmounted || seq !== modeSeq || !simulate.value) {
         stopSimulate();
         return;
       }
@@ -628,7 +628,7 @@ async function startSimulate() {
       : `模拟骑行中（${stage} · 直线预估）…`;
 
   timer = window.setInterval(() => {
-    if (unmounted) {
+    if (unmounted || seq !== modeSeq || !simulate.value) {
       stopSimulate();
       return;
     }
@@ -660,6 +660,7 @@ function stopRealGps() {
 }
 
 function startRealGps() {
+  const seq = ++modeSeq;
   stopSimulate();
   stopRealGps();
   if (!navigator.geolocation) {
@@ -671,14 +672,14 @@ function startRealGps() {
   statusText.value = '真实 GPS 定位上报中…';
   geoWatch = navigator.geolocation.watchPosition(
     async (pos) => {
-      if (unmounted) return;
+      if (unmounted || seq !== modeSeq || simulate.value) return;
       const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
-      if (unmounted) return;
+      if (unmounted || seq !== modeSeq || simulate.value) return;
       applyPosition(gcj.lng, gcj.lat);
       statusText.value = '真实 GPS 定位上报中…';
     },
     () => {
-      if (unmounted) return;
+      if (unmounted || seq !== modeSeq || simulate.value) return;
       statusText.value = '定位失败，已切换为模拟骑行';
       simulate.value = true;
       startSimulate();

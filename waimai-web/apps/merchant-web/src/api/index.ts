@@ -81,6 +81,8 @@ export const apiTrafficOverview = (days = 7) => get('/merchant/traffic/overview'
 
 export const apiReviews = () => get('/review/my');
 export const apiMerchantReviews = (merchantId: number) => get(`/review/merchant/${merchantId}`);
+export const apiMerchantManageReviews = (params: { filter?: string; page?: number; size?: number } = {}) =>
+  get('/merchant/reviews', params);
 export const apiReplyReview = (reviewId: number, reply: string) => post(`/review/${reviewId}/reply`, null, { params: { reply } });
 
 /* ---------- 顾客会话 / 售后工单 ---------- */

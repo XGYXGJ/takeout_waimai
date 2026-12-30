@@ -212,6 +212,7 @@ import {
 } from '@waimai/shared';
 import { useUserStore } from '@/stores/user';
 import { apiFavorites, apiUpdateProfile, apiUpload } from '@/api';
+import { clearAttributionCache } from '@/utils/traffic';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -291,6 +292,7 @@ async function submitChangePassword() {
     showPwd.value = false;
     userStore.info = null;
     user.value = null;
+    clearAttributionCache();
     clearAuth();
     showToast('密码已修改，请重新登录');
     router.replace('/login');
@@ -366,6 +368,7 @@ async function logout() {
     return;
   }
   await logoutServer();
+  clearAttributionCache();
   userStore.info = null;
   user.value = null;
   showToast('已安全退出');

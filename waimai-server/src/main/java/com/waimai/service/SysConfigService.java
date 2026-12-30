@@ -54,6 +54,19 @@ public class SysConfigService {
         return envVal == null ? "" : envVal;
     }
 
+    /** 绕过进程内缓存直查数据库并刷新本地缓存（用于跨实例协调标记，如跨自然日清零日期） */
+    public String getFresh(String key) {
+        if (key == null) return "";
+        SysConfig c = mapper.selectById(key);
+        String val = c == null || c.getConfigValue() == null ? "" : c.getConfigValue();
+        cache.put(key, val);
+        if (!val.isBlank()) {
+            return val;
+        }
+        String envVal = envFallback(key);
+        return envVal == null ? "" : envVal;
+    }
+
     public double getDouble(String key, double def) {
         try {
             return Double.parseDouble(get(key));

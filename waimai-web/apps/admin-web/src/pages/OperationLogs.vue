@@ -111,7 +111,7 @@
               <span class="mono-dim tabular-nums">{{ formatDateTime(row.createdAt) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作人" width="156" show-overflow-tooltip>
+          <el-table-column label="操作人" width="168" show-overflow-tooltip>
             <template #default="{ row }">
               <div class="actor-cell">
                 <el-tag size="small" :type="roleTagType(row.actorRole)" effect="light">
@@ -121,7 +121,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="模块" width="84">
+          <el-table-column label="模块" width="96">
             <template #default="{ row }">
               <el-tag size="small" :type="moduleTagType(row.module)" effect="plain">
                 {{ MODULE_LABELS[row.module] || row.module }}

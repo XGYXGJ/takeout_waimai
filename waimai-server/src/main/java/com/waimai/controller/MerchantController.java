@@ -23,6 +23,7 @@ public class MerchantController {
     private final BidHallService bidHallService;
     private final AiService aiService;
     private final ShopTrafficService shopTrafficService;
+    private final ReviewService reviewService;
 
     /* ---------- 用户端：商家浏览（公开） ---------- */
 
@@ -163,6 +164,16 @@ public class MerchantController {
     public R<Void> offCoupon(@PathVariable Long id) {
         couponService.offShelf(merchantId(), id);
         return R.ok();
+    }
+
+    /* ---------- 商户端：评价管理（专属分页 + 全量统计 + 脱敏顾客与订单信息） ---------- */
+
+    @RequireRole("MERCHANT")
+    @GetMapping("/reviews")
+    public R<Map<String, Object>> merchantReviews(@RequestParam(defaultValue = "all") String filter,
+                                                  @RequestParam(defaultValue = "1") int page,
+                                                  @RequestParam(defaultValue = "20") int size) {
+        return R.ok(reviewService.merchantManageReviews(merchantId(), filter, page, size));
     }
 
     /* ---------- 商户端：竞价排名 ---------- */

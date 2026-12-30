@@ -14,6 +14,9 @@ const SOURCE_PREFIX = 'wm_shop_source_';
 const AD_LOG_PREFIX = 'wm_ad_log_';
 const AD_LOG_TTL_MS = 2 * 60 * 60 * 1000;
 
+/** 在途广告点击 Promise 映射：避免点击推广卡后立即跳转页面又快速离开时，新 logId 尚未返回导致停留丢失或打到旧 logId */
+const pendingAdClickByMerchant = new Map<number, Promise<number | null>>();
+
 /** 记住从搜索推广点进该店铺的 bid_log.id（2 小时内有效，用于累加在店停留时长） */
 export function rememberAdClickLog(merchantId: number, logId?: number | null) {
   if (!merchantId || !logId || logId <= 0) return;
@@ -22,6 +25,57 @@ export function rememberAdClickLog(merchantId: number, logId?: number | null) {
       AD_LOG_PREFIX + merchantId,
       JSON.stringify({ logId: Number(logId), ts: Date.now() }),
     );
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 登记一次刚发起的推广点击请求：立即清除旧 logId，并在请求完成后写入新 logId 供停留上报接力使用 */
+export function registerPendingAdClick(
+  merchantId: number,
+  clickPromise: Promise<{ logId?: number } | any>,
+) {
+  if (!merchantId) return;
+  try {
+    sessionStorage.removeItem(AD_LOG_PREFIX + merchantId);
+  } catch {
+    /* ignore */
+  }
+  const tracked = clickPromise
+    .then((res) => {
+      const id = res?.logId ? Number(res.logId) : null;
+      if (id && id > 0) {
+        rememberAdClickLog(merchantId, id);
+        return id;
+      }
+      return null;
+    })
+    .catch(() => null);
+  pendingAdClickByMerchant.set(merchantId, tracked);
+  tracked.finally(() => {
+    if (pendingAdClickByMerchant.get(merchantId) === tracked) {
+      pendingAdClickByMerchant.delete(merchantId);
+    }
+  });
+}
+
+/** 退出登录或改密时清理所有渠道归因与广告日志缓存，并重置匿名访客标识，防止共享浏览器跨账号串归因 */
+export function clearAttributionCache() {
+  pendingAdClickByMerchant.clear();
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i);
+      if (k && (k.startsWith(AD_LOG_PREFIX) || k.startsWith(SOURCE_PREFIX))) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => sessionStorage.removeItem(k));
+  } catch {
+    /* ignore */
+  }
+  try {
+    localStorage.removeItem(VISITOR_KEY);
   } catch {
     /* ignore */
   }
@@ -44,12 +98,7 @@ export function getActiveAdClickLogId(merchantId: number): number | null {
   }
 }
 
-/** 静默上报本次广告点击进店的页面停留秒数（采用 keepalive 防离开/切后台丢包） */
-export function reportAdStay(merchantId: number, staySeconds: number) {
-  const secs = Math.floor(Number(staySeconds || 0));
-  if (!merchantId || secs < 1) return;
-  const logId = getActiveAdClickLogId(merchantId);
-  if (!logId) return;
+function sendAdStayRequest(logId: number, secs: number) {
   const payload = JSON.stringify({
     logId,
     staySeconds: Math.min(secs, 1800),
@@ -67,6 +116,25 @@ export function reportAdStay(merchantId: number, staySeconds: number) {
     }).catch(() => {});
   } catch {
     /* ignore */
+  }
+}
+
+/** 静默上报本次广告点击进店的页面停留秒数（采用 keepalive 防离开/切后台丢包，支持接力在途点击 Promise） */
+export function reportAdStay(merchantId: number, staySeconds: number) {
+  const secs = Math.floor(Number(staySeconds || 0));
+  if (!merchantId || secs < 1) return;
+  const logId = getActiveAdClickLogId(merchantId);
+  if (logId) {
+    sendAdStayRequest(logId, secs);
+    return;
+  }
+  const pending = pendingAdClickByMerchant.get(merchantId);
+  if (pending) {
+    pending.then((resolvedId) => {
+      if (resolvedId && resolvedId > 0) {
+        sendAdStayRequest(resolvedId, secs);
+      }
+    });
   }
 }
 

@@ -551,6 +551,7 @@ watch(
       pendingOrders.value = 0;
       imUnread.value = 0;
       paidBaselineReady = false;
+      baselineMaxPaidId = 0;
       seenPaidOrderIds.clear();
       clearAllNewOrderPopups();
       disconnectWs();

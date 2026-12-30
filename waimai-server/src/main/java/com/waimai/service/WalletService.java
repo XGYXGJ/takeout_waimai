@@ -142,14 +142,15 @@ public class WalletService {
         return true;
     }
 
-    /** 汇总该商家针对某订单已发生的售后退款/赔付扣款总额，防止工单与管理员强退叠加重复扣款 */
+    /** 汇总该商家针对某订单已发生的售后退款/赔付扣款总额（使用当前读 FOR UPDATE 避免 REPEATABLE READ 快照读漏算并发扣款） */
     public BigDecimal sumRefundDeductedForOrder(Long merchantId, String orderNo) {
         if (merchantId == null || orderNo == null || orderNo.isBlank()) return BigDecimal.ZERO;
         List<WalletLedger> rows = ledgerMapper.selectList(new QueryWrapper<WalletLedger>()
                 .eq("owner_type", OWNER_MERCHANT)
                 .eq("owner_id", merchantId)
                 .eq("biz_type", "REFUND_DEDUCT")
-                .eq("ref_no", orderNo));
+                .eq("ref_no", orderNo)
+                .last("FOR UPDATE"));
         BigDecimal sum = BigDecimal.ZERO;
         if (rows != null) {
             for (WalletLedger r : rows) {
@@ -398,6 +399,16 @@ public class WalletService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void deductMerchantRefundAllowNegative(Long merchantId, BigDecimal amount, Long refId, String refNo, String remark) {
+        deductMerchantRefundAllowNegative(merchantId, amount, null, refId, refNo, remark);
+    }
+
+    /**
+     * 带订单累计退赔封顶二次校验的强退扣款：在持有 wallet_account 行锁后以当前读复核该订单已扣退赔总额，
+     * 将本次实扣金额裁剪在剩余可扣上限内，彻底消除与售后赔付工单并发时的超额双扣风险。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void deductMerchantRefundAllowNegative(Long merchantId, BigDecimal amount, BigDecimal maxOrderCap,
+                                                  Long refId, String refNo, String remark) {
         if (merchantId == null || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return;
         String idemKey = "REFUND_DEDUCT_ORDER:" + merchantId + ":" + refId;
         WalletAccount accRef = getOrCreateMerchantWallet(merchantId);
@@ -410,6 +421,16 @@ public class WalletService {
         if (exists != null && exists > 0) return;
 
         BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
+        if (maxOrderCap != null && refNo != null && !refNo.isBlank()) {
+            BigDecimal already = sumRefundDeductedForOrder(merchantId, refNo);
+            BigDecimal remaining = maxOrderCap.max(BigDecimal.ZERO).subtract(already).max(BigDecimal.ZERO)
+                    .setScale(2, RoundingMode.HALF_UP);
+            amt = amt.min(remaining);
+            if (amt.compareTo(BigDecimal.ZERO) <= 0) {
+                log.info("[Wallet] 订单 {} 已达累计退赔扣款上限 cap={}, already={}, 跳过重复扣款", refNo, maxOrderCap, already);
+                return;
+            }
+        }
         BigDecimal before = safe(acc.getBalance());
         BigDecimal after = before.subtract(amt);
 
@@ -735,14 +756,16 @@ public class WalletService {
         String biz = trade.getBizType();
         BigDecimal amt = safe(trade.getAmount());
 
-        // 统一锁序：
-        // - BIZ_REFUND_MAKEUP: im_ticket(FOR UPDATE) -> wallet_account(FOR UPDATE) -> orders(FOR UPDATE) -> wallet_trade(CAS)
+        // 统一锁序（严格偏序，彻底消灭 AB-BA 死锁）：
+        // - BIZ_REFUND_MAKEUP: im_ticket(FOR UPDATE) -> orders(FOR UPDATE) -> wallet_account(FOR UPDATE) -> wallet_trade(CAS)
         // - 其他交易单: wallet_account(FOR UPDATE) -> wallet_trade(CAS)
-        // 与 createWithdrawTrade / cancelTrade / ImService.handleTicket 保持一致，彻底杜绝 AB-BA 死锁与管理员强退并发双扣
+        // 与 OrderService.refundOrder(orders -> wallet_account)、ImService.handleTicket(im_ticket -> orders -> wallet_account)、
+        // cancelTrade / closeExpiredTradeTx(wallet_account -> wallet_trade) 保持完全同向
         boolean ticketRefundable = true;
         ImService imService = null;
         if (BIZ_REFUND_MAKEUP.equals(biz)) {
             imService = imServiceProvider.getObject();
+            // 按 im_ticket -> orders 顺序加锁并校验终态/可退状态
             ticketRefundable = imService.lockAndCheckTicketRefundable(trade.getRefId());
         }
 
@@ -750,7 +773,7 @@ public class WalletService {
         if (acc == null) acc = accountMapper.selectById(trade.getAccountId());
 
         if (BIZ_REFUND_MAKEUP.equals(biz) && ticketRefundable) {
-            // 拿到 wallet_account 行锁后，再以当前读复核订单状态与累计退赔上限，彻底阻断与管理员强退并发双扣
+            // 拿到 wallet_account 行锁后（im_ticket 与 orders 均已锁定），仅做当前读累计退赔上限复核，不再回头锁 orders
             ticketRefundable = imService.lockOrderAndCheckTicketRefundCap(trade.getRefId(), safe(trade.getActualAmount()));
         }
 
@@ -918,9 +941,13 @@ public class WalletService {
         }
     }
 
-    /** 独立新事务关闭超时交易单并解冻提现资金，保证关单与解冻绝对原子 */
+    /** 独立新事务关闭超时交易单并解冻提现资金，先锁 wallet_account 再 CAS 关单以保持统一锁序，防止与取消/回调发生 AB-BA 死锁 */
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void closeExpiredTradeTx(WalletTrade trade) {
+        if (trade == null) return;
+        if (trade.getAccountId() != null) {
+            lockAccount(trade.getAccountId());
+        }
         int affected = tradeMapper.update(null, new UpdateWrapper<WalletTrade>()
                 .set("status", "CLOSED")
                 .set("fail_reason", "超时未扫码确认，交易单自动关闭")

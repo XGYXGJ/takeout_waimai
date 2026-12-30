@@ -62,8 +62,8 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="phone" label="手机号" width="114" />
-        <el-table-column label="接单片区" min-width="115" show-overflow-tooltip>
+        <el-table-column prop="phone" label="手机号" width="110" />
+        <el-table-column label="接单片区" min-width="108" show-overflow-tooltip>
           <template #default="{ row }">
             <el-tag v-if="row.city" size="small" effect="plain" type="primary">
               {{ row.serviceArea }}
@@ -71,7 +71,7 @@
             <span v-else class="muted-text">{{ row.serviceArea || '暂未接单' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="142">
+        <el-table-column label="状态" width="134">
           <template #default="{ row }">
             <el-tag size="small" :type="auditTag(row.auditStatus)">{{ auditText(row.auditStatus) }}</el-tag>
             <el-tag
@@ -90,7 +90,7 @@
             <span class="tabular-nums">{{ row.todayOrders || 0 }} / {{ row.activeOrders || 0 }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="送达 / 里程" width="118">
+        <el-table-column label="送达 / 里程" width="112">
           <template #default="{ row }">
             <div class="tabular-nums">
               <b>{{ row.totalDelivered || 0 }}</b> 单
@@ -103,7 +103,7 @@
             <span class="tabular-nums">{{ row.avgDeliveryMinutes != null ? (row.avgDeliveryMinutes + '分') : '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="累计收入" width="96" align="right">
+        <el-table-column label="累计收入" width="90" align="right">
           <template #default="{ row }">
             <span class="tabular-nums" style="font-weight: 600; color: #28a745">¥{{ money(row.totalIncome) }}</span>
           </template>
@@ -113,7 +113,7 @@
             <span class="muted-text tabular-nums">{{ fmtTime(row.lastActiveAt || row.createdAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="166" align="right" fixed="right">
+        <el-table-column label="操作" width="156" align="right" fixed="right">
           <template #default="{ row }">
             <el-button size="small" plain @click.stop="openDetail(row)">详情</el-button>
             <template v-if="row.auditStatus === 0">

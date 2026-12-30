@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 public class BidController {
 
     private static final int IP_CLICK_LIMIT_PER_MIN = 30;
+    private static final int ANON_IP_CLICK_LIMIT_PER_MIN = 10;
     private static final long DEDUP_WINDOW_MINUTES = 5L;
 
     private final BidService bidService;
@@ -44,25 +45,39 @@ public class BidController {
         }
         String ip = RateLimitUtil.clientIp(request);
         String cleanVisitor = sanitizeVisitorKey(visitorKey, ip);
-        // 1) 单 IP 滑动/固定窗口限频（超限静默放行，不扣费不记日志）
-        if (!rateLimitUtil.allow("rl:adclick:ip:" + ip, IP_CLICK_LIMIT_PER_MIN, 60)) {
+        Long userId = UserContext.userId();
+        // 1) 单 IP 滑动/固定窗口限频（未登录匿名访客使用更严格限流，超限静默放行不扣费）
+        int ipLimit = userId != null ? IP_CLICK_LIMIT_PER_MIN : ANON_IP_CLICK_LIMIT_PER_MIN;
+        if (!rateLimitUtil.allow("rl:adclick:ip:" + ip, ipLimit, 60)) {
             log.debug("[AdClick] IP 触发频控已忽略 ip={} campaignId={}", ip, campaignId);
             return R.ok(java.util.Map.of());
         }
-        // 2) 同访客同计划 5 分钟去重（去重命中时不重复扣费，仍返回上次 logId 便于继续累加停留时长）
-        Long userId = UserContext.userId();
-        String visitor = userId != null ? ("u:" + userId) : cleanVisitor;
-        String dedupKey = "dedup:adclick:" + campaignId + ":" + visitor;
+        // 2) 同访客同计划 5 分钟去重：
+        //    - 已登录用户按 userId 去重；
+        //    - 匿名访客强制按服务端可信 IP 去重（dedup:adclick:{campaignId}:ip:{ip}），彻底堵住轮换客户端 visitorKey 刷扣主钱包漏洞
+        String dedupKey = userId != null
+                ? ("dedup:adclick:" + campaignId + ":u:" + userId)
+                : ("dedup:adclick:" + campaignId + ":ip:" + ip);
+        boolean dedupAcquired = false;
         try {
             Boolean first = redis.opsForValue().setIfAbsent(dedupKey, "1", DEDUP_WINDOW_MINUTES, TimeUnit.MINUTES);
             if (Boolean.FALSE.equals(first)) {
                 Long existingId = bidService.findRecentLogId(campaignId, userId, cleanVisitor);
                 return R.ok(existingId != null ? java.util.Map.of("logId", existingId) : java.util.Map.of());
             }
+            dedupAcquired = Boolean.TRUE.equals(first);
         } catch (Exception e) {
             log.warn("[AdClick] Redis 去重不可用，降级仅依赖 IP 限流 key={} err={}", dedupKey, e.getMessage());
         }
+        // 在开启扣费事务之前完成跨自然日预算重置检查，避免把全表对账包进单次点击事务
+        bidService.ensureTodayBudgetFresh();
         Long logId = bidService.log(campaignId, userId, position, 1, cleanVisitor);
+        // 若因日预算耗尽或商家余额不足未能成功计费，释放去重锁，避免商家充值后 5 分钟内无法正常计费
+        if (logId == null && dedupAcquired) {
+            try {
+                redis.delete(dedupKey);
+            } catch (Exception ignore) { }
+        }
         return R.ok(logId != null ? java.util.Map.of("logId", logId) : java.util.Map.of());
     }
 

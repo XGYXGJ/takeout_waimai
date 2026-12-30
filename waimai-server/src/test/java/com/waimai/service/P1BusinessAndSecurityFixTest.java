@@ -280,7 +280,8 @@ class P1BusinessAndSecurityFixTest {
                 behaviorStatsService, sysConfigService);
 
         when(redis.opsForValue()).thenReturn(valueOps);
-        when(valueOps.setIfAbsent(eq("waimai:job:lock:reset_bid_budget"), anyString(), any(Duration.class)))
+        String todayKey = "waimai:job:lock:daily_reset:" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        when(valueOps.setIfAbsent(eq(todayKey), anyString(), any(Duration.class)))
                 .thenReturn(Boolean.FALSE);
 
         jobs.resetBidBudget();
@@ -297,7 +298,8 @@ class P1BusinessAndSecurityFixTest {
                 behaviorStatsService, sysConfigService);
 
         when(redis.opsForValue()).thenReturn(valueOps);
-        when(valueOps.setIfAbsent(eq("waimai:job:lock:reset_rider_today_orders"), anyString(), any(Duration.class)))
+        String todayKey = "waimai:job:lock:daily_reset:" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        when(valueOps.setIfAbsent(eq(todayKey), anyString(), any(Duration.class)))
                 .thenReturn(Boolean.TRUE);
         when(riderMapper.update(isNull(), any())).thenReturn(3);
 

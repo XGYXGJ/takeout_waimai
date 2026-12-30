@@ -6,12 +6,12 @@
           <span class="rv-title">评价管理</span>
           <el-tag size="small" type="warning" effect="plain">均分 {{ avgRating }}</el-tag>
           <el-tag size="small" type="success" effect="plain">好评率 {{ goodRate }}%</el-tag>
-          <el-tag size="small" type="info" effect="plain">共 {{ reviews.length }} 条</el-tag>
+          <el-tag size="small" type="info" effect="plain">共 {{ totalReviews }} 条</el-tag>
           <el-tag v-if="unrepliedCount > 0" size="small" type="danger" effect="plain">待回复 {{ unrepliedCount }} 条</el-tag>
           <span class="rv-hint">点击任意评价行可展开完整详情卡片</span>
         </div>
         <div class="rv-head-right">
-          <el-radio-group v-model="filterMode" size="small">
+          <el-radio-group v-model="filterMode" size="small" @change="onFilterChange">
             <el-radio-button value="all">全部</el-radio-button>
             <el-radio-button value="unreplied">待回复</el-radio-button>
             <el-radio-button value="neg">差评</el-radio-button>
@@ -22,8 +22,7 @@
     </template>
 
     <el-table
-      ref="tableRef"
-      :data="filteredReviews"
+      :data="reviews"
       row-key="id"
       :expand-row-keys="expandedRowKeys"
       row-class-name="rv-clickable-row"
@@ -181,43 +180,45 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <div v-if="filteredTotal > size" style="display: flex; justify-content: flex-end; margin-top: 16px;">
+      <el-pagination
+        v-model:current-page="page"
+        :page-size="size"
+        :total="filteredTotal"
+        layout="total, prev, pager, next"
+        @current-change="load"
+      />
+    </div>
   </el-card>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { formatDateTime, resolveAssetUrl } from '@waimai/shared';
-import { apiShopInfo, apiMerchantReviews, apiReplyReview } from '@/api';
+import { apiMerchantManageReviews, apiReplyReview } from '@/api';
 
 const router = useRouter();
-const tableRef = ref<any>(null);
 const reviews = ref<any[]>([]);
 const loading = ref(false);
 const filterMode = ref<'all' | 'unreplied' | 'neg'>('all');
+const page = ref(1);
+const size = ref(20);
+const filteredTotal = ref(0);
+const totalReviews = ref(0);
+const avgRating = ref('5.0');
+const goodRate = ref(100);
+const unrepliedCount = ref(0);
 const replyingId = ref<number | null>(null);
 const expandedRowKeys = ref<Array<number | string>>([]);
+let loadSeq = 0;
 
-const avgRating = computed(() => {
-  if (!reviews.value.length) return '5.0';
-  const sum = reviews.value.reduce((s, r) => s + Number(r.rating || 0), 0);
-  return (sum / reviews.value.length).toFixed(1);
-});
-
-const goodRate = computed(() => {
-  if (!reviews.value.length) return 100;
-  const good = reviews.value.filter((r) => Number(r.rating || 0) >= 4).length;
-  return Math.round((good / reviews.value.length) * 100);
-});
-
-const unrepliedCount = computed(() => reviews.value.filter((r) => !r.reply).length);
-
-const filteredReviews = computed(() => {
-  if (filterMode.value === 'unreplied') return reviews.value.filter((r) => !r.reply);
-  if (filterMode.value === 'neg') return reviews.value.filter((r) => r.sentiment === 'NEG' || Number(r.rating || 5) <= 2);
-  return reviews.value;
-});
+function onFilterChange() {
+  page.value = 1;
+  load();
+}
 
 function isExpanded(id: number | string) {
   return expandedRowKeys.value.includes(id);
@@ -291,15 +292,33 @@ async function reply(row: any) {
 }
 
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    const shop: any = await apiShopInfo();
-    const data: any = await apiMerchantReviews(shop.id);
-    reviews.value = data.records || [];
+    const data: any = await apiMerchantManageReviews({
+      filter: filterMode.value,
+      page: page.value,
+      size: size.value,
+    });
+    if (seq !== loadSeq) return;
+    const rows = data?.records || [];
+    reviews.value = rows;
+    totalReviews.value = Number(data?.total ?? rows.length);
+    filteredTotal.value = Number(data?.filteredTotal ?? rows.length);
+    avgRating.value = totalReviews.value > 0 ? Number(data?.avgRating ?? 5).toFixed(1) : '5.0';
+    goodRate.value = totalReviews.value > 0 ? Math.round(Number(data?.goodRate ?? 100)) : 100;
+    unrepliedCount.value = Number(data?.unrepliedCount ?? 0);
+    // 清理当前页已不存在的展开行 key，避免翻页/筛选后残留无效展开状态
+    const validIds = new Set(rows.map((r: any) => r.id));
+    expandedRowKeys.value = expandedRowKeys.value.filter((id) => validIds.has(id));
   } catch (e: any) {
-    ElMessage.error(e?.message || '加载评价失败');
+    if (seq === loadSeq) {
+      ElMessage.error(e?.message || '加载评价失败');
+    }
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
