@@ -437,74 +437,20 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.cat-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; }
+.cat-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .cat-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--app-separator-strong);
-  background: var(--app-bg-surface);
-  color: var(--app-text-secondary);
-  font-size: 12.5px;
-  cursor: pointer;
-  transition: all 0.15s ease;
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px;
+  border: 1px solid var(--app-separator-strong); background: var(--app-bg-surface); color: var(--app-text-secondary);
+  font-size: 12.5px; cursor: pointer; transition: all 0.15s ease;
 }
-
-.cat-pill:hover {
-  border-color: var(--app-accent);
-  color: var(--app-accent);
-}
-
-.cat-pill.active {
-  background: var(--app-accent-soft);
-  border-color: var(--app-accent);
-  color: var(--app-accent);
-  font-weight: 600;
-}
-
-.cat-num {
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--app-bg-subtle);
-  color: var(--app-text-secondary);
-  font-size: 11px;
-}
-
-.cat-pill.active .cat-num {
-  background: var(--app-accent-soft-hover);
-  color: var(--app-accent);
-}
-
+.cat-pill:hover { border-color: var(--app-accent); color: var(--app-accent); }
+.cat-pill.active { background: var(--app-accent-soft); border-color: var(--app-accent); color: var(--app-accent); font-weight: 600; }
+.cat-num { padding: 0 5px; border-radius: 999px; background: var(--app-bg-subtle); color: var(--app-text-secondary); font-size: 11px; }
+.cat-pill.active .cat-num { background: var(--app-accent-soft-hover); color: var(--app-accent); }
 .cfg-key {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  color: var(--app-text-primary);
-  background: var(--app-bg-subtle);
-  border: 1px solid var(--app-separator);
-  padding: 2px 6px;
-  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; color: var(--app-text-primary);
+  background: var(--app-bg-subtle); border: 1px solid var(--app-separator); padding: 2px 6px; border-radius: 5px;
 }
-
-.dirty-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #e6a23c;
-  flex-shrink: 0;
-}
+.dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: #e6a23c; flex-shrink: 0; }
 </style>

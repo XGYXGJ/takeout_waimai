@@ -313,6 +313,13 @@ public class SchemaInitializer implements CommandLineRunner {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全平台用户点击与业务行为日志'
                 """);
         ensureIndex("platform_log", "idx_status_created", "status_code, created_at");
+
+        // 高频统计与列表核心复合索引（消除大表全表扫描，支撑 SQL 下推聚合与高并发查询；与既有索引去重）
+        ensureIndex("orders", "idx_merchant_created", "merchant_id, created_at");
+        ensureIndex("orders", "idx_status_delivered", "status, delivered_time");
+        ensureIndex("orders", "idx_status_created", "status, created_at");
+        ensureIndex("bid_log", "idx_created_cost", "created_at, cost");
+        ensureIndex("hall_offer", "idx_week_city_amount", "week_key, city, amount");
     }
 
     private void ensureColumn(String table, String column, String definition) {

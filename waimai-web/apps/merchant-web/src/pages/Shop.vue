@@ -271,61 +271,18 @@ onUnmounted(() => {
 
 <style scoped>
 .logo-preview {
-  position: relative;
-  width: 96px;
-  height: 96px;
-  border: 1px dashed #dcdfe6;
-  border-radius: 8px;
-  overflow: hidden;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: relative; width: 96px; height: 96px; border: 1px dashed #dcdfe6; border-radius: 8px; overflow: hidden;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
 }
-.logo-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
+.logo-preview img { width: 100%; height: 100%; object-fit: cover; }
 .logo-tip {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  font-size: 12px;
-  text-align: center;
-  line-height: 22px;
+  position: absolute; bottom: 0; left: 0; right: 0; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 12px;
+  text-align: center; line-height: 22px;
 }
-.locator {
-  width: 100%;
-}
-.shop-map {
-  width: 100%;
-  height: 260px;
-  border-radius: 8px;
-  border: 1px solid #e4e7ed;
-  margin-bottom: 8px;
-}
-.locator-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-.locator-hint {
-  font-size: 12px;
-  color: #999;
-}
-.coords-row {
-  display: flex;
-  gap: 8px;
-}
-.field-hint {
-  margin-left: 8px;
-  color: #909399;
-  font-size: 12px;
-  line-height: 1.5;
-}
+.locator { width: 100%; }
+.shop-map { width: 100%; height: 260px; border-radius: 8px; border: 1px solid #e4e7ed; margin-bottom: 8px; }
+.locator-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.locator-hint { font-size: 12px; color: #999; }
+.coords-row { display: flex; gap: 8px; }
+.field-hint { margin-left: 8px; color: #909399; font-size: 12px; line-height: 1.5; }
 </style>

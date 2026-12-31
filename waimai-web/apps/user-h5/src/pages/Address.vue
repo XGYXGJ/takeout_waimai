@@ -91,132 +91,40 @@ onMounted(load);
 </script>
 
 <style scoped>
-.address-page {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  /* 底部固定按钮区（84px）+ 安全区 */
-  padding-bottom: calc(84px + env(safe-area-inset-bottom));
-}
-
-/* ---------------- 通用卡片 ---------------- */
+.address-page { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  margin: var(--wm-space-3); padding: var(--wm-space-4); background: var(--wm-bg-card); border-radius: var(--wm-radius-lg);
   box-shadow: var(--wm-shadow-1);
 }
-
-/* ---------------- 地址行 ---------------- */
 .addr-item {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--wm-space-3);
-  min-height: var(--wm-tap-min);
-  padding: var(--wm-space-3) 0;
-  border-bottom: 1px solid var(--wm-border);
-  cursor: pointer;
+  display: flex; align-items: flex-start; gap: var(--wm-space-3); min-height: var(--wm-tap-min);
+  padding: var(--wm-space-3) 0; border-bottom: 1px solid var(--wm-border); cursor: pointer;
 }
-
-.addr-item:first-child {
-  padding-top: 0;
-}
-
-.addr-item:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.addr-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.addr-top {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-2);
-}
-
-/* 详细地址是主信息：加大字号与字重 */
-.addr-detail {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--wm-font-md);
-  font-weight: 600;
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-text-1);
-}
-
+.addr-item:first-child { padding-top: 0; }
+.addr-item:last-child { padding-bottom: 0; border-bottom: 0; }
+.addr-body { flex: 1; min-width: 0; }
+.addr-top { display: flex; align-items: center; gap: var(--wm-space-2); }
+.addr-detail { flex: 1; min-width: 0; font-size: var(--wm-font-md); font-weight: 600; line-height: var(--wm-leading-normal); color: var(--wm-text-1); }
 .addr-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--wm-space-1);
-  margin-top: var(--wm-space-1);
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-3);
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--wm-space-1); margin-top: var(--wm-space-1);
+  font-size: var(--wm-font-sm); color: var(--wm-text-3);
 }
-
-.meta-icon {
-  color: var(--wm-text-4);
-}
-
-.phone-icon {
-  margin-left: var(--wm-space-2);
-}
-
-/* 删除：独立 44px 触控目标，避免误触整行 */
+.meta-icon { color: var(--wm-text-4); }
+.phone-icon { margin-left: var(--wm-space-2); }
 .addr-del {
-  flex-shrink: 0;
-  width: var(--wm-tap-min);
-  height: var(--wm-tap-min);
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: var(--wm-radius-md);
-  background: transparent;
-  color: var(--wm-text-4);
-  cursor: pointer;
+  flex-shrink: 0; width: var(--wm-tap-min); height: var(--wm-tap-min); display: grid; place-items: center; border: 0;
+  border-radius: var(--wm-radius-md); background: transparent; color: var(--wm-text-4); cursor: pointer;
 }
-
-.addr-del:active {
-  background: var(--wm-bg-page);
-  color: var(--wm-danger);
-}
-
-/* ---------------- 底部固定操作区 ---------------- */
+.addr-del:active { background: var(--wm-bg-page); color: var(--wm-danger); }
 .bottom-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 10;
-  padding: var(--wm-space-3) var(--wm-space-4);
-  padding-bottom: calc(var(--wm-space-3) + env(safe-area-inset-bottom));
-  background: var(--wm-bg-card);
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: var(--wm-space-3) var(--wm-space-4);
+  padding-bottom: calc(var(--wm-space-3) + env(safe-area-inset-bottom)); background: var(--wm-bg-card);
   border-top: 1px solid var(--wm-border);
 }
-
-.bottom-bar :deep(.van-button) {
-  min-height: var(--wm-tap-min);
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-}
-
-/* ---------------- 编辑弹层 ---------------- */
+.bottom-bar :deep(.van-button) { min-height: var(--wm-tap-min); font-size: var(--wm-font-lg); font-weight: 600; }
 .popup-title {
-  padding: var(--wm-space-4);
-  text-align: center;
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  color: var(--wm-text-1);
+  padding: var(--wm-space-4); text-align: center; font-size: var(--wm-font-lg); font-weight: 600; color: var(--wm-text-1);
   border-bottom: 1px solid var(--wm-border);
 }
-
-.popup-body {
-  /* 与标题（16px 上下内边距 + 行高 + 分隔线）对齐 */
-  height: calc(100% - 57px);
-  overflow-y: auto;
-}
+.popup-body { height: calc(100% - 57px); overflow-y: auto; }
 </style>

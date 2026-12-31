@@ -212,212 +212,48 @@ onMounted(load)
 </script>
 
 <style scoped>
-.page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.refresh-hint {
-  font-size: 13px;
-  color: var(--app-text-tertiary);
-}
-
-/* KPI 卡片 */
-.kpi-row {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-}
-
+.page { display: flex; flex-direction: column; gap: 16px; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.toolbar-actions { display: flex; align-items: center; gap: 10px; }
+.refresh-hint { font-size: 13px; color: var(--app-text-tertiary); }
+.kpi-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 900px) {
-  .kpi-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
 .kpi-card {
-  background: var(--app-bg-surface);
-  border: 1px solid var(--app-separator);
-  border-radius: var(--app-radius-lg);
-  padding: 18px 20px;
-  box-shadow: var(--app-shadow-card);
+  background: var(--app-bg-surface); border: 1px solid var(--app-separator); border-radius: var(--app-radius-lg);
+  padding: 18px 20px; box-shadow: var(--app-shadow-card);
 }
-
-.kpi-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--app-text-secondary);
-}
-
-.kpi-value {
-  font-size: 28px;
-  font-weight: 700;
-  margin: 8px 0 4px;
-  color: var(--app-text-primary);
-  letter-spacing: -0.02em;
-}
-
-.kpi-hint {
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-}
-
-/* 通用卡片 */
+.kpi-label { font-size: 13px; font-weight: 500; color: var(--app-text-secondary); }
+.kpi-value { font-size: 28px; font-weight: 700; margin: 8px 0 4px; color: var(--app-text-primary); letter-spacing: -0.02em; }
+.kpi-hint { font-size: 12px; color: var(--app-text-tertiary); }
 .card {
-  background: var(--app-bg-surface);
-  border: 1px solid var(--app-separator);
-  border-radius: var(--app-radius-lg);
-  padding: 20px;
-  box-shadow: var(--app-shadow-card);
+  background: var(--app-bg-surface); border: 1px solid var(--app-separator); border-radius: var(--app-radius-lg);
+  padding: 20px; box-shadow: var(--app-shadow-card);
 }
-
-.card-title {
-  margin: 0 0 16px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-  letter-spacing: -0.01em;
-}
-
-/* CF 状态 */
-.cf-status {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
+.card-title { margin: 0 0 16px; font-size: 15px; font-weight: 600; color: var(--app-text-primary); letter-spacing: -0.01em; }
+.cf-status { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 768px) {
-  .cf-status {
-    grid-template-columns: 1fr;
-  }
+  .cf-status { grid-template-columns: 1fr; }
 }
-
 .cf-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-radius: var(--app-radius-md);
-  background: var(--app-bg-subtle);
-  font-size: 13.5px;
+  display: flex; align-items: center; justify-content: space-between; padding: 12px 14px;
+  border-radius: var(--app-radius-md); background: var(--app-bg-subtle); font-size: 13.5px;
 }
-
-.cf-label {
-  color: var(--app-text-secondary);
-}
-
-.cf-val {
-  color: var(--app-text-primary);
-  font-weight: 600;
-}
-
-/* 来源分布 */
-.source-chart {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.source-bar-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.source-label {
-  min-width: 170px;
-  font-size: 13px;
-  color: var(--app-text-secondary);
-}
-
-.source-track {
-  flex: 1;
-  height: 10px;
-  background: var(--app-bg-subtle);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.source-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.6s ease;
-}
-
-.source-pct {
-  min-width: 40px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-  text-align: right;
-}
-
-/* 漏斗 */
-.funnel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.funnel-step {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.funnel-bar-wrap {
-  flex: 1;
-  height: 22px;
-  background: var(--app-bg-subtle);
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.funnel-bar {
-  height: 100%;
-  border-radius: 8px;
-  transition: width 0.6s ease;
-}
-
-.funnel-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 175px;
-}
-
-.funnel-label {
-  font-size: 13px;
-  color: var(--app-text-secondary);
-  min-width: 32px;
-}
-
-.funnel-num {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-}
-
-.funnel-rate {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--app-accent-soft);
-  color: var(--app-accent);
-}
+.cf-label { color: var(--app-text-secondary); }
+.cf-val { color: var(--app-text-primary); font-weight: 600; }
+.source-chart { display: flex; flex-direction: column; gap: 12px; }
+.source-bar-row { display: flex; align-items: center; gap: 12px; }
+.source-label { min-width: 170px; font-size: 13px; color: var(--app-text-secondary); }
+.source-track { flex: 1; height: 10px; background: var(--app-bg-subtle); border-radius: 999px; overflow: hidden; }
+.source-fill { height: 100%; border-radius: 999px; transition: width 0.6s ease; }
+.source-pct { min-width: 40px; font-size: 13px; font-weight: 600; color: var(--app-text-primary); text-align: right; }
+.funnel { display: flex; flex-direction: column; gap: 12px; }
+.funnel-step { display: flex; align-items: center; gap: 14px; }
+.funnel-bar-wrap { flex: 1; height: 22px; background: var(--app-bg-subtle); border-radius: 8px; overflow: hidden; }
+.funnel-bar { height: 100%; border-radius: 8px; transition: width 0.6s ease; }
+.funnel-meta { display: flex; align-items: center; gap: 10px; min-width: 175px; }
+.funnel-label { font-size: 13px; color: var(--app-text-secondary); min-width: 32px; }
+.funnel-num { font-size: 13.5px; font-weight: 600; color: var(--app-text-primary); }
+.funnel-rate { font-size: 12px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: var(--app-accent-soft); color: var(--app-accent); }
 </style>

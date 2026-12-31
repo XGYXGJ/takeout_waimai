@@ -573,173 +573,42 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
-
-.toolbar-left,
-.toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.dish-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.dish-thumb {
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  flex-shrink: 0;
-}
-
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dish-cell { display: flex; align-items: center; gap: 10px; }
+.dish-thumb { width: 44px; height: 44px; border-radius: 8px; flex-shrink: 0; }
 .dish-thumb--empty {
-  background: var(--app-accent-soft, rgba(255, 107, 44, 0.14));
-  color: var(--app-accent, #ff6b2c);
-  font-weight: 700;
-  display: grid;
-  place-items: center;
+  background: var(--app-accent-soft, rgba(255, 107, 44, 0.14)); color: var(--app-accent, #ff6b2c); font-weight: 700;
+  display: grid; place-items: center;
 }
-
-.dish-cell-info {
-  min-width: 0;
-}
-
-.dish-cell-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-}
-
+.dish-cell-info { min-width: 0; }
+.dish-cell-name { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--app-text-primary); }
 .dish-cell-desc {
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 240px;
+  margin-top: 2px; font-size: 12px; color: var(--app-text-tertiary); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; max-width: 240px;
 }
-
-.price-num {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.origin-num {
-  color: #999;
-  text-decoration: line-through;
-  margin-left: 6px;
-  font-size: 12px;
-}
-
-.detail-badges {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
+.price-num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.origin-num { color: #999; text-decoration: line-through; margin-left: 6px; font-size: 12px; }
+.detail-badges { display: flex; gap: 4px; flex-wrap: wrap; }
 .section-cap {
-  margin: 4px 0 12px;
-  padding-left: 8px;
-  border-left: 3px solid #ff6b2c;
-  font-size: 13.5px;
-  font-weight: 700;
+  margin: 4px 0 12px; padding-left: 8px; border-left: 3px solid #ff6b2c; font-size: 13.5px; font-weight: 700;
   color: var(--app-text-primary);
 }
-
-.upload-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.preview-main {
-  width: 56px;
-  height: 56px;
-  border-radius: 8px;
-}
-
-.inline-pair {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.form-tip {
-  margin-top: 4px;
-  font-size: 11.5px;
-  color: var(--app-text-tertiary);
-}
-
-.detail-gallery {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.dg-item {
-  position: relative;
-  width: 72px;
-  height: 72px;
-}
-
-.dg-img {
-  width: 72px;
-  height: 72px;
-  border-radius: 8px;
-}
-
+.upload-row { display: flex; align-items: center; gap: 10px; }
+.preview-main { width: 56px; height: 56px; border-radius: 8px; }
+.inline-pair { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.form-tip { margin-top: 4px; font-size: 11.5px; color: var(--app-text-tertiary); }
+.detail-gallery { display: flex; flex-wrap: wrap; gap: 8px; }
+.dg-item { position: relative; width: 72px; height: 72px; }
+.dg-img { width: 72px; height: 72px; border-radius: 8px; }
 .dg-del {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  width: 18px;
-  height: 18px;
-  border: none;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.65);
-  color: #fff;
-  font-size: 12px;
-  line-height: 18px;
-  cursor: pointer;
+  position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border: none; border-radius: 50%;
+  background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 12px; line-height: 18px; cursor: pointer;
 }
-
 .dg-add {
-  width: 72px;
-  height: 72px;
-  border: 1px dashed var(--app-separator);
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  font-size: 11.5px;
-  color: var(--app-text-secondary);
-  cursor: pointer;
+  width: 72px; height: 72px; border: 1px dashed var(--app-separator); border-radius: 8px; display: grid;
+  place-items: center; font-size: 11.5px; color: var(--app-text-secondary); cursor: pointer;
 }
-
-.combo-editor {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.ce-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+.combo-editor { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.ce-row { display: flex; align-items: center; gap: 6px; }
 </style>

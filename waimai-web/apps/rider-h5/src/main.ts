@@ -1,6 +1,10 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import Vant from 'vant';
+import {
+  ActionSheet, Button, Cell, CellGroup, Checkbox, Dialog, Divider, Empty, Field,
+  Form, Icon, ImagePreview, Loading, NavBar, NoticeBar, Notify, Popup, PullRefresh,
+  Switch, Tag, Toast,
+} from 'vant';
 import 'vant/lib/index.css';
 import { installAssetFallback, initTheme, installLiquidGlass } from '@waimai/shared';
 import App from './App.vue';
@@ -13,5 +17,9 @@ installAssetFallback();
 const app = createApp(App);
 app.use(createPinia());
 app.use(router);
-app.use(Vant);
+[
+  ActionSheet, Button, Cell, CellGroup, Checkbox, Dialog, Divider, Empty, Field,
+  Form, Icon, ImagePreview, Loading, NavBar, NoticeBar, Notify, Popup, PullRefresh,
+  Switch, Tag, Toast,
+].forEach((c) => app.use(c));
 app.mount('#app');

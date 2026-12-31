@@ -1,5 +1,14 @@
 server:
   port: 8081
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,application/javascript,text/css,text/plain,text/html
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    accept-count: 200
 
 spring:
   config:
@@ -8,6 +17,15 @@ spring:
       - optional:file:./.env[.properties]
   profiles:
     active: dev
+  datasource:
+    hikari:
+      maximum-pool-size: 30
+      minimum-idle: 5
+      connection-timeout: 10000
+  data:
+    redis:
+      timeout: 1500ms
+      connect-timeout: 1000ms
   servlet:
     multipart:
       max-file-size: 5MB

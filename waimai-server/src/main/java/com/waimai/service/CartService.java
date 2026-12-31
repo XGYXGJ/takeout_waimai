@@ -1,6 +1,7 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.waimai.common.cache.HotCache;
 import com.waimai.common.exception.BizException;
 import com.waimai.common.result.ResultCode;
 import com.waimai.common.util.JsonUtil;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 购物车存 Redis Hash：cart:{userId} → field=dishId → value=JSON{merchantId,dishName,image,price,quantity}
@@ -34,7 +36,121 @@ public class CartService {
     /** 单个菜品在购物车里的数量上限（防止误触把数量点到几千） */
     public static final int MAX_QTY = 99;
 
+    /** Redis 离线时的进程内降级购物车存储（带 30 分钟 TTL 与容量上限），Redis 恢复后自动合并回写避免割裂 */
+    private static final long LOCAL_CART_TTL_MS = 30 * 60_000L;
+    private static final int MAX_LOCAL_USERS = 4096;
+
+    private static final class LocalCart {
+        final ConcurrentHashMap<String, String> items = new ConcurrentHashMap<>();
+        volatile long expireAtMs;
+
+        LocalCart(long expireAtMs) {
+            this.expireAtMs = expireAtMs;
+        }
+    }
+
+    private final ConcurrentHashMap<Long, LocalCart> fallbackCarts = new ConcurrentHashMap<>();
+
     private String key(Long userId) { return "cart:" + userId; }
+
+    /** Redis 恢复后将离线期暂存在本地的购物车条目一次性合并回 Redis，杜绝刚加购就报「购物车为空」 */
+    private void syncLocalToRedisIfNeeded(Long userId) {
+        LocalCart local = fallbackCarts.get(userId);
+        if (local == null) return;
+        long now = System.currentTimeMillis();
+        if (local.expireAtMs <= now || local.items.isEmpty()) {
+            fallbackCarts.remove(userId, local);
+            return;
+        }
+        redis.opsForHash().putAll(key(userId), new LinkedHashMap<>(local.items));
+        fallbackCarts.remove(userId, local);
+    }
+
+    private void removeLocalField(Long userId, String field) {
+        LocalCart local = fallbackCarts.get(userId);
+        if (local != null) {
+            local.items.remove(field);
+            if (local.items.isEmpty()) {
+                fallbackCarts.remove(userId, local);
+            }
+        }
+    }
+
+    private Map<Object, Object> readAllEntries(Long userId) {
+        if (!HotCache.RedisCircuit.isOpen()) {
+            try {
+                syncLocalToRedisIfNeeded(userId);
+                Map<Object, Object> entries = redis.opsForHash().entries(key(userId));
+                HotCache.RedisCircuit.recordSuccess();
+                return entries == null ? Map.of() : entries;
+            } catch (Exception e) {
+                HotCache.RedisCircuit.recordFailure(e);
+            }
+        }
+        LocalCart local = fallbackCarts.get(userId);
+        if (local == null) return Map.of();
+        if (local.expireAtMs <= System.currentTimeMillis()) {
+            fallbackCarts.remove(userId, local);
+            return Map.of();
+        }
+        return new LinkedHashMap<>(local.items);
+    }
+
+    private String readField(Long userId, String field) {
+        if (!HotCache.RedisCircuit.isOpen()) {
+            try {
+                syncLocalToRedisIfNeeded(userId);
+                Object v = redis.opsForHash().get(key(userId), field);
+                HotCache.RedisCircuit.recordSuccess();
+                return v == null ? null : String.valueOf(v);
+            } catch (Exception e) {
+                HotCache.RedisCircuit.recordFailure(e);
+            }
+        }
+        LocalCart local = fallbackCarts.get(userId);
+        if (local == null) return null;
+        if (local.expireAtMs <= System.currentTimeMillis()) {
+            fallbackCarts.remove(userId, local);
+            return null;
+        }
+        return local.items.get(field);
+    }
+
+    private void putField(Long userId, String field, String json) {
+        if (!HotCache.RedisCircuit.isOpen()) {
+            try {
+                syncLocalToRedisIfNeeded(userId);
+                redis.opsForHash().put(key(userId), field, json);
+                HotCache.RedisCircuit.recordSuccess();
+                removeLocalField(userId, field);
+                return;
+            } catch (Exception e) {
+                HotCache.RedisCircuit.recordFailure(e);
+            }
+        }
+        long now = System.currentTimeMillis();
+        if (fallbackCarts.size() >= MAX_LOCAL_USERS) {
+            fallbackCarts.entrySet().removeIf(e -> e.getValue().expireAtMs <= now || e.getValue().items.isEmpty());
+            if (fallbackCarts.size() >= MAX_LOCAL_USERS) {
+                fallbackCarts.clear();
+            }
+        }
+        LocalCart local = fallbackCarts.computeIfAbsent(userId, k -> new LocalCart(now + LOCAL_CART_TTL_MS));
+        local.expireAtMs = now + LOCAL_CART_TTL_MS;
+        local.items.put(field, json);
+    }
+
+    private void deleteField(Long userId, String field) {
+        removeLocalField(userId, field);
+        if (!HotCache.RedisCircuit.isOpen()) {
+            try {
+                redis.opsForHash().delete(key(userId), field);
+                HotCache.RedisCircuit.recordSuccess();
+            } catch (Exception e) {
+                HotCache.RedisCircuit.recordFailure(e);
+            }
+        }
+    }
 
     public Map<String, Object> list(Long userId) {
         return list(userId, null);
@@ -46,7 +162,7 @@ public class CartService {
      * - 不传 merchantId 时：返回全量商品 records 与按店铺分组的 groups（用于首页角标与多店购物车页）
      */
     public Map<String, Object> list(Long userId, Long merchantId) {
-        var entries = redis.opsForHash().entries(key(userId));
+        var entries = readAllEntries(userId);
         List<Map<String, Object>> allItems = new ArrayList<>();
         entries.forEach((k, v) -> {
             Map<String, Object> item = JsonUtil.fromJson((String) v, LinkedHashMap.class);
@@ -162,7 +278,7 @@ public class CartService {
     }
 
     public List<Map<String, Object>> listItems(Long userId) {
-        var entries = redis.opsForHash().entries(key(userId));
+        var entries = readAllEntries(userId);
         List<Map<String, Object>> items = new ArrayList<>();
         entries.forEach((k, v) -> {
             Map<String, Object> item = JsonUtil.fromJson((String) v, LinkedHashMap.class);
@@ -201,7 +317,7 @@ public class CartService {
         // 各店铺购物车相互独立；同一菜品不同规格通过 dishId#specText 独立成行
         String normSpec = normalizeSpec(specText);
         String field = cartField(dishId, normSpec);
-        String raw = (String) redis.opsForHash().get(key(userId), field);
+        String raw = readField(userId, field);
         int add = quantity == null ? 1 : quantity;
         int qty = raw == null ? 0 : ((Number) JsonUtil.fromJson(raw, LinkedHashMap.class).get("quantity")).intValue();
         int nextQty = Math.min(qty + add, MAX_QTY);
@@ -225,10 +341,10 @@ public class CartService {
         String normSpec = normalizeSpec(specText);
         String field = cartField(dishId, normSpec);
         if (quantity == null || quantity <= 0) {
-            redis.opsForHash().delete(key(userId), field);
+            deleteField(userId, field);
             return;
         }
-        String raw = (String) redis.opsForHash().get(key(userId), field);
+        String raw = readField(userId, field);
         if (raw != null) {
             Dish dish = dishMapper.selectById(dishId);
             if (dish == null || dish.getStatus() == null || dish.getStatus() != 1) {
@@ -274,11 +390,19 @@ public class CartService {
             item.put("specText", normSpec);
             item.put("specDelta", specDelta);
         }
-        redis.opsForHash().put(key(userId), field, JsonUtil.toJson(item));
+        putField(userId, field, JsonUtil.toJson(item));
     }
 
     public void clear(Long userId) {
-        redis.delete(key(userId));
+        fallbackCarts.remove(userId);
+        if (!HotCache.RedisCircuit.isOpen()) {
+            try {
+                redis.delete(key(userId));
+                HotCache.RedisCircuit.recordSuccess();
+            } catch (Exception e) {
+                HotCache.RedisCircuit.recordFailure(e);
+            }
+        }
     }
 
     /** 移除某商家的全部菜品（下单成功后调用，兼容带规格与无规格条目） */
@@ -286,7 +410,7 @@ public class CartService {
         for (Map<String, Object> item : listItems(userId)) {
             if (String.valueOf(item.get("merchantId")).equals(String.valueOf(merchantId))) {
                 Object ck = item.get("cartKey");
-                redis.opsForHash().delete(key(userId), ck != null ? String.valueOf(ck) : String.valueOf(item.get("dishId")));
+                deleteField(userId, ck != null ? String.valueOf(ck) : String.valueOf(item.get("dishId")));
             }
         }
     }

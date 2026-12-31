@@ -103,120 +103,39 @@ onMounted(load);
 </script>
 
 <style scoped>
-.coupons-page {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  padding-bottom: var(--wm-space-6);
-}
-
-.coupon-list {
-  padding: var(--wm-space-3);
-}
-
-/* ---------------- 优惠券卡片 ---------------- */
+.coupons-page { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: var(--wm-space-6); }
+.coupon-list { padding: var(--wm-space-3); }
 .coupon-card {
-  display: flex;
-  overflow: hidden;
-  margin-bottom: var(--wm-space-3);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
-  box-shadow: var(--wm-shadow-1);
+  display: flex; overflow: hidden; margin-bottom: var(--wm-space-3); background: var(--wm-bg-card);
+  border-radius: var(--wm-radius-lg); box-shadow: var(--wm-shadow-1);
 }
-
-/* 已使用 / 已过期：整卡降到次要层级并降低不透明度 */
-.coupon-card--off {
-  opacity: 0.6;
-}
-
+.coupon-card--off { opacity: 0.6; }
 .coupon-left {
-  flex: 0 0 104px;
-  width: 104px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--wm-space-1);
-  padding: var(--wm-space-4) var(--wm-space-2);
-  background: var(--wm-primary);
-  color: #fff;
+  flex: 0 0 104px; width: 104px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--wm-space-1); padding: var(--wm-space-4) var(--wm-space-2); background: var(--wm-primary); color: #fff;
 }
-
-.coupon-card--off .coupon-left {
-  background: var(--wm-text-4);
-}
-
+.coupon-card--off .coupon-left { background: var(--wm-text-4); }
 .coupon-amount {
-  display: flex;
-  align-items: baseline;
-  gap: 1px;
-  font-size: var(--wm-font-2xl);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
-  font-variant-numeric: tabular-nums;
+  display: flex; align-items: baseline; gap: 1px; font-size: var(--wm-font-2xl); font-weight: 600;
+  line-height: var(--wm-leading-tight); font-variant-numeric: tabular-nums;
 }
-
-.coupon-unit {
-  font-size: var(--wm-font-sm);
-  font-weight: 400;
-}
-
-.coupon-label {
-  font-size: var(--wm-font-xs);
-  opacity: 0.86;
-}
-
+.coupon-unit { font-size: var(--wm-font-sm); font-weight: 400; }
+.coupon-label { font-size: var(--wm-font-xs); opacity: 0.86; }
 .coupon-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--wm-space-2);
+  flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--wm-space-2);
   padding: var(--wm-space-4);
 }
-
-.coupon-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wm-space-2);
-}
-
+.coupon-top { display: flex; align-items: center; justify-content: space-between; gap: var(--wm-space-2); }
 .coupon-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  color: var(--wm-text-1);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--wm-font-lg);
+  font-weight: 600; color: var(--wm-text-1);
 }
-
-.coupon-card--off .coupon-name {
-  color: var(--wm-text-4);
-}
-
+.coupon-card--off .coupon-name { color: var(--wm-text-4); }
 .coupon-state {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--wm-space-1);
-  padding: 1px var(--wm-space-2);
-  border: 1px solid var(--wm-border);
-  border-radius: var(--wm-radius-full);
-  font-size: var(--wm-font-xs);
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: var(--wm-space-1); padding: 1px var(--wm-space-2);
+  border: 1px solid var(--wm-border); border-radius: var(--wm-radius-full); font-size: var(--wm-font-xs);
   color: var(--wm-text-4);
 }
-
-.coupon-time {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-1);
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-3);
-}
-
-.coupon-card--off .coupon-time {
-  color: var(--wm-text-4);
-}
+.coupon-time { display: flex; align-items: center; gap: var(--wm-space-1); font-size: var(--wm-font-sm); color: var(--wm-text-3); }
+.coupon-card--off .coupon-time { color: var(--wm-text-4); }
 </style>

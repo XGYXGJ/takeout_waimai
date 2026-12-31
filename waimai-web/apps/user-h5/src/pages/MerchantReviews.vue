@@ -158,213 +158,47 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.reviews-page {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  padding-bottom: 32px;
-}
-
-.reviews-wrap {
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 12px;
-}
-
+.reviews-page { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: 32px; }
+.reviews-wrap { max-width: 780px; margin: 0 auto; padding: 12px; }
 .score-card {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 18px 16px;
-  margin-bottom: 12px;
-  border-radius: 18px;
-  background: var(--wm-bg-card);
-  box-shadow: var(--wm-shadow-1);
+  display: flex; align-items: center; gap: 16px; padding: 18px 16px; margin-bottom: 12px; border-radius: 18px;
+  background: var(--wm-bg-card); box-shadow: var(--wm-shadow-1);
 }
-
-.score-left {
-  flex: 0 0 116px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.score-big {
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--wm-primary);
-  line-height: 1;
-}
-
-.score-sub {
-  font-size: 11.5px;
-  color: var(--wm-text-3);
-}
-
-.score-divider {
-  width: 1px;
-  height: 58px;
-  background: var(--wm-hairline);
-}
-
-.score-right {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.rate-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13px;
-}
-
-.rate-label {
-  color: var(--wm-text-3);
-}
-
-.rate-val {
-  font-weight: 600;
-  color: var(--wm-text-1);
-}
-
-.filter-chips {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-
+.score-left { flex: 0 0 116px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.score-big { font-size: 32px; font-weight: 700; color: var(--wm-primary); line-height: 1; }
+.score-sub { font-size: 11.5px; color: var(--wm-text-3); }
+.score-divider { width: 1px; height: 58px; background: var(--wm-hairline); }
+.score-right { flex: 1; display: flex; flex-direction: column; gap: 7px; }
+.rate-row { display: flex; justify-content: space-between; font-size: 13px; }
+.rate-label { color: var(--wm-text-3); }
+.rate-val { font-weight: 600; color: var(--wm-text-1); }
+.filter-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .chip {
-  border: 0.5px solid var(--wm-border);
-  background: var(--wm-bg-card);
-  color: var(--wm-text-2);
-  border-radius: 999px;
-  padding: 5px 12px;
-  font-size: 12.5px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  border: 0.5px solid var(--wm-border); background: var(--wm-bg-card); color: var(--wm-text-2); border-radius: 999px;
+  padding: 5px 12px; font-size: 12.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
 }
-
-.chip.active {
-  background: var(--wm-primary-50);
-  border-color: var(--wm-primary);
-  color: var(--wm-primary);
-  font-weight: 600;
-}
-
-.chip-num {
-  font-size: 11px;
-  opacity: 0.85;
-  font-variant-numeric: tabular-nums;
-}
-
-.review-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.review-card {
-  padding: 14px 15px;
-  border-radius: 16px;
-  background: var(--wm-bg-card);
-  box-shadow: var(--wm-shadow-1);
-}
-
-.rc-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
+.chip.active { background: var(--wm-primary-50); border-color: var(--wm-primary); color: var(--wm-primary); font-weight: 600; }
+.chip-num { font-size: 11px; opacity: 0.85; font-variant-numeric: tabular-nums; }
+.review-list { display: flex; flex-direction: column; gap: 10px; }
+.review-card { padding: 14px 15px; border-radius: 16px; background: var(--wm-bg-card); box-shadow: var(--wm-shadow-1); }
+.rc-head { display: flex; align-items: center; gap: 10px; }
 .rc-avatar {
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
-  font-size: 13.5px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
+  flex: 0 0 34px; width: 34px; height: 34px; border-radius: 50%; background: var(--wm-primary-50); color: var(--wm-primary);
+  font-size: 13.5px; font-weight: 700; display: grid; place-items: center;
 }
-
-.rc-user {
-  flex: 1;
-  min-width: 0;
-}
-
-.rc-name {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--wm-text-1);
-}
-
-.rc-stars {
-  margin-top: 2px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.rc-time {
-  font-size: 11px;
-  color: var(--wm-text-4);
-  font-variant-numeric: tabular-nums;
-}
-
-.sent-pill {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
-.sent-pill--pos {
-  background: var(--wm-mint-bg);
-  color: var(--wm-mint-text);
-}
-
-.sent-pill--neg {
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
-}
-
-.rc-content {
-  margin: 10px 0 0;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--wm-text-1);
-}
-
-.rc-imgs {
-  margin-top: 10px;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
+.rc-user { flex: 1; min-width: 0; }
+.rc-name { font-size: 13.5px; font-weight: 600; color: var(--wm-text-1); }
+.rc-stars { margin-top: 2px; display: flex; align-items: center; gap: 8px; }
+.rc-time { font-size: 11px; color: var(--wm-text-4); font-variant-numeric: tabular-nums; }
+.sent-pill { padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; }
+.sent-pill--pos { background: var(--wm-mint-bg); color: var(--wm-mint-text); }
+.sent-pill--neg { background: var(--wm-primary-50); color: var(--wm-primary); }
+.rc-content { margin: 10px 0 0; font-size: 14px; line-height: 1.55; color: var(--wm-text-1); }
+.rc-imgs { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
 .rc-reply {
-  margin-top: 10px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--wm-bg-page);
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--wm-text-2);
+  margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--wm-bg-page); font-size: 12.5px;
+  line-height: 1.5; color: var(--wm-text-2);
 }
-
-.rc-reply-label {
-  font-weight: 600;
-  color: var(--wm-text-1);
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
+.rc-reply-label { font-weight: 600; color: var(--wm-text-1); }
+.tabular-nums { font-variant-numeric: tabular-nums; }
 </style>

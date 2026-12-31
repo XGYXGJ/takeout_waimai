@@ -244,108 +244,25 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.loc-page {
-  min-height: 100vh;
-  background: var(--rider-bg-page);
-  padding-bottom: calc(24px + env(safe-area-inset-bottom));
-}
-
+.loc-page { min-height: 100vh; background: var(--rider-bg-page); padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .card {
-  margin: 10px 12px;
-  padding: 14px;
-  background: var(--rider-bg-card);
-  border-radius: var(--rider-radius-lg);
-  border: 0.5px solid var(--rider-hairline);
-  box-shadow: var(--rider-shadow-1);
+  margin: 10px 12px; padding: 14px; background: var(--rider-bg-card); border-radius: var(--rider-radius-lg);
+  border: 0.5px solid var(--rider-hairline); box-shadow: var(--rider-shadow-1);
 }
-
-.tip-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  background: var(--rider-primary-50);
-  border-color: rgba(36, 180, 90, 0.2);
-}
-
-.tip-icon {
-  color: var(--rider-primary-dark);
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.tip-text {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--rider-primary-dark);
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.row-label {
-  font-size: 13px;
-  color: var(--rider-text-3);
-  flex-shrink: 0;
-}
-
-.row-value {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--rider-text-1);
-  text-align: right;
-  word-break: break-all;
-}
-
-.block-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.block-title {
-  margin: 0 0 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 14.5px;
-  font-weight: 700;
-  color: var(--rider-text-1);
-}
-
-.block-head .block-title {
-  margin-bottom: 0;
-}
-
-.map {
-  width: 100%;
-  height: 240px;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 0.5px solid var(--rider-hairline);
-}
-
+.tip-card { display: flex; align-items: flex-start; gap: 8px; background: var(--rider-primary-50); border-color: rgba(36, 180, 90, 0.2); }
+.tip-icon { color: var(--rider-primary-dark); flex-shrink: 0; margin-top: 2px; }
+.tip-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--rider-primary-dark); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.row-label { font-size: 13px; color: var(--rider-text-3); flex-shrink: 0; }
+.row-value { font-size: 13.5px; font-weight: 600; color: var(--rider-text-1); text-align: right; word-break: break-all; }
+.block-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.block-title { margin: 0 0 8px; display: inline-flex; align-items: center; gap: 5px; font-size: 14.5px; font-weight: 700; color: var(--rider-text-1); }
+.block-head .block-title { margin-bottom: 0; }
+.map { width: 100%; height: 240px; border-radius: 12px; overflow: hidden; border: 0.5px solid var(--rider-hairline); }
 .map-tip {
-  padding: 24px 12px;
-  text-align: center;
-  font-size: 12.5px;
-  color: var(--rider-text-3);
-  background: var(--rider-bg-page);
+  padding: 24px 12px; text-align: center; font-size: 12.5px; color: var(--rider-text-3); background: var(--rider-bg-page);
   border-radius: 12px;
 }
-
-.actions-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.save-btn {
-  font-weight: 600;
-}
+.actions-card { display: flex; flex-direction: column; gap: 10px; }
+.save-btn { font-weight: 600; }
 </style>

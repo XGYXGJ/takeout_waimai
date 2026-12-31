@@ -81,6 +81,7 @@ public class BehaviorStatsService {
         Double delta = FEEDBACK_DELTA.get(act);
         if (delta == null) return;
 
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return;
         try {
             String ctrKey = "dish:ctr:" + dishId;
             if ("expose".equals(act)) {
@@ -102,7 +103,9 @@ public class BehaviorStatsService {
                 }
                 redis.expire(profileKey, Duration.ofHours(24));
             }
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.debug("[Behavior] 反馈写入 Redis 跳过：{}", e.getMessage());
         }
     }
@@ -110,6 +113,15 @@ public class BehaviorStatsService {
     /** 管理端推荐效果监控统计（字段口径与原 Python /ai/behavior/stats 完全一致） */
     public Map<String, Object> recommendStats() {
         Map<String, Object> out = new LinkedHashMap<>();
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            out.put("usercf_last_run", null);
+            out.put("sampled_dishes", 0);
+            out.put("total_clicks", 0.0);
+            out.put("total_exposes", 0.0);
+            out.put("overall_ctr", 0.0);
+            out.put("degraded", true);
+            return out;
+        }
         try {
             String lastRun = redis.opsForValue().get("rec:usercf:last_run");
             double totalClicks = 0.0;
@@ -128,6 +140,7 @@ public class BehaviorStatsService {
                     sampled++;
                 }
             }
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
 
             double overallCtr = totalExposes > 0
                     ? Math.round((totalClicks / totalExposes) * 10000.0) / 10000.0
@@ -138,7 +151,13 @@ public class BehaviorStatsService {
             out.put("total_exposes", totalExposes);
             out.put("overall_ctr", overallCtr);
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("[Behavior] 读取推荐统计失败：{}", e.getMessage());
+            out.put("usercf_last_run", null);
+            out.put("sampled_dishes", 0);
+            out.put("total_clicks", 0.0);
+            out.put("total_exposes", 0.0);
+            out.put("overall_ctr", 0.0);
             out.put("error", e.getMessage());
             out.put("degraded", true);
         }
@@ -151,6 +170,10 @@ public class BehaviorStatsService {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("status", "ok");
         summary.put("users", 0);
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            summary.put("status", "skipped_redis_offline");
+            return summary;
+        }
 
         List<UserBehavior> behaviors = userBehaviorMapper.selectList(
                 new QueryWrapper<UserBehavior>()
@@ -232,6 +255,7 @@ public class BehaviorStatsService {
 
     /** 计算 ItemCF 菜品共现余弦相似度（近 90 天行为），写入 Redis dish:sim:{dishId} */
     public int computeItemSimilarityBatch() {
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return 0;
         List<UserBehavior> behaviors = userBehaviorMapper.selectList(
                 new QueryWrapper<UserBehavior>()
                         .ge("created_at", LocalDateTime.now().minusDays(90))

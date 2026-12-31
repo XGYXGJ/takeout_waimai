@@ -37,6 +37,9 @@ public class ReviewService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.waimai.mapper.UserMapper userMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.common.cache.HotCache hotCache;
+
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void submit(Long userId, Long orderId, WebDTO.ReviewReq req) {
         Orders o = ordersMapper.selectOne(new QueryWrapper<Orders>()
@@ -62,6 +65,10 @@ public class ReviewService {
         r.setImages(req.getImages());
         reviewMapper.insert(r);
         refreshMerchantRating(o.getMerchantId());
+        if (hotCache != null) {
+            if (o.getMerchantId() != null) hotCache.evictAfterCommit("merchant:detail:" + o.getMerchantId());
+            hotCache.evictPrefixAfterCommit("merchant:home:", "merchant:list:", "hall:");
+        }
 
         // 异步情感分析（确保事务提交后再触发，避免异步线程查不到未提交的评价记录）
         Long reviewId = r.getId();

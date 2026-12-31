@@ -1,17 +1,21 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.waimai.common.cache.HotCache;
 import com.waimai.common.exception.BizException;
+import com.waimai.common.util.BatchLoaders;
 import com.waimai.common.util.JsonUtil;
 import com.waimai.entity.*;
 import com.waimai.mapper.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -42,6 +46,15 @@ public class AdminService {
     /** 管理端关键操作留痕（审核/退款/封禁/删评/竞价审核） */
     private final OperationLogService operationLogService;
     private final TokenBlacklistService tokenBlacklistService;
+
+    @Autowired(required = false)
+    private HotCache hotCache;
+
+    private static final DateTimeFormatter SQL_DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private void evictAdminCache() {
+        if (hotCache != null) hotCache.evictPrefixAfterCommit("admin:");
+    }
 
     private static int clampPage(int page) {
         return Math.min(Math.max(page, 1), 100_000);
@@ -94,6 +107,10 @@ public class AdminService {
         operationLogService.record("AUDIT_MERCHANT", "MERCHANT", id,
                 (pass ? "审核通过" : "审核驳回")
                         + (remark == null || remark.isBlank() ? "" : "：" + remark));
+        evictAdminCache();
+        if (hotCache != null) {
+            hotCache.evictPrefixAfterCommit("merchant:", "hall:");
+        }
     }
 
     /* ---------- 骑手 ---------- */
@@ -101,6 +118,14 @@ public class AdminService {
     public Map<String, Object> riders(Integer auditStatus, Integer workStatus, String city, String keyword, int page, int size) {
         String kw = keyword == null ? "" : keyword.trim().toLowerCase();
         String cityFilter = city == null ? "" : city.trim();
+        if (hotCache != null && auditStatus == null && workStatus == null && kw.isEmpty() && cityFilter.isEmpty()) {
+            String key = "admin:riders:all:" + clampPage(page) + ":" + clampSize(size);
+            return hotCache.getOrLoad(key, 10_000L, () -> loadRiders(null, null, "", "", page, size));
+        }
+        return loadRiders(auditStatus, workStatus, cityFilter, kw, page, size);
+    }
+
+    private Map<String, Object> loadRiders(Integer auditStatus, Integer workStatus, String cityFilter, String kw, int page, int size) {
         QueryWrapper<Rider> qw = new QueryWrapper<Rider>()
                 .eq(auditStatus != null, "audit_status", auditStatus)
                 .eq(workStatus != null, "work_status", workStatus)
@@ -109,25 +134,35 @@ public class AdminService {
 
         Set<Long> riderIds = allRiders.stream().map(Rider::getId).collect(Collectors.toSet());
         Set<Long> userIds = allRiders.stream().map(Rider::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+        // 补回 accept_time 与 address_snapshot，确保骑手列表页与详情页在服务片区推导、配送耗时统计上口径完全一致
         List<Orders> allRiderOrders = riderIds.isEmpty() ? Collections.emptyList()
-                : ordersMapper.selectList(new QueryWrapper<Orders>().in("rider_id", riderIds).orderByDesc("created_at"));
-        Map<Long, List<Orders>> ordersByRider = allRiderOrders.stream().collect(Collectors.groupingBy(Orders::getRiderId));
+                : ordersMapper.selectList(new QueryWrapper<Orders>()
+                .select("rider_id", "merchant_id", "status", "rider_income", "distance_km",
+                        "accept_time", "pickup_time", "delivered_time", "created_at", "address_snapshot")
+                .in("rider_id", riderIds).orderByDesc("created_at"));
+        Map<Long, List<Orders>> ordersByRider = BatchLoaders.groupBy(allRiderOrders, Orders::getRiderId);
 
         Set<Long> merchantIds = allRiderOrders.stream().map(Orders::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, Merchant> merchantMap = merchantIds.isEmpty() ? Collections.emptyMap()
-                : merchantMapper.selectBatchIds(merchantIds).stream()
-                .collect(Collectors.toMap(Merchant::getId, m -> m, (a, b) -> a));
-
-        Map<Long, User> userMap = userIds.isEmpty() ? Collections.emptyMap()
-                : userMapper.selectBatchIds(userIds).stream()
-                .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
+        Map<Long, Merchant> merchantMap = BatchLoaders.mapById(merchantMapper, merchantIds, Merchant::getId);
+        Map<Long, User> userMap = BatchLoaders.mapById(userMapper, userIds, User::getId);
 
         Map<Long, RiderLocation> latestLocMap = new HashMap<>();
         if (!riderIds.isEmpty()) {
-            List<RiderLocation> locs = riderLocationMapper.selectList(new QueryWrapper<RiderLocation>()
-                    .in("rider_id", riderIds).orderByDesc("created_at"));
-            for (RiderLocation loc : locs) {
-                latestLocMap.putIfAbsent(loc.getRiderId(), loc);
+            // 仅查每个骑手最新一条位置记录（按 max(id) 精确命中主键，避免全表扫描轨迹归档）
+            List<Map<String, Object>> maxIdRows = riderLocationMapper.selectMaps(new QueryWrapper<RiderLocation>()
+                    .select("MAX(id) AS maxId")
+                    .in("rider_id", riderIds)
+                    .groupBy("rider_id"));
+            List<Long> latestIds = maxIdRows == null ? List.of() : maxIdRows.stream()
+                    .filter(Objects::nonNull)
+                    .map(r -> r.get("maxId") != null ? r.get("maxId") : r.get("maxid"))
+                    .filter(Number.class::isInstance)
+                    .map(v -> ((Number) v).longValue())
+                    .toList();
+            if (!latestIds.isEmpty()) {
+                for (RiderLocation loc : riderLocationMapper.selectBatchIds(latestIds)) {
+                    if (loc != null && loc.getRiderId() != null) latestLocMap.put(loc.getRiderId(), loc);
+                }
             }
         }
 
@@ -204,11 +239,13 @@ public class AdminService {
 
         int safePage = clampPage(page);
         int safeSize = clampSize(size);
-        int from = Math.min((safePage - 1) * safeSize, filtered.size());
-        int to = Math.min(from + safeSize, filtered.size());
+        long fromL = (long) (safePage - 1) * safeSize;
+        int from = (int) Math.min(fromL, filtered.size());
+        int to = (int) Math.min(fromL + safeSize, filtered.size());
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("total", filtered.size());
-        resp.put("records", filtered.subList(from, to));
+        // 拷贝切片，避免 subList 长期钉住全量 filtered 列表在 HotCache 堆中
+        resp.put("records", new ArrayList<>(filtered.subList(from, to)));
         resp.put("cityOptions", new ArrayList<>(citySet));
         return resp;
     }
@@ -461,6 +498,7 @@ public class AdminService {
         }
         String detail = pass ? "审核通过" : ("审核驳回" + (cleanRemark != null ? "：" + cleanRemark : ""));
         operationLogService.record("AUDIT_RIDER", "RIDER", id, detail);
+        evictAdminCache();
     }
 
     /* ---------- 用户 ---------- */
@@ -522,12 +560,13 @@ public class AdminService {
             allRows.sort((a, b) -> Long.compare(((Number) b.get("validOrderCount")).longValue(), ((Number) a.get("validOrderCount")).longValue()));
         }
 
-        int safePage = Math.max(1, page);
-        int safeSize = Math.min(Math.max(1, size), 100);
+        int safePage = clampPage(page);
+        int safeSize = clampSize(size);
         int total = allRows.size();
-        int from = Math.min((safePage - 1) * safeSize, total);
-        int to = Math.min(from + safeSize, total);
-        return Map.of("total", total, "records", allRows.subList(from, to));
+        long fromL = (long) (safePage - 1) * safeSize;
+        int from = (int) Math.min(fromL, total);
+        int to = (int) Math.min(fromL + safeSize, total);
+        return Map.of("total", total, "records", new ArrayList<>(allRows.subList(from, to)));
     }
 
     /** 用户详情：基础资料 + 消费统计 + 收货地址 + 收藏店铺 + 最近 15 笔点单记录 */
@@ -804,6 +843,10 @@ public class AdminService {
         }
         operationLogService.record("CHANGE_USER_STATUS", "USER", id,
                 "账号状态改为 " + status + (status == 0 ? "（封禁）" : "（正常）"));
+        evictAdminCache();
+        if (hotCache != null && ("MERCHANT".equalsIgnoreCase(u.getRole()) || "RIDER".equalsIgnoreCase(u.getRole()))) {
+            hotCache.evictPrefixAfterCommit("merchant:", "hall:");
+        }
     }
 
     /* ---------- 订单 ---------- */
@@ -1060,6 +1103,7 @@ public class AdminService {
         orderService.refundOrder(orderId, "ADMIN", "ADMIN", "平台退款", true);
         operationLogService.record("REFUND_ORDER", "ORDER", orderId,
                 "平台退款 " + o.getOrderNo() + "，金额 " + o.getPayAmount());
+        evictAdminCache();
     }
 
     /* ---------- 评价治理 ---------- */
@@ -1158,6 +1202,10 @@ public class AdminService {
         }
         operationLogService.record("DELETE_REVIEW", "REVIEW", id,
                 r == null ? "删除评价" : "删除违规评价（评分 " + r.getRating() + "）");
+        evictAdminCache();
+        if (hotCache != null) {
+            hotCache.evictPrefixAfterCommit("merchant:", "hall:");
+        }
     }
 
     /** 删评后重算商家平均评分（保留 1 位小数，无剩余评价回落 5.0） */
@@ -1225,38 +1273,73 @@ public class AdminService {
         c.setStatus(pass ? 1 : 0);
         bidCampaignMapper.updateById(c);
         operationLogService.record("AUDIT_CAMPAIGN", "BID_CAMPAIGN", id, pass ? "审核通过" : "审核驳回");
+        evictAdminCache();
     }
 
     /* ---------- 数据大屏 ---------- */
 
     public Map<String, Object> dashboard() {
+        if (hotCache != null) {
+            return hotCache.getOrLoad("admin:dashboard", 10_000L, this::loadDashboard);
+        }
+        return loadDashboard();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> loadDashboard() {
         LocalDate today = LocalDate.now();
-        LocalDateTime dayStart = today.atStartOfDay();
-        // 与 incomeOverview() 统一近 7 天窗口口径：含今日在内共 7 天（today - 6d）
         LocalDateTime weekStart = today.minusDays(6).atStartOfDay();
-        LocalDateTime monthStart = today.withDayOfMonth(1).atStartOfDay();
 
-        // GMV（按 payAmount 统计已支付/已完成订单）
+        // 1) 复用单条 SQL 条件聚合的 incomeOverview()，0 次重复全表扫描即得 GMV 与三方收入
+        Map<String, Object> income = incomeOverview();
         Map<String, Object> gmv = new LinkedHashMap<>();
-        gmv.put("today", sumPayAmount(dayStart, LocalDateTime.now()));
-        gmv.put("week", sumPayAmount(weekStart, LocalDateTime.now()));
-        gmv.put("month", sumPayAmount(monthStart, LocalDateTime.now()));
+        gmv.put("today", ((Map<String, Object>) income.get("today")).get("gmv"));
+        gmv.put("week", ((Map<String, Object>) income.get("week")).get("gmv"));
+        gmv.put("month", ((Map<String, Object>) income.get("month")).get("gmv"));
 
-        // 订单量趋势（近7天）
-        List<Map<String, Object>> trend = new ArrayList<>();
+        // 2) 近 7 天订单量趋势：单条 GROUP BY SQL 取代 7 次循环 COUNT
+        List<Map<String, Object>> trendRows = ordersMapper.selectMaps(new QueryWrapper<Orders>()
+                .select("DATE(created_at) AS d", "COUNT(*) AS cnt")
+                .ge("created_at", weekStart)
+                .groupBy("DATE(created_at)"));
+        Map<String, Long> trendMap = new HashMap<>();
+        if (trendRows != null) {
+            for (Map<String, Object> row : trendRows) {
+                if (row == null) continue;
+                Object d = row.get("d");
+                Object c = row.get("cnt");
+                if (d != null && c instanceof Number n) trendMap.put(String.valueOf(d), n.longValue());
+            }
+        }
+        List<Map<String, Object>> trend = new ArrayList<>(7);
         for (int i = 6; i >= 0; i--) {
-            LocalDate d = today.minusDays(i);
-            Long cnt = ordersMapper.selectCount(new QueryWrapper<Orders>()
-                    .ge("created_at", d.atStartOfDay())
-                    .lt("created_at", d.plusDays(1).atStartOfDay()));
+            String ds = today.minusDays(i).toString();
             Map<String, Object> p = new LinkedHashMap<>();
-            p.put("date", d.toString());
-            p.put("count", cnt);
+            p.put("date", ds);
+            p.put("count", trendMap.getOrDefault(ds, 0L));
             trend.add(p);
         }
 
-        Long newUsers = userMapper.selectCount(new QueryWrapper<User>()
-                .ge("created_at", weekStart));
+        // 3) 骑手状态分布：单条 GROUP BY SQL 取代 5 次 COUNT
+        List<Map<String, Object>> riderGroups = riderMapper.selectMaps(new QueryWrapper<Rider>()
+                .select("work_status AS ws", "COUNT(*) AS cnt")
+                .groupBy("work_status"));
+        long riderTotal = 0, riderIdle = 0, riderBusy = 0, riderResting = 0;
+        if (riderGroups != null) {
+            for (Map<String, Object> row : riderGroups) {
+                if (row == null) continue;
+                Object ws = row.get("ws");
+                Object c = row.get("cnt");
+                long cnt = c instanceof Number n ? n.longValue() : 0L;
+                riderTotal += cnt;
+                int s = ws instanceof Number n ? n.intValue() : 0;
+                if (s == 1) riderIdle += cnt;
+                else if (s == 2) riderBusy += cnt;
+                else if (s == 0) riderResting += cnt;
+            }
+        }
+
+        Long newUsers = userMapper.selectCount(new QueryWrapper<User>().ge("created_at", weekStart));
         Long merchantCount = merchantMapper.selectCount(new QueryWrapper<Merchant>().eq("audit_status", 1));
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -1264,21 +1347,16 @@ public class AdminService {
         result.put("orderTrend", trend);
         result.put("newUsers", newUsers);
         result.put("merchantCount", merchantCount);
-        // 骑手上线情况：0 休息 / 1 空闲 / 2 配送中。
-        // 「上线」按 work_status>=1 统计，并单列在途单数供交叉核对 ——
-        // 自助注册的骑手 work_status 停在默认 0，所以这个数只反映「已在接单/空闲」，
-        // 真正「此刻在线」的口径在 RiderService#riderProfile 里按 WS 在线派生。
-        result.put("riderTotal", riderMapper.selectCount(null));
-        result.put("riderOnline", riderMapper.selectCount(new QueryWrapper<Rider>().ge("work_status", 1)));
-        result.put("riderIdle", riderMapper.selectCount(new QueryWrapper<Rider>().eq("work_status", 1)));
-        result.put("riderBusy", riderMapper.selectCount(new QueryWrapper<Rider>().eq("work_status", 2)));
-        result.put("riderResting", riderMapper.selectCount(new QueryWrapper<Rider>().eq("work_status", 0)));
+        result.put("riderTotal", riderTotal);
+        result.put("riderOnline", riderIdle + riderBusy);
+        result.put("riderIdle", riderIdle);
+        result.put("riderBusy", riderBusy);
+        result.put("riderResting", riderResting);
         result.put("riderInFlight", ordersMapper.selectCount(new QueryWrapper<Orders>()
                 .isNotNull("rider_id").in("status", "ACCEPTED", "WAITING_PICKUP", "DELIVERING")));
         result.put("userCount", userMapper.selectCount(null));
         result.put("orderCount", ordersMapper.selectCount(null));
-        // 收入构成（平台/商家/骑手），大屏与「收入结算」页共用同一套口径
-        result.put("income", incomeOverview());
+        result.put("income", income);
         return result;
     }
 
@@ -1286,17 +1364,53 @@ public class AdminService {
 
     /**
      * 收入总览：GMV 与三方收入（今日 / 近7天 / 本月 / 累计）。
-     * 收入取订单上的快照字段（下单时锁定费率），所以在这里改抽成比例不会篡改历史账目。
+     * 单条 SQL 条件聚合一次性算完 4 个窗口，取代原先 4 次全表加载 Orders 实体。
      */
     public Map<String, Object> incomeOverview() {
+        if (hotCache != null) {
+            return hotCache.getOrLoad("admin:income:overview", 10_000L, this::loadIncomeOverview);
+        }
+        return loadIncomeOverview();
+    }
+
+    private Map<String, Object> loadIncomeOverview() {
         LocalDate today = LocalDate.now();
-        LocalDateTime now = LocalDateTime.now();
+        String dStr = today.atStartOfDay().format(SQL_DT_FMT);
+        String wStr = today.minusDays(6).atStartOfDay().format(SQL_DT_FMT);
+        String mStr = today.withDayOfMonth(1).atStartOfDay().format(SQL_DT_FMT);
+
+        List<Map<String, Object>> rows = ordersMapper.selectMaps(new QueryWrapper<Orders>()
+                .select(
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + dStr + "' THEN pay_amount ELSE 0 END), 0) AS d_gmv",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + dStr + "' THEN platform_income ELSE 0 END), 0) AS d_plat",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + dStr + "' THEN merchant_income ELSE 0 END), 0) AS d_mer",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + dStr + "' THEN rider_income ELSE 0 END), 0) AS d_rid",
+                        "SUM(CASE WHEN created_at >= '" + dStr + "' THEN 1 ELSE 0 END) AS d_cnt",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + wStr + "' THEN pay_amount ELSE 0 END), 0) AS w_gmv",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + wStr + "' THEN platform_income ELSE 0 END), 0) AS w_plat",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + wStr + "' THEN merchant_income ELSE 0 END), 0) AS w_mer",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + wStr + "' THEN rider_income ELSE 0 END), 0) AS w_rid",
+                        "SUM(CASE WHEN created_at >= '" + wStr + "' THEN 1 ELSE 0 END) AS w_cnt",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + mStr + "' THEN pay_amount ELSE 0 END), 0) AS m_gmv",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + mStr + "' THEN platform_income ELSE 0 END), 0) AS m_plat",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + mStr + "' THEN merchant_income ELSE 0 END), 0) AS m_mer",
+                        "COALESCE(SUM(CASE WHEN created_at >= '" + mStr + "' THEN rider_income ELSE 0 END), 0) AS m_rid",
+                        "SUM(CASE WHEN created_at >= '" + mStr + "' THEN 1 ELSE 0 END) AS m_cnt",
+                        "COALESCE(SUM(pay_amount), 0) AS t_gmv",
+                        "COALESCE(SUM(platform_income), 0) AS t_plat",
+                        "COALESCE(SUM(merchant_income), 0) AS t_mer",
+                        "COALESCE(SUM(rider_income), 0) AS t_rid",
+                        "COUNT(*) AS t_cnt")
+                .in("status", SETTLED_STATUS));
+        Map<String, Object> r = (rows != null && !rows.isEmpty() && rows.get(0) != null)
+                ? rows.get(0) : Collections.emptyMap();
+
         Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("today", incomeIn(today.atStartOfDay(), now));
-        resp.put("week", incomeIn(today.minusDays(6).atStartOfDay(), now));
-        resp.put("month", incomeIn(today.withDayOfMonth(1).atStartOfDay(), now));
-        resp.put("total", incomeIn(null, null));
-        // 当前生效的费率与计价规则，管理端页面直接展示，避免「数字对不上」的疑问
+        resp.put("today", packIncomeWindow(r, "d_"));
+        resp.put("week", packIncomeWindow(r, "w_"));
+        resp.put("month", packIncomeWindow(r, "m_"));
+        resp.put("total", packIncomeWindow(r, "t_"));
+
         Map<String, Object> rate = new LinkedHashMap<>();
         rate.put("merchantRate", pricingService.merchantRate());
         rate.put("riderRate", pricingService.riderRate());
@@ -1311,70 +1425,58 @@ public class AdminService {
         return resp;
     }
 
-    /** 单个时间窗口内的收入汇总 */
-    private Map<String, Object> incomeIn(LocalDateTime from, LocalDateTime to) {
-        QueryWrapper<Orders> qw = new QueryWrapper<Orders>().in("status", SETTLED_STATUS);
-        if (from != null) qw.ge("created_at", from);
-        if (to != null) qw.lt("created_at", to);
-        List<Orders> list = ordersMapper.selectList(qw);
-
-        BigDecimal gmv = BigDecimal.ZERO, merchant = BigDecimal.ZERO,
-                rider = BigDecimal.ZERO, platform = BigDecimal.ZERO;
-        for (Orders o : list) {
-            gmv = gmv.add(nz(o.getPayAmount()));
-            merchant = merchant.add(nz(o.getMerchantIncome()));
-            rider = rider.add(nz(o.getRiderIncome()));
-            platform = platform.add(nz(o.getPlatformIncome()));
-        }
+    private static Map<String, Object> packIncomeWindow(Map<String, Object> r, String p) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("gmv", gmv);
-        m.put("platformIncome", platform);
-        m.put("merchantIncome", merchant);
-        m.put("riderIncome", rider);
-        m.put("orderCount", list.size());
+        m.put("gmv", toBd(r.get(p + "gmv")));
+        m.put("platformIncome", toBd(r.get(p + "plat")));
+        m.put("merchantIncome", toBd(r.get(p + "mer")));
+        m.put("riderIncome", toBd(r.get(p + "rid")));
+        m.put("orderCount", toInt(r.get(p + "cnt")));
         return m;
     }
 
-    /** 按商家汇总收入（管理端「收入结算」页表格），按 GMV 倒序分页 */
+    private static BigDecimal toBd(Object v) {
+        if (v == null) return BigDecimal.ZERO;
+        if (v instanceof BigDecimal bd) return bd;
+        if (v instanceof Number n) return BigDecimal.valueOf(n.doubleValue());
+        try { return new BigDecimal(String.valueOf(v)); } catch (Exception e) { return BigDecimal.ZERO; }
+    }
+
+    private static int toInt(Object v) {
+        return v instanceof Number n ? n.intValue() : 0;
+    }
+
+    /** 按商家汇总收入（管理端「收入结算」页表格）：SQL GROUP BY 下推 + 按 GMV 倒序分页 */
     public Map<String, Object> incomeByMerchant(int page, int size) {
-        List<Orders> all = ordersMapper.selectList(new QueryWrapper<Orders>()
-                .select("merchant_id", "pay_amount", "dish_amount", "package_fee", "discount_amount",
-                        "delivery_fee", "merchant_income", "rider_income", "platform_income")
-                .in("status", SETTLED_STATUS));
+        List<Map<String, Object>> grouped = ordersMapper.selectMaps(new QueryWrapper<Orders>()
+                .select(
+                        "merchant_id AS merchantId",
+                        "COUNT(*) AS orderCount",
+                        "COALESCE(SUM(pay_amount), 0) AS gmv",
+                        "COALESCE(SUM(COALESCE(dish_amount, 0) + COALESCE(package_fee, 0) - COALESCE(discount_amount, 0)), 0) AS dishAmount",
+                        "COALESCE(SUM(delivery_fee), 0) AS deliveryFee",
+                        "COALESCE(SUM(merchant_income), 0) AS merchantIncome",
+                        "COALESCE(SUM(rider_income), 0) AS riderIncome",
+                        "COALESCE(SUM(platform_income), 0) AS platformIncome")
+                .in("status", SETTLED_STATUS)
+                .groupBy("merchant_id")
+                .orderByDesc("gmv"));
 
-        Map<Long, Map<String, Object>> agg = new LinkedHashMap<>();
-        for (Orders o : all) {
-            Map<String, Object> row = agg.computeIfAbsent(o.getMerchantId(), k -> {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        if (grouped != null) {
+            for (Map<String, Object> g : grouped) {
+                Object midObj = g.get("merchantId") != null ? g.get("merchantId") : g.get("merchant_id");
+                if (!(midObj instanceof Number n)) continue;
                 Map<String, Object> m = new LinkedHashMap<>();
-                m.put("merchantId", k);
-                m.put("orderCount", 0);
-                m.put("gmv", BigDecimal.ZERO);
-                m.put("dishAmount", BigDecimal.ZERO);
-                m.put("deliveryFee", BigDecimal.ZERO);
-                m.put("merchantIncome", BigDecimal.ZERO);
-                m.put("riderIncome", BigDecimal.ZERO);
-                m.put("platformIncome", BigDecimal.ZERO);
-                return m;
-            });
-            add(row, "orderCount", 1);
-            add(row, "gmv", nz(o.getPayAmount()));
-            add(row, "dishAmount", nz(o.getDishAmount()).add(nz(o.getPackageFee())).subtract(nz(o.getDiscountAmount())));
-            add(row, "deliveryFee", nz(o.getDeliveryFee()));
-            add(row, "merchantIncome", nz(o.getMerchantIncome()));
-            add(row, "riderIncome", nz(o.getRiderIncome()));
-            add(row, "platformIncome", nz(o.getPlatformIncome()));
-        }
-
-        List<Map<String, Object>> rows = new ArrayList<>(agg.values());
-        rows.sort((a, b) -> ((BigDecimal) b.get("gmv")).compareTo((BigDecimal) a.get("gmv")));
-
-        // 补商家名
-        if (!rows.isEmpty()) {
-            List<Long> ids = rows.stream().map(r -> (Long) r.get("merchantId")).toList();
-            Map<Long, String> names = new HashMap<>();
-            for (Merchant m : merchantMapper.selectBatchIds(ids)) names.put(m.getId(), m.getShopName());
-            for (Map<String, Object> r : rows) {
-                r.put("shopName", names.getOrDefault((Long) r.get("merchantId"), "商家#" + r.get("merchantId")));
+                m.put("merchantId", n.longValue());
+                m.put("orderCount", toInt(g.get("orderCount") != null ? g.get("orderCount") : g.get("ordercount")));
+                m.put("gmv", toBd(g.get("gmv")));
+                m.put("dishAmount", toBd(g.get("dishAmount") != null ? g.get("dishAmount") : g.get("dishamount")));
+                m.put("deliveryFee", toBd(g.get("deliveryFee") != null ? g.get("deliveryFee") : g.get("deliveryfee")));
+                m.put("merchantIncome", toBd(g.get("merchantIncome") != null ? g.get("merchantIncome") : g.get("merchantincome")));
+                m.put("riderIncome", toBd(g.get("riderIncome") != null ? g.get("riderIncome") : g.get("riderincome")));
+                m.put("platformIncome", toBd(g.get("platformIncome") != null ? g.get("platformIncome") : g.get("platformincome")));
+                rows.add(m);
             }
         }
 
@@ -1384,67 +1486,81 @@ public class AdminService {
         long offset = (long) (safePage - 1) * safeSize;
         int from = (int) Math.min(Math.max(0L, offset), total);
         int to = (int) Math.min((long) from + safeSize, total);
+        List<Map<String, Object>> pageRows = new ArrayList<>(rows.subList(from, to));
+
+        // 仅给当前页补充商家名
+        if (!pageRows.isEmpty()) {
+            List<Long> ids = pageRows.stream().map(r -> (Long) r.get("merchantId")).toList();
+            Map<Long, Merchant> mMap = BatchLoaders.mapById(merchantMapper, ids, Merchant::getId);
+            for (Map<String, Object> r : pageRows) {
+                Long mid = (Long) r.get("merchantId");
+                Merchant m = mMap.get(mid);
+                r.put("shopName", m != null ? m.getShopName() : ("商家#" + mid));
+            }
+        }
+
         Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("records", rows.subList(from, to));
+        resp.put("records", pageRows);
         resp.put("total", total);
         resp.put("pages", (total + safeSize - 1) / safeSize);
         return resp;
     }
 
-    private void add(Map<String, Object> row, String key, Object delta) {
-        if (delta instanceof Integer i) {
-            row.put(key, ((Integer) row.get(key)) + i);
-        } else {
-            row.put(key, ((BigDecimal) row.get(key)).add((BigDecimal) delta));
-        }
-    }
-
-    private static BigDecimal nz(BigDecimal v) {
-        return v == null ? BigDecimal.ZERO : v;
-    }
-
-    private BigDecimal sumPayAmount(LocalDateTime from, LocalDateTime to) {
-        List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
-                .ge("created_at", from).lt("created_at", to)
-                .in("status", "PAID", "ACCEPTED", "WAITING_PICKUP", "DELIVERING", "DELIVERED"));
-        return list.stream().map(Orders::getPayAmount)
-                .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    /* ---------- 推荐系统监控 ---------- */
+    /* ---------- 推荐系统监控（SQL GROUP BY / 条件聚合下推 + 15s L1 缓存） ---------- */
 
     public List<Map<String, Object>> recommendSourceStats() {
+        if (hotCache != null) {
+            return hotCache.getOrLoad("admin:rec:sources", 15_000L, this::loadRecommendSourceStats);
+        }
+        return loadRecommendSourceStats();
+    }
+
+    private List<Map<String, Object>> loadRecommendSourceStats() {
         LocalDateTime since = LocalDateTime.now().minusDays(7);
-        // 从 recommend_log 按来源分组统计曝光数
-        List<RecommendLog> logs = recommendLogMapper.selectList(
-                new QueryWrapper<RecommendLog>()
-                        .ge("created_at", since).eq("is_exposed", 1));
+        List<Map<String, Object>> rows = recommendLogMapper.selectMaps(new QueryWrapper<RecommendLog>()
+                .select("source", "COUNT(*) AS cnt")
+                .ge("created_at", since).eq("is_exposed", 1)
+                .groupBy("source"));
         Map<String, Long> countBySource = new LinkedHashMap<>();
-        for (RecommendLog log : logs) {
-            String src = log.getSource() == null ? "UNKNOWN" : log.getSource();
-            // 历史 ITEMCF 通道已升级为近 7 天「最近常点」(RECENT)，统计层面平滑归并
-            if ("ITEMCF".equalsIgnoreCase(src)) src = "RECENT";
-            countBySource.merge(src, 1L, Long::sum);
+        if (rows != null) {
+            for (Map<String, Object> row : rows) {
+                String src = row.get("source") == null ? "UNKNOWN" : String.valueOf(row.get("source"));
+                if ("ITEMCF".equalsIgnoreCase(src)) src = "RECENT";
+                long cnt = row.get("cnt") instanceof Number n ? n.longValue() : 0L;
+                countBySource.merge(src, cnt, Long::sum);
+            }
         }
         List<Map<String, Object>> result = new ArrayList<>();
         countBySource.forEach((source, count) -> {
-            Map<String, Object> row = new HashMap<>();
-            row.put("source", source);
-            row.put("count", count);
-            result.add(row);
+            Map<String, Object> r = new HashMap<>();
+            r.put("source", source);
+            r.put("count", count);
+            result.add(r);
         });
         result.sort((a, b) -> Long.compare((Long) b.get("count"), (Long) a.get("count")));
         return result;
     }
 
     public Map<String, Object> recommendFunnel() {
+        if (hotCache != null) {
+            return hotCache.getOrLoad("admin:rec:funnel", 15_000L, this::loadRecommendFunnel);
+        }
+        return loadRecommendFunnel();
+    }
+
+    private Map<String, Object> loadRecommendFunnel() {
         LocalDateTime since = LocalDateTime.now().minusDays(7);
-        List<RecommendLog> logs = recommendLogMapper.selectList(
-                new QueryWrapper<RecommendLog>().ge("created_at", since));
-        long expose = logs.stream().filter(l -> Integer.valueOf(1).equals(l.getIsExposed())).count();
-        long click  = logs.stream().filter(l -> Integer.valueOf(1).equals(l.getIsClicked())).count();
-        long order  = logs.stream().filter(l -> Integer.valueOf(1).equals(l.getIsOrdered())).count();
+        List<Map<String, Object>> rows = recommendLogMapper.selectMaps(new QueryWrapper<RecommendLog>()
+                .select(
+                        "COALESCE(SUM(CASE WHEN is_exposed = 1 THEN 1 ELSE 0 END), 0) AS exp",
+                        "COALESCE(SUM(CASE WHEN is_clicked = 1 THEN 1 ELSE 0 END), 0) AS clk",
+                        "COALESCE(SUM(CASE WHEN is_ordered = 1 THEN 1 ELSE 0 END), 0) AS ord")
+                .ge("created_at", since));
+        Map<String, Object> r = (rows != null && !rows.isEmpty() && rows.get(0) != null)
+                ? rows.get(0) : Collections.emptyMap();
+        long expose = r.get("exp") instanceof Number n ? n.longValue() : 0L;
+        long click = r.get("clk") instanceof Number n ? n.longValue() : 0L;
+        long order = r.get("ord") instanceof Number n ? n.longValue() : 0L;
         return Map.of("expose", expose, "click", click, "order", order);
     }
 }

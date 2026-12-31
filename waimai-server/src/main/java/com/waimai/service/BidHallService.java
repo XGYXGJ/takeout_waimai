@@ -1,14 +1,16 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.waimai.common.cache.HotCache;
 import com.waimai.common.exception.BizException;
+import com.waimai.common.util.BatchLoaders;
 import com.waimai.common.util.GeoUtil;
 import com.waimai.entity.*;
 import com.waimai.mapper.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -65,8 +67,15 @@ public class BidHallService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private NotificationService notificationService;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     private org.springframework.beans.factory.ObjectProvider<BidHallService> selfProvider;
+
+    @Autowired(required = false)
+    private HotCache hotCache;
+
+    private void evictHallCache() {
+        if (hotCache != null) hotCache.evictPrefixAfterCommit("hall:");
+    }
 
     /** 进程内一次性标记：避免每次首页请求重复扫表补全历史空城市 */
     private volatile boolean cityBackfilled = false;
@@ -221,19 +230,21 @@ public class BidHallService {
                 if (!cityBackfilled) {
                     List<HallOffer> unTaggedOffers = offerMapper.selectList(new QueryWrapper<HallOffer>()
                             .and(w -> w.isNull("city").or().eq("city", "").or().eq("city", DEFAULT_CITY)));
+                    List<HallWinner> unTaggedWinners = winnerMapper.selectList(new QueryWrapper<HallWinner>()
+                            .and(w -> w.isNull("city").or().eq("city", "").or().eq("city", DEFAULT_CITY)));
+                    Set<Long> backfillMids = new HashSet<>();
+                    unTaggedOffers.forEach(o -> { if (o.getMerchantId() != null) backfillMids.add(o.getMerchantId()); });
+                    unTaggedWinners.forEach(w -> { if (w.getMerchantId() != null) backfillMids.add(w.getMerchantId()); });
+                    Map<Long, Merchant> backfillMMap = loadMerchantMap(backfillMids);
                     for (HallOffer o : unTaggedOffers) {
-                        Merchant m = merchantMapper.selectById(o.getMerchantId());
-                        String c = cityOf(m);
+                        String c = cityOf(backfillMMap.get(o.getMerchantId()));
                         if (!c.equals(o.getCity())) {
                             o.setCity(c);
                             offerMapper.updateById(o);
                         }
                     }
-                    List<HallWinner> unTaggedWinners = winnerMapper.selectList(new QueryWrapper<HallWinner>()
-                            .and(w -> w.isNull("city").or().eq("city", "").or().eq("city", DEFAULT_CITY)));
                     for (HallWinner w : unTaggedWinners) {
-                        Merchant m = merchantMapper.selectById(w.getMerchantId());
-                        String c = cityOf(m);
+                        String c = cityOf(backfillMMap.get(w.getMerchantId()));
                         if (!c.equals(w.getCity())) {
                             w.setCity(c);
                             winnerMapper.updateById(w);
@@ -304,6 +315,13 @@ public class BidHallService {
         if (!Integer.valueOf(1).equals(m.getAuditStatus())) {
             throw new BizException(com.waimai.common.result.ResultCode.FORBIDDEN, "商户审核通过后方可参与或查看星选竞价大厅");
         }
+        if (hotCache != null) {
+            return hotCache.getOrLoad("hall:merchant:" + m.getId(), 10_000L, () -> loadMerchantView(m));
+        }
+        return loadMerchantView(m);
+    }
+
+    private Map<String, Object> loadMerchantView(Merchant m) {
         String city = cityOf(m);
         ensureCityAndCurrentWeekReady(city);
         String curWeek = currentWeekKey();
@@ -438,6 +456,7 @@ public class BidHallService {
             exist.setUpdatedAt(now);
             offerMapper.updateById(exist);
         }
+        evictHallCache();
     }
 
     /**
@@ -498,6 +517,7 @@ public class BidHallService {
                     .set(HallOffer::getShowcaseDishIds, serialized)
                     .set(HallOffer::getUpdatedAt, LocalDateTime.now()));
         }
+        evictHallCache();
     }
 
     /* ---------- 用户端 ---------- */
@@ -512,6 +532,16 @@ public class BidHallService {
      * - 每家附带店铺照片、距离/评分/月售及最多 3 道招牌菜（商户自选优先，默认按月销量最高）。
      */
     public Map<String, Object> winnersView(Double lng, Double lat, String cityParam) {
+        if (hotCache != null) {
+            String gk = (lng == null || lat == null) ? "none"
+                    : String.format(Locale.ROOT, "%.3f,%.3f", lng, lat);
+            String key = "hall:winners:" + (cityParam == null ? "" : cityParam.trim()) + ":" + gk;
+            return hotCache.getOrLoad(key, 15_000L, () -> loadWinnersView(lng, lat, cityParam));
+        }
+        return loadWinnersView(lng, lat, cityParam);
+    }
+
+    private Map<String, Object> loadWinnersView(Double lng, Double lat, String cityParam) {
         ensureCityAndCurrentWeekReady();
         int slots = currentSlots();
         String curWeek = currentWeekKey();
@@ -522,10 +552,22 @@ public class BidHallService {
                 .eq("city", targetCity)
                 .orderByAsc("rank_no"));
 
+        // 批量预加载当选商家与在售菜品，消灭循环 N+1
+        Set<Long> winMids = cityWinners.stream()
+                .map(HallWinner::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, Merchant> merchantMap = loadMerchantMap(winMids);
+        Map<Long, List<Dish>> dishesByMerchant = winMids.isEmpty() ? Collections.emptyMap()
+                : BatchLoaders.groupBy(dishMapper.selectList(new QueryWrapper<Dish>()
+                        .in("merchant_id", winMids)
+                        .eq("status", 1)
+                        .orderByDesc("monthly_sales")
+                        .orderByDesc("is_recommend")
+                        .orderByAsc("id")), Dish::getMerchantId);
+
         List<Map<String, Object>> result = new ArrayList<>();
         int displayRank = 0;
         for (HallWinner w : cityWinners) {
-            Merchant m = merchantMapper.selectById(w.getMerchantId());
+            Merchant m = merchantMap.get(w.getMerchantId());
             if (m == null || m.getAuditStatus() == null || m.getAuditStatus() != 1
                     || m.getOpenStatus() == null || m.getOpenStatus() != 1) {
                 continue;
@@ -536,12 +578,7 @@ public class BidHallService {
                 double dist = GeoUtil.distanceKm(lng, lat, m.getLng().doubleValue(), m.getLat().doubleValue());
                 distKm = Math.round(dist * 10.0) / 10.0;
             }
-            List<Dish> onSaleDishes = dishMapper.selectList(new QueryWrapper<Dish>()
-                    .eq("merchant_id", m.getId())
-                    .eq("status", 1)
-                    .orderByDesc("monthly_sales")
-                    .orderByDesc("is_recommend")
-                    .orderByAsc("id"));
+            List<Dish> onSaleDishes = dishesByMerchant.getOrDefault(m.getId(), List.of());
             List<Map<String, Object>> showcaseDishes = resolveShowcaseDishes(
                     onSaleDishes, parseDishIds(w.getShowcaseDishIds()));
 
@@ -597,9 +634,11 @@ public class BidHallService {
                 .orderByAsc("city").orderByAsc("rank_no");
         if (normalizedFilter != null) wqw.eq("city", normalizedFilter);
         List<HallWinner> curWins = winnerMapper.selectList(wqw);
+        Map<Long, Merchant> curWinMMap = loadMerchantMap(curWins.stream()
+                .map(HallWinner::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet()));
         List<Map<String, Object>> curWinVos = new ArrayList<>();
         for (HallWinner w : curWins) {
-            Merchant m = merchantMapper.selectById(w.getMerchantId());
+            Merchant m = curWinMMap.get(w.getMerchantId());
             Map<String, Object> vo = new LinkedHashMap<>();
             vo.put("city", w.getCity());
             vo.put("rankNo", w.getRankNo());
@@ -644,14 +683,17 @@ public class BidHallService {
                 .last("limit " + (SLOTS * 24));
         if (normalizedFilter != null) qw.eq("city", normalizedFilter);
         List<HallWinner> list = winnerMapper.selectList(qw);
+        Map<Long, Merchant> histMMap = loadMerchantMap(list.stream()
+                .map(HallWinner::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet()));
         List<Map<String, Object>> result = new ArrayList<>();
         for (HallWinner w : list) {
+            Merchant hm = histMMap.get(w.getMerchantId());
             Map<String, Object> vo = new LinkedHashMap<>();
             vo.put("weekKey", w.getWeekKey());
             vo.put("city", w.getCity());
             vo.put("rankNo", w.getRankNo());
             vo.put("merchantId", w.getMerchantId());
-            vo.put("shopName", shopName(w.getMerchantId()));
+            vo.put("shopName", hm == null ? "商家" : hm.getShopName());
             vo.put("amount", w.getAmount());
             vo.put("settledAt", w.getSettledAt());
             result.add(vo);
@@ -796,29 +838,34 @@ public class BidHallService {
         settleWeek(currentWeekKey());
     }
 
-    /** 按城市独立把指定周的 Top N 出价固化到 hall_winner（锁在事务边界之外 + 唯一键冲突幂等忽略） */
+    /** 按城市独立把指定周的 Top N 出价固化到 hall_winner（锁在事务边界之外 + 唯一键冲突幂等忽略；提交成功后再写内存标记防回滚污染） */
     public void settleWeek(String week) {
         if (week == null || week.isBlank()) return;
         Object lock = weekSettleLocks.computeIfAbsent(week, k -> new Object());
         synchronized (lock) {
-            if (transactionTemplate != null) {
-                transactionTemplate.executeWithoutResult(status -> doSettleWeek(week));
-            } else {
-                doSettleWeek(week);
+            List<String> newlySettled = transactionTemplate != null
+                    ? transactionTemplate.execute(status -> doSettleWeek(week))
+                    : doSettleWeek(week);
+            if (newlySettled != null && !newlySettled.isEmpty()) {
+                settledWeekCities.addAll(newlySettled);
             }
+            evictHallCache();
         }
     }
 
-    private void doSettleWeek(String week) {
+    private List<String> doSettleWeek(String week) {
+        List<String> newlySettled = new ArrayList<>();
         List<HallOffer> offers = offerMapper.selectList(new QueryWrapper<HallOffer>()
                 .eq("week_key", week)
                 .orderByDesc("amount")
                 .orderByAsc("offer_time"));
-        if (offers.isEmpty()) return;
+        if (offers.isEmpty()) return newlySettled;
 
+        Map<Long, Merchant> offerMMap = loadMerchantMap(offers.stream()
+                .map(HallOffer::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet()));
         Map<String, List<HallOffer>> byCity = new LinkedHashMap<>();
         for (HallOffer o : offers) {
-            Merchant m = merchantMapper.selectById(o.getMerchantId());
+            Merchant m = offerMMap.get(o.getMerchantId());
             if (m == null || !Integer.valueOf(1).equals(m.getAuditStatus())) continue;
             String c = (o.getCity() != null && !o.getCity().isBlank() && !DEFAULT_CITY.equals(o.getCity()))
                     ? o.getCity() : cityOf(m);
@@ -832,7 +879,7 @@ public class BidHallService {
             Long exists = winnerMapper.selectCount(new QueryWrapper<HallWinner>()
                     .eq("week_key", week).eq("city", city));
             if (exists != null && exists > 0) {
-                settledWeekCities.add(week + ":" + city);
+                newlySettled.add(week + ":" + city);
                 continue;
             }
 
@@ -868,7 +915,7 @@ public class BidHallService {
                                     .eq("city", city)
                                     .eq("merchant_id", o.getMerchantId()));
                         }
-                        Merchant skipped = merchantMapper.selectById(o.getMerchantId());
+                        Merchant skipped = offerMMap.get(o.getMerchantId());
                         if (notificationService != null && skipped != null && skipped.getUserId() != null) {
                             notificationService.notify(skipped.getUserId(), "WALLET", "本周星选结算顺延提醒",
                                     "您在 " + week + "（" + city + "）的星选出价 ¥" + o.getAmount()
@@ -879,8 +926,9 @@ public class BidHallService {
                 }
                 accepted++;
             }
-            settledWeekCities.add(week + ":" + city);
+            newlySettled.add(week + ":" + city);
         }
+        return newlySettled;
     }
 
     /* ---------- 内部工具 ---------- */

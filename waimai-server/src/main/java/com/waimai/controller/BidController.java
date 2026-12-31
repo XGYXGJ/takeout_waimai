@@ -1,6 +1,7 @@
 package com.waimai.controller;
 
 import com.waimai.common.annotation.PublicApi;
+import com.waimai.common.cache.HotCache;
 import com.waimai.common.context.UserContext;
 import com.waimai.common.result.R;
 import com.waimai.common.util.RateLimitUtil;
@@ -11,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -26,6 +28,8 @@ public class BidController {
     private final BidService bidService;
     private final RateLimitUtil rateLimitUtil;
     private final StringRedisTemplate redis;
+    /** Redis 离线时的本机 5 分钟点击去重兜底（防止无 Redis 时重复点击扣费） */
+    private final ConcurrentHashMap<String, Long> localDedup = new ConcurrentHashMap<>();
 
     public R<java.util.Map<String, Object>> adClick(Long campaignId,
                                                     Integer position,
@@ -58,25 +62,70 @@ public class BidController {
         String dedupKey = userId != null
                 ? ("dedup:adclick:" + campaignId + ":u:" + userId)
                 : ("dedup:adclick:" + campaignId + ":ip:" + ip);
-        boolean dedupAcquired = false;
-        try {
-            Boolean first = redis.opsForValue().setIfAbsent(dedupKey, "1", DEDUP_WINDOW_MINUTES, TimeUnit.MINUTES);
-            if (Boolean.FALSE.equals(first)) {
+        long now = System.currentTimeMillis();
+        // 先检查本机未过期去重项（防止 Redis 刚恢复的 5 分钟窗口内对离线期点击重复计费）
+        Long localExp = localDedup.get(dedupKey);
+        if (localExp != null) {
+            if (localExp > now) {
                 Long existingId = bidService.findRecentLogId(campaignId, userId, cleanVisitor);
                 return R.ok(existingId != null ? java.util.Map.of("logId", existingId) : java.util.Map.of());
             }
-            dedupAcquired = Boolean.TRUE.equals(first);
-        } catch (Exception e) {
-            log.warn("[AdClick] Redis 去重不可用，降级仅依赖 IP 限流 key={} err={}", dedupKey, e.getMessage());
+            localDedup.remove(dedupKey, localExp);
+        }
+        boolean dedupAcquired = false;
+        boolean usedLocalDedup = false;
+        if (!HotCache.RedisCircuit.isOpen()) {
+            try {
+                Boolean first = redis.opsForValue().setIfAbsent(dedupKey, "1", DEDUP_WINDOW_MINUTES, TimeUnit.MINUTES);
+                HotCache.RedisCircuit.recordSuccess();
+                if (Boolean.FALSE.equals(first)) {
+                    Long existingId = bidService.findRecentLogId(campaignId, userId, cleanVisitor);
+                    return R.ok(existingId != null ? java.util.Map.of("logId", existingId) : java.util.Map.of());
+                }
+                dedupAcquired = Boolean.TRUE.equals(first);
+            } catch (Exception e) {
+                HotCache.RedisCircuit.recordFailure(e);
+                log.warn("[AdClick] Redis 去重不可用，切换本机去重 key={} err={}", dedupKey, e.getMessage());
+            }
+        }
+        if (!dedupAcquired) {
+            if (localDedup.size() >= 4096) {
+                localDedup.entrySet().removeIf(e -> e.getValue() <= now);
+                if (localDedup.size() >= 4096) {
+                    localDedup.entrySet().stream()
+                            .sorted(java.util.Map.Entry.comparingByValue())
+                            .limit(1024)
+                            .map(java.util.Map.Entry::getKey)
+                            .toList()
+                            .forEach(localDedup::remove);
+                }
+            }
+            long newExp = now + TimeUnit.MINUTES.toMillis(DEDUP_WINDOW_MINUTES);
+            boolean[] acquired = {false};
+            localDedup.compute(dedupKey, (k, prevExp) -> {
+                if (prevExp != null && prevExp > now) {
+                    return prevExp;
+                }
+                acquired[0] = true;
+                return newExp;
+            });
+            if (!acquired[0]) {
+                Long existingId = bidService.findRecentLogId(campaignId, userId, cleanVisitor);
+                return R.ok(existingId != null ? java.util.Map.of("logId", existingId) : java.util.Map.of());
+            }
+            usedLocalDedup = true;
         }
         // 在开启扣费事务之前完成跨自然日预算重置检查，避免把全表对账包进单次点击事务
         bidService.ensureTodayBudgetFresh();
         Long logId = bidService.log(campaignId, userId, position, 1, cleanVisitor);
         // 若因日预算耗尽或商家余额不足未能成功计费，释放去重锁，避免商家充值后 5 分钟内无法正常计费
-        if (logId == null && dedupAcquired) {
-            try {
-                redis.delete(dedupKey);
-            } catch (Exception ignore) { }
+        if (logId == null) {
+            if (usedLocalDedup) localDedup.remove(dedupKey);
+            if (dedupAcquired && !HotCache.RedisCircuit.isOpen()) {
+                try {
+                    redis.delete(dedupKey);
+                } catch (Exception ignore) { }
+            }
         }
         return R.ok(logId != null ? java.util.Map.of("logId", logId) : java.util.Map.of());
     }

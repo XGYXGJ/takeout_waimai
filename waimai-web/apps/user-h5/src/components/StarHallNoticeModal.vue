@@ -163,184 +163,51 @@ onUnmounted(() => {
 
 <style scoped>
 .star-notice-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 260;
-  background: rgba(10, 12, 20, 0.52);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  display: grid;
-  place-items: center;
-  padding: 20px;
+  position: fixed; inset: 0; z-index: 260; background: rgba(10, 12, 20, 0.52); backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px); display: grid; place-items: center; padding: 20px;
 }
-
-.star-notice-card {
-  width: min(360px, 100%);
-  border-radius: 28px;
-  overflow: hidden;
-  padding: 0 0 18px;
-}
-
-.sn-hero {
-  padding: 22px 20px 18px;
-  background: linear-gradient(145deg, #161724 0%, #2b1a14 100%);
-  color: #fff;
-  text-align: center;
-}
-
+.star-notice-card { width: min(360px, 100%); border-radius: 28px; overflow: hidden; padding: 0 0 18px; }
+.sn-hero { padding: 22px 20px 18px; background: linear-gradient(145deg, #161724 0%, #2b1a14 100%); color: #fff; text-align: center; }
 .sn-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 11px;
-  border-radius: 999px;
-  background: rgba(255, 204, 0, 0.18);
-  border: 1px solid rgba(255, 214, 102, 0.36);
-  color: #ffd666;
-  font-size: 11px;
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px; border-radius: 999px;
+  background: rgba(255, 204, 0, 0.18); border: 1px solid rgba(255, 214, 102, 0.36); color: #ffd666; font-size: 11px;
   font-weight: 700;
 }
-
 .sn-title {
-  margin: 10px 0 5px;
-  font-size: 20px;
-  font-weight: 800;
-  background: linear-gradient(120deg, #fff8e1 0%, #ffd666 55%, #ff9f43 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  margin: 10px 0 5px; font-size: 20px; font-weight: 800;
+  background: linear-gradient(120deg, #fff8e1 0%, #ffd666 55%, #ff9f43 100%); -webkit-background-clip: text;
+  background-clip: text; color: transparent;
 }
-
-.sn-sub {
-  margin: 0;
-  font-size: 12.5px;
-  color: rgba(255, 255, 255, 0.8);
-  line-height: 1.45;
-}
-
-.sn-shop-list {
-  padding: 14px 16px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
+.sn-sub { margin: 0; font-size: 12.5px; color: rgba(255, 255, 255, 0.8); line-height: 1.45; }
+.sn-shop-list { padding: 14px 16px 8px; display: flex; flex-direction: column; gap: 8px; }
 .sn-shop-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
-  border-radius: 16px;
-  background: var(--wm-bg-card);
-  border: 1px solid var(--wm-border);
-  cursor: pointer;
+  display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 16px; background: var(--wm-bg-card);
+  border: 1px solid var(--wm-border); cursor: pointer;
 }
-
 .sn-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(135deg, #fff1eb 0%, #ffd8c2 100%);
-  overflow: hidden;
+  width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0; display: grid; place-items: center;
+  background: linear-gradient(135deg, #fff1eb 0%, #ffd8c2 100%); overflow: hidden;
 }
-
-.sn-avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.sn-letter {
-  font-size: 15px;
-  font-weight: 700;
-  color: rgba(28, 28, 30, 0.55);
-}
-
-.sn-shop-meta {
-  flex: 1;
-  min-width: 0;
-}
-
-.sn-shop-name {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--wm-text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sn-shop-sub {
-  margin-top: 2px;
-  font-size: 11.5px;
-  color: var(--wm-text-3);
-}
-
-.sn-arrow {
-  color: var(--wm-text-4);
-  flex-shrink: 0;
-}
-
+.sn-avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sn-letter { font-size: 15px; font-weight: 700; color: rgba(28, 28, 30, 0.55); }
+.sn-shop-meta { flex: 1; min-width: 0; }
+.sn-shop-name { font-size: 13.5px; font-weight: 700; color: var(--wm-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn-shop-sub { margin-top: 2px; font-size: 11.5px; color: var(--wm-text-3); }
+.sn-arrow { color: var(--wm-text-4); flex-shrink: 0; }
 .sn-checkbox-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 8px 16px 12px;
-  font-size: 12.5px;
-  color: var(--wm-text-3);
-  cursor: pointer;
-  user-select: none;
+  display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 16px 12px; font-size: 12.5px;
+  color: var(--wm-text-3); cursor: pointer; user-select: none;
 }
-
-.sn-checkbox {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--wm-primary);
-  cursor: pointer;
-}
-
-.sn-actions {
-  display: grid;
-  grid-template-columns: 1fr 1.35fr;
-  gap: 10px;
-  padding: 0 16px;
-}
-
+.sn-checkbox { width: 15px; height: 15px; accent-color: var(--wm-primary); cursor: pointer; }
+.sn-actions { display: grid; grid-template-columns: 1fr 1.35fr; gap: 10px; padding: 0 16px; }
 .sn-btn-ghost {
-  height: 40px;
-  border-radius: 999px;
-  border: 1px solid var(--wm-border);
-  background: var(--wm-bg-card);
-  color: var(--wm-text-2);
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
+  height: 40px; border-radius: 999px; border: 1px solid var(--wm-border); background: var(--wm-bg-card);
+  color: var(--wm-text-2); font-size: 13.5px; font-weight: 600; cursor: pointer;
 }
-
 .sn-btn-primary {
-  height: 40px;
-  border-radius: 999px;
-  border: none;
-  background: linear-gradient(135deg, #ff7a00 0%, var(--wm-primary) 100%);
-  color: #fff;
-  font-size: 13.5px;
-  font-weight: 700;
-  box-shadow: 0 6px 18px rgba(255, 59, 48, 0.34);
-  cursor: pointer;
+  height: 40px; border-radius: 999px; border: none; background: linear-gradient(135deg, #ff7a00 0%, var(--wm-primary) 100%);
+  color: #fff; font-size: 13.5px; font-weight: 700; box-shadow: 0 6px 18px rgba(255, 59, 48, 0.34); cursor: pointer;
 }
-
-.star-modal-fade-enter-active,
-.star-modal-fade-leave-active {
-  transition: opacity 0.22s ease;
-}
-
-.star-modal-fade-enter-from,
-.star-modal-fade-leave-to {
-  opacity: 0;
-}
+.star-modal-fade-enter-active, .star-modal-fade-leave-active { transition: opacity 0.22s ease; }
+.star-modal-fade-enter-from, .star-modal-fade-leave-to { opacity: 0; }
 </style>

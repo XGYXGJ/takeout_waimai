@@ -111,106 +111,34 @@ async function submit() {
 </script>
 
 <style scoped>
-.review-page {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  padding-bottom: calc(var(--wm-space-6) + env(safe-area-inset-bottom));
-}
-
-.review-body {
-  padding-top: var(--wm-space-3);
-}
-
-/* ---------------- 卡片壳 ---------------- */
+.review-page { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: calc(var(--wm-space-6) + env(safe-area-inset-bottom)); }
+.review-body { padding-top: var(--wm-space-3); }
 .card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  margin: var(--wm-space-3); padding: var(--wm-space-4); background: var(--wm-bg-card); border-radius: var(--wm-radius-lg);
   box-shadow: var(--wm-shadow-1);
 }
-
 .card-title {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-2);
-  margin-bottom: var(--wm-space-3);
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
-  color: var(--wm-text-1);
+  display: flex; align-items: center; gap: var(--wm-space-2); margin-bottom: var(--wm-space-3);
+  font-size: var(--wm-font-lg); font-weight: 600; line-height: var(--wm-leading-tight); color: var(--wm-text-1);
 }
-
-.title-icon {
-  color: var(--wm-primary);
-}
-
-/* ---------------- 评分 ---------------- */
-.rating-row {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-3);
-  min-height: var(--wm-tap-min);
-}
-
-.rating-value {
-  font-size: var(--wm-font-xl);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--wm-primary);
-}
-
-.rating-hint {
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-sm);
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-text-3);
-}
-
-/* ---------------- 评价内容 ---------------- */
-.content-field {
-  padding: 0;
-  background: transparent;
-}
-
+.title-icon { color: var(--wm-primary); }
+.rating-row { display: flex; align-items: center; gap: var(--wm-space-3); min-height: var(--wm-tap-min); }
+.rating-value { font-size: var(--wm-font-xl); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--wm-primary); }
+.rating-hint { margin-top: var(--wm-space-2); font-size: var(--wm-font-sm); line-height: var(--wm-leading-normal); color: var(--wm-text-3); }
+.content-field { padding: 0; background: transparent; }
 .content-field :deep(.van-field__body) {
-  padding: var(--wm-space-3);
-  border: 1px solid var(--wm-border);
-  border-radius: var(--wm-radius-md);
+  padding: var(--wm-space-3); border: 1px solid var(--wm-border); border-radius: var(--wm-radius-md);
   background: var(--wm-bg-page);
 }
-
 .content-field :deep(.van-field__control) {
-  min-height: calc(var(--wm-tap-min) * 2);
-  padding-bottom: var(--wm-space-5);
-  font-size: var(--wm-font-md);
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-text-1);
+  min-height: calc(var(--wm-tap-min) * 2); padding-bottom: var(--wm-space-5); font-size: var(--wm-font-md);
+  line-height: var(--wm-leading-normal); color: var(--wm-text-1);
 }
-
-/* 字数统计：Vant 默认会把它隐藏，这里显式显示成输入框右下角的辅助文字 */
 .content-field :deep(.van-field__word-limit) {
-  right: var(--wm-space-3);
-  bottom: var(--wm-space-2);
-  display: block;
-  font-size: var(--wm-font-sm);
+  right: var(--wm-space-3); bottom: var(--wm-space-2); display: block; font-size: var(--wm-font-sm);
   color: var(--wm-text-4);
 }
-
-/* ---------------- 提交 ---------------- */
-.submit-card {
-  padding-bottom: var(--wm-space-3);
-}
-
-.submit-btn {
-  min-height: var(--wm-tap-min);
-  font-size: var(--wm-font-lg);
-}
-
-.submit-tip {
-  margin-top: var(--wm-space-3);
-  text-align: center;
-  font-size: var(--wm-font-xs);
-  color: var(--wm-text-4);
-}
+.submit-card { padding-bottom: var(--wm-space-3); }
+.submit-btn { min-height: var(--wm-tap-min); font-size: var(--wm-font-lg); }
+.submit-tip { margin-top: var(--wm-space-3); text-align: center; font-size: var(--wm-font-xs); color: var(--wm-text-4); }
 </style>

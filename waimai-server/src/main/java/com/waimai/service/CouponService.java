@@ -1,14 +1,19 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.waimai.common.cache.HotCache;
 import com.waimai.common.exception.BizException;
 import com.waimai.common.result.ResultCode;
+import com.waimai.common.util.BatchLoaders;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.Coupon;
+import com.waimai.entity.Merchant;
 import com.waimai.entity.UserCoupon;
 import com.waimai.mapper.CouponMapper;
+import com.waimai.mapper.MerchantMapper;
 import com.waimai.mapper.UserCouponMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -16,10 +21,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -28,46 +30,89 @@ public class CouponService {
     private final CouponMapper couponMapper;
     private final UserCouponMapper userCouponMapper;
     private final StringRedisTemplate redis;
-    private final com.waimai.mapper.MerchantMapper merchantMapper;
+    private final MerchantMapper merchantMapper;
+
+    @Autowired(required = false)
+    private HotCache hotCache;
+    @Autowired(required = false)
+    private com.waimai.mapper.UserMapper userMapper;
+
+    private void evictCouponCache() {
+        if (hotCache != null) hotCache.evictPrefixAfterCommit("coupon:");
+    }
+
+    private void evictCouponAndMerchantCache() {
+        if (hotCache != null) hotCache.evictPrefixAfterCommit("coupon:", "merchant:");
+    }
 
     /* ---------- 用户侧 ---------- */
 
-    /** 领券大厅：全平台在售（商家券 + 平台券），附带商家名与领取状态 */
+    /** 领券大厅：全平台在售（商家券 + 平台券），模板列表与用户视图走 10s L1 缓存（领券/建券/下架/核销即刻失效） */
     public Map<String, Object> hall(Long userId) {
-        List<Coupon> list = couponMapper.selectList(new QueryWrapper<Coupon>()
-                .eq("status", 1)
-                .le("start_time", LocalDateTime.now())
-                .ge("end_time", LocalDateTime.now())
-                .orderByDesc("created_at"));
-        List<Map<String, Object>> records = new ArrayList<>();
+        if (hotCache != null) {
+            String key = userId == null ? "coupon:hall:anon" : "coupon:hall:u:" + userId;
+            return hotCache.getOrLoad(key, 10_000L, () -> loadHall(userId));
+        }
+        return loadHall(userId);
+    }
+
+    private Map<String, Object> loadHall(Long userId) {
+        LocalDateTime now = LocalDateTime.now();
+        List<Coupon> list = hotCache != null
+                ? hotCache.getOrLoad("coupon:active:list", 10_000L, () -> couponMapper.selectList(
+                        new QueryWrapper<Coupon>()
+                                .eq("status", 1)
+                                .le("start_time", now)
+                                .ge("end_time", now)
+                                .orderByDesc("created_at")))
+                : couponMapper.selectList(new QueryWrapper<Coupon>()
+                        .eq("status", 1)
+                        .le("start_time", now)
+                        .ge("end_time", now)
+                        .orderByDesc("created_at"));
+        if (list == null || list.isEmpty()) return Map.of("records", List.of());
+
+        Set<Long> merchantIds = new HashSet<>();
+        List<Long> couponIds = new ArrayList<>(list.size());
+        for (Coupon c : list) {
+            if (c.getId() != null) couponIds.add(c.getId());
+            if (c.getMerchantId() != null && c.getMerchantId() != 0) merchantIds.add(c.getMerchantId());
+        }
+        Map<Long, Merchant> merchantMap = BatchLoaders.mapById(merchantMapper, merchantIds, Merchant::getId);
+
+        Map<Long, Long> mineCountMap = new HashMap<>();
+        Map<Long, Long> mineUnusedMap = new HashMap<>();
+        if (userId != null && !couponIds.isEmpty()) {
+            List<UserCoupon> ucs = userCouponMapper.selectList(new QueryWrapper<UserCoupon>()
+                    .select("coupon_id", "status")
+                    .eq("user_id", userId)
+                    .in("coupon_id", couponIds));
+            if (ucs != null) {
+                for (UserCoupon uc : ucs) {
+                    if (uc.getCouponId() == null) continue;
+                    mineCountMap.merge(uc.getCouponId(), 1L, Long::sum);
+                    if (Integer.valueOf(0).equals(uc.getStatus())) {
+                        mineUnusedMap.merge(uc.getCouponId(), 1L, Long::sum);
+                    }
+                }
+            }
+        }
+
+        List<Map<String, Object>> records = new ArrayList<>(list.size());
         for (Coupon c : list) {
             Map<String, Object> m = toVo(c);
-            // 商家名与 Logo
-            if (c.getMerchantId() != null && c.getMerchantId() != 0) {
-                var merchant = merchantMapper.selectById(c.getMerchantId());
-                m.put("merchantName", merchant == null ? "全平台" : merchant.getShopName());
-                m.put("merchantLogo", merchant == null ? null : merchant.getLogo());
-            } else {
-                m.put("merchantName", "全平台");
-                m.put("merchantLogo", null);
-            }
-            // 是否已抢完与剩余库存
+            com.waimai.entity.Merchant merchant = (c.getMerchantId() != null && c.getMerchantId() != 0)
+                    ? merchantMap.get(c.getMerchantId()) : null;
+            m.put("merchantName", merchant == null ? "全平台" : merchant.getShopName());
+            m.put("merchantLogo", merchant == null ? null : merchant.getLogo());
             int totalCnt = c.getTotalCount() == null ? 0 : c.getTotalCount();
             int receivedCnt = c.getReceivedCount() == null ? 0 : c.getReceivedCount();
-            boolean soldOut = totalCnt > 0 && receivedCnt >= totalCnt;
             m.put("totalCount", totalCnt);
             m.put("receivedCount", receivedCnt);
             m.put("remainCount", totalCnt > 0 ? Math.max(0, totalCnt - receivedCnt) : -1);
-            m.put("soldOut", soldOut);
-            // 本人已领数量 / 未使用数量 / 是否达限（支持未登录游客浏览领券大厅）
-            long mine = 0L;
-            long mineUnused = 0L;
-            if (userId != null) {
-                mine = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
-                        .eq("user_id", userId).eq("coupon_id", c.getId()));
-                mineUnused = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
-                        .eq("user_id", userId).eq("coupon_id", c.getId()).eq("status", 0));
-            }
+            m.put("soldOut", totalCnt > 0 && receivedCnt >= totalCnt);
+            long mine = userId != null ? mineCountMap.getOrDefault(c.getId(), 0L) : 0L;
+            long mineUnused = userId != null ? mineUnusedMap.getOrDefault(c.getId(), 0L) : 0L;
             m.put("receivedMine", mine);
             m.put("myUnusedCount", mineUnused);
             m.put("reachLimit", userId != null && c.getPerUserLimit() != null && mine >= c.getPerUserLimit());
@@ -101,16 +146,20 @@ public class CouponService {
         String lockKey = "coupon:claim:lock:" + couponId + ":" + userId;
         Boolean locked = Boolean.FALSE;
         boolean redisLockAcquired = false;
-        try {
-            locked = redis.opsForValue().setIfAbsent(lockKey, "1", java.time.Duration.ofSeconds(5));
-            if (Boolean.FALSE.equals(locked)) {
-                throw new BizException("领取中，请勿重复点击");
+        if (!HotCache.RedisCircuit.isOpen()) {
+            try {
+                locked = redis.opsForValue().setIfAbsent(lockKey, "1", java.time.Duration.ofSeconds(5));
+                HotCache.RedisCircuit.recordSuccess();
+                if (Boolean.FALSE.equals(locked)) {
+                    throw new BizException("领取中，请勿重复点击");
+                }
+                redisLockAcquired = Boolean.TRUE.equals(locked);
+            } catch (BizException be) {
+                throw be;
+            } catch (Exception e) {
+                HotCache.RedisCircuit.recordFailure(e);
+                // Redis 不可用时回退由下方 SELECT ... FOR UPDATE 串行兜底
             }
-            redisLockAcquired = Boolean.TRUE.equals(locked);
-        } catch (BizException be) {
-            throw be;
-        } catch (Exception ignored) {
-            // Redis 不可用时回退由下方 SELECT ... FOR UPDATE 串行兜底
         }
         final boolean needRelease = redisLockAcquired;
         boolean deferredUnlock = false;
@@ -129,6 +178,11 @@ public class CouponService {
             if (c == null || c.getStatus() == null || c.getStatus() != 1) throw new BizException("优惠券不存在或已下架");
             if (LocalDateTime.now().isBefore(c.getStartTime()) || LocalDateTime.now().isAfter(c.getEndTime())) {
                 throw new BizException("不在领取时间内");
+            }
+            // Redis 离线未拿到分布锁时，优先锁定已存在的 user 行按用户维度串行，避免空表 SELECT COUNT(*) FOR UPDATE 触发 InnoDB 间隙锁死锁（500）
+            if (!needRelease && userMapper != null && userId != null) {
+                userMapper.selectOne(new QueryWrapper<com.waimai.entity.User>()
+                        .select("id").eq("id", userId).last("FOR UPDATE"));
             }
             // 先用当前读校验个人限领（Redis 故障时仍靠数据库锁串行防超领），避免重复点击污染总量计数
             int perLimit = c.getPerUserLimit() == null || c.getPerUserLimit() <= 0 ? 1 : c.getPerUserLimit();
@@ -155,6 +209,7 @@ public class CouponService {
             uc.setUserId(userId);
             uc.setStatus(0);
             userCouponMapper.insert(uc);
+            evictCouponCache();
         } finally {
             if (needRelease && !deferredUnlock) {
                 releaseClaimLock(lockKey);
@@ -172,10 +227,16 @@ public class CouponService {
         List<UserCoupon> ucs = userCouponMapper.selectList(new QueryWrapper<UserCoupon>()
                 .eq("user_id", userId)
                 .orderByDesc("received_at"));
+        if (ucs == null || ucs.isEmpty()) return Map.of("records", List.of());
+        Map<Long, Coupon> couponMap = com.waimai.common.util.BatchLoaders.mapById(
+                couponMapper,
+                ucs.stream().map(UserCoupon::getCouponId).toList(),
+                Coupon::getId);
         LocalDateTime now = LocalDateTime.now();
-        List<Map<String, Object>> records = new ArrayList<>();
+        List<Long> expiredIds = new ArrayList<>();
+        List<Map<String, Object>> records = new ArrayList<>(ucs.size());
         for (UserCoupon uc : ucs) {
-            Coupon c = couponMapper.selectById(uc.getCouponId());
+            Coupon c = couponMap.get(uc.getCouponId());
             if (c == null) continue;
             int effectiveStatus = uc.getStatus() == null ? 0 : uc.getStatus();
             if (effectiveStatus == 0) {
@@ -183,10 +244,7 @@ public class CouponService {
                 boolean offShelf = c.getStatus() == null || c.getStatus() != 1;
                 if (expired || offShelf) {
                     effectiveStatus = 2;
-                    if (expired) {
-                        uc.setStatus(2);
-                        userCouponMapper.updateById(uc);
-                    }
+                    if (expired && uc.getId() != null) expiredIds.add(uc.getId());
                 }
             }
             if (status != null && !status.equals(effectiveStatus)) continue;
@@ -194,6 +252,10 @@ public class CouponService {
             m.put("userCouponId", uc.getId());
             m.put("ucStatus", effectiveStatus);
             records.add(m);
+        }
+        if (!expiredIds.isEmpty()) {
+            userCouponMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<UserCoupon>()
+                    .set("status", 2).in("id", expiredIds).eq("status", 0));
         }
         return Map.of("records", records);
     }
@@ -343,6 +405,7 @@ public class CouponService {
         c.setEndTime(end);
         c.setStatus(1);
         couponMapper.insert(c);
+        evictCouponAndMerchantCache();
     }
 
     private LocalDateTime parseDateTime(String raw, String fieldLabel) {
@@ -368,6 +431,7 @@ public class CouponService {
         if (c == null || !c.getMerchantId().equals(merchantId)) throw new BizException("优惠券不存在");
         c.setStatus(0);
         couponMapper.updateById(c);
+        evictCouponAndMerchantCache();
     }
 
     /* ---------- 订单侧核销/回滚 ---------- */
@@ -384,6 +448,7 @@ public class CouponService {
         if (rows == 0) {
             throw new BizException(ResultCode.COUPON_INVALID, "优惠券不存在或已被使用");
         }
+        evictCouponCache();
     }
 
     public void revertCoupon(Long userCouponId) {
@@ -396,6 +461,7 @@ public class CouponService {
                         .set(UserCoupon::getStatus, 0)
                         .set(UserCoupon::getUsedAt, null)
                         .set(UserCoupon::getOrderId, null));
+        evictCouponCache();
     }
 
     private Map<String, Object> toVo(Coupon c) {

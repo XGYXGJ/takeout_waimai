@@ -192,158 +192,35 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.loc-page {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  padding-bottom: calc(var(--wm-space-6) + env(safe-area-inset-bottom));
-}
-
-/* ---------------- 通用卡片 ---------------- */
+.loc-page { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: calc(var(--wm-space-6) + env(safe-area-inset-bottom)); }
 .card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  margin: var(--wm-space-3); padding: var(--wm-space-4); background: var(--wm-bg-card); border-radius: var(--wm-radius-lg);
   box-shadow: var(--wm-shadow-1);
 }
-
-/* ---------------- 说明 ---------------- */
-.tip-card {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--wm-space-2);
-}
-
-.tip-icon {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--wm-primary);
-}
-
-.tip-text {
-  flex: 1;
-  font-size: var(--wm-font-sm);
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-text-3);
-}
-
-/* ---------------- 当前位置 ---------------- */
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wm-space-3);
-  min-height: var(--wm-tap-min);
-}
-
-.row-label {
-  flex-shrink: 0;
-  font-size: var(--wm-font-md);
-  color: var(--wm-text-3);
-}
-
-.row-value {
-  max-width: 68%;
-  text-align: right;
-  word-break: break-all;
-  font-size: var(--wm-font-md);
-  font-weight: 600;
-  color: var(--wm-text-1);
-}
-
-/* ---------------- 区块标题 ---------------- */
-.block-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--wm-space-2);
-}
-
+.tip-card { display: flex; align-items: flex-start; gap: var(--wm-space-2); }
+.tip-icon { flex-shrink: 0; margin-top: 2px; color: var(--wm-primary); }
+.tip-text { flex: 1; font-size: var(--wm-font-sm); line-height: var(--wm-leading-normal); color: var(--wm-text-3); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: var(--wm-space-3); min-height: var(--wm-tap-min); }
+.row-label { flex-shrink: 0; font-size: var(--wm-font-md); color: var(--wm-text-3); }
+.row-value { max-width: 68%; text-align: right; word-break: break-all; font-size: var(--wm-font-md); font-weight: 600; color: var(--wm-text-1); }
+.block-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--wm-space-2); }
 .block-title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--wm-space-1);
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
-  color: var(--wm-text-1);
+  display: inline-flex; align-items: center; gap: var(--wm-space-1); font-size: var(--wm-font-lg); font-weight: 600;
+  line-height: var(--wm-leading-tight); color: var(--wm-text-1);
 }
-
-/* ---------------- 地图 ---------------- */
-.map {
-  width: 100%;
-  height: 220px;
-  margin-top: var(--wm-space-2);
-  border-radius: var(--wm-radius-md);
-  overflow: hidden;
-  background: var(--wm-border);
-}
-
+.map { width: 100%; height: 220px; margin-top: var(--wm-space-2); border-radius: var(--wm-radius-md); overflow: hidden; background: var(--wm-border); }
 .map-tip {
-  margin-top: var(--wm-space-2);
-  padding: var(--wm-space-3);
-  border-radius: var(--wm-radius-md);
-  background: var(--wm-bg-page);
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-3);
+  margin-top: var(--wm-space-2); padding: var(--wm-space-3); border-radius: var(--wm-radius-md);
+  background: var(--wm-bg-page); font-size: var(--wm-font-sm); color: var(--wm-text-3);
 }
-
-/* ---------------- 表单 ---------------- */
-/* 输入控件可点高度不低于 44px */
-.card :deep(.van-field) {
-  min-height: var(--wm-tap-min);
-  padding: var(--wm-space-3) 0;
-  background: transparent;
-}
-
-/* 标签用次要色，输入值用主文字色 */
-.card :deep(.van-field__label) {
-  color: var(--wm-text-3);
-  font-size: var(--wm-font-md);
-}
-
-.card :deep(.van-field__control) {
-  color: var(--wm-text-1);
-  font-size: var(--wm-font-md);
-}
-
-.card :deep(.van-field__control)::placeholder {
-  color: var(--wm-text-4);
-}
-
-.card :deep(.van-field__error-message) {
-  color: var(--wm-danger);
-  font-size: var(--wm-font-sm);
-}
-
-.card :deep(.van-field::after) {
-  left: 0;
-  right: 0;
-  border-bottom-color: var(--wm-border);
-}
-
-.card :deep(.van-field:last-child::after) {
-  display: none;
-}
-
-/* 次级按钮同样满足 44px 触控下限 */
-.card :deep(.van-button--small) {
-  min-height: var(--wm-tap-min);
-  padding: 0 var(--wm-space-4);
-}
-
-/* ---------------- 操作按钮 ---------------- */
-.save-btn {
-  min-height: var(--wm-tap-min);
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-}
-
-.clear-btn {
-  min-height: var(--wm-tap-min);
-  margin-top: var(--wm-space-3);
-  border-color: var(--wm-border);
-  font-size: var(--wm-font-md);
-}
+.card :deep(.van-field) { min-height: var(--wm-tap-min); padding: var(--wm-space-3) 0; background: transparent; }
+.card :deep(.van-field__label) { color: var(--wm-text-3); font-size: var(--wm-font-md); }
+.card :deep(.van-field__control) { color: var(--wm-text-1); font-size: var(--wm-font-md); }
+.card :deep(.van-field__control)::placeholder { color: var(--wm-text-4); }
+.card :deep(.van-field__error-message) { color: var(--wm-danger); font-size: var(--wm-font-sm); }
+.card :deep(.van-field::after) { left: 0; right: 0; border-bottom-color: var(--wm-border); }
+.card :deep(.van-field:last-child::after) { display: none; }
+.card :deep(.van-button--small) { min-height: var(--wm-tap-min); padding: 0 var(--wm-space-4); }
+.save-btn { min-height: var(--wm-tap-min); font-size: var(--wm-font-lg); font-weight: 600; }
+.clear-btn { min-height: var(--wm-tap-min); margin-top: var(--wm-space-3); border-color: var(--wm-border); font-size: var(--wm-font-md); }
 </style>

@@ -1,301 +1,93 @@
-/**
- * 骑手端全局设计系统（Apple Liquid Glass · iOS 26 / macOS Tahoe 双模体系）
- *
- * 方案 A · 晴空晶透（浅色 Light + 暗色 Dark）
- * 保留骑手端高辨识度 Apple System Green 品牌主色，兼顾户外配送与夜间跑单护眼。
- */
+@import '@waimai/shared/src/styles/vant-shell.css';
+
+/* 骑手端 Apple Liquid Glass 双模变量（品牌主色 #24b45a） */
 :root {
   color-scheme: light;
-
-  /* ---------- 骑手端品牌色（Apple System Green）---------- */
-  --rider-primary: #24b45a;
-  --rider-primary-dark: #198f45;
-  --rider-primary-light: #34c759;
-  --rider-primary-soft: rgba(36, 180, 90, 0.12);
-  --rider-primary-50: rgba(36, 180, 90, 0.11);
-  --rider-primary-100: rgba(36, 180, 90, 0.18);
-
-  /* 语义色 */
-  --rider-blue: #007aff;
-  --rider-blue-50: rgba(0, 122, 255, 0.11);
-  --rider-amber: #ff9500;
-  --rider-amber-50: rgba(255, 149, 0, 0.12);
-  --rider-amber-text: #b85d00;
+  --rider-primary: #24b45a; --rider-primary-dark: #198f45; --rider-primary-light: #34c759;
+  --rider-primary-soft: rgba(36, 180, 90, 0.12); --rider-primary-50: rgba(36, 180, 90, 0.11); --rider-primary-100: rgba(36, 180, 90, 0.18);
+  --rider-blue: #007aff; --rider-blue-50: rgba(0, 122, 255, 0.11);
+  --rider-amber: #ff9500; --rider-amber-50: rgba(255, 149, 0, 0.12); --rider-amber-text: #b85d00;
   --rider-danger: #ff3b30;
-
-  /* ---------- 浅色画布与实底卡 Token ---------- */
-  --rider-text-1: #1c1c1e;
-  --rider-text-2: #3c3c43;
-  --rider-text-3: rgba(60, 60, 67, 0.68);
-  --rider-text-4: rgba(60, 60, 67, 0.42);
-
-  --rider-bg-page: #f2f2f7;
-  --rider-bg-card: #ffffff;
-  --rider-bg-elevated: #ffffff;
-  --rider-bg-fill: rgba(118, 118, 128, 0.10);
-  --rider-border: rgba(60, 60, 67, 0.07);
-  --rider-hairline: rgba(60, 60, 67, 0.07);
-
-  /* ---------- Apple Music 克制光学液态玻璃材质 ---------- */
+  --rider-text-1: #1c1c1e; --rider-text-2: #3c3c43; --rider-text-3: rgba(60, 60, 67, 0.68); --rider-text-4: rgba(60, 60, 67, 0.42);
+  --rider-bg-page: #f2f2f7; --rider-bg-card: #ffffff; --rider-bg-elevated: #ffffff;
+  --rider-bg-fill: rgba(118, 118, 128, 0.10); --rider-border: rgba(60, 60, 67, 0.07); --rider-hairline: rgba(60, 60, 67, 0.07);
   --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(248, 249, 252, 0.46) 100%);
   --glass-bg-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(248, 249, 252, 0.60) 100%);
   --glass-blur: blur(18px) saturate(165%) brightness(1.02);
   --glass-border: 1px solid rgba(255, 255, 255, 0.55);
   --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -0.5px 0 rgba(15, 23, 42, 0.06);
   --glass-shadow: 0 8px 26px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
-
-  --rider-material-bg: rgba(252, 252, 254, 0.66);
-  --rider-material-blur: blur(18px) saturate(165%);
-
-  /* ---------- 圆角与阴影 ---------- */
-  --rider-radius-sm: 10px;
-  --rider-radius-md: 14px;
-  --rider-radius-lg: 22px;
-  --rider-radius-full: 999px;
-
+  --rider-material-bg: rgba(252, 252, 254, 0.66); --rider-material-blur: blur(18px) saturate(165%);
+  --rider-radius-sm: 10px; --rider-radius-md: 14px; --rider-radius-lg: 22px; --rider-radius-full: 999px;
   --rider-shadow-1: 0 2px 10px rgba(15, 23, 42, 0.035), 0 1px 2px rgba(15, 23, 42, 0.03);
   --rider-shadow-2: 0 8px 24px rgba(15, 23, 42, 0.08);
   --rider-shadow-primary: 0 6px 16px rgba(36, 180, 90, 0.28);
+  --rider-spring: cubic-bezier(0.22, 1, 0.36, 1); --rider-tap-min: 44px; --rider-rail-w: 72px;
 
-  --rider-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --rider-tap-min: 44px;
-  --rider-rail-w: 72px;
-
-  /* ---------- Vant 4 变量映射 ---------- */
-  --van-primary-color: var(--rider-primary);
-  --van-success-color: var(--rider-primary);
-  --van-warning-color: var(--rider-amber);
-  --van-danger-color: var(--rider-danger);
-  --van-text-color: var(--rider-text-1);
-  --van-text-color-2: var(--rider-text-3);
-  --van-text-color-3: var(--rider-text-4);
-  --van-background: var(--rider-bg-page);
-  --van-background-2: var(--rider-bg-card);
-  --van-background-3: #e9e9ef;
-  --van-border-color: var(--rider-border);
-  --van-nav-bar-background: var(--rider-material-bg);
-  --van-nav-bar-title-font-size: 16px;
-  --van-nav-bar-title-text-color: var(--rider-text-1);
-  --van-nav-bar-icon-color: var(--rider-text-1);
-  --van-cell-background: var(--rider-bg-card);
-  --van-cell-text-color: var(--rider-text-1);
-  --van-cell-value-color: var(--rider-text-3);
-  --van-cell-label-color: var(--rider-text-3);
-  --van-cell-border-color: var(--rider-hairline);
-  --van-popup-background: var(--rider-bg-card);
-  --van-action-sheet-item-background: var(--rider-bg-card);
-  --van-action-sheet-cancel-text-color: var(--rider-text-2);
-  --van-field-input-text-color: var(--rider-text-1);
-  --van-field-placeholder-text-color: var(--rider-text-4);
-  --van-switch-on-background: var(--rider-primary);
-  --van-button-round-radius: 999px;
-
-  /* 兼容早期变量名 */
-  --waimai-primary: var(--rider-primary);
-  --waimai-bg: var(--rider-bg-page);
+  --van-primary-color: var(--rider-primary); --van-success-color: var(--rider-primary);
+  --van-warning-color: var(--rider-amber); --van-danger-color: var(--rider-danger);
+  --van-text-color: var(--rider-text-1); --van-text-color-2: var(--rider-text-3); --van-text-color-3: var(--rider-text-4);
+  --van-background: var(--rider-bg-page); --van-background-2: var(--rider-bg-card); --van-background-3: #e9e9ef;
+  --van-border-color: var(--rider-border); --van-nav-bar-background: var(--rider-material-bg);
+  --van-nav-bar-title-font-size: 16px; --van-nav-bar-title-text-color: var(--rider-text-1); --van-nav-bar-icon-color: var(--rider-text-1);
+  --van-cell-background: var(--rider-bg-card); --van-cell-text-color: var(--rider-text-1);
+  --van-cell-value-color: var(--rider-text-3); --van-cell-label-color: var(--rider-text-3); --van-cell-border-color: var(--rider-hairline);
+  --van-popup-background: var(--rider-bg-card); --van-action-sheet-item-background: var(--rider-bg-card);
+  --van-action-sheet-cancel-text-color: var(--rider-text-2); --van-field-input-text-color: var(--rider-text-1);
+  --van-field-placeholder-text-color: var(--rider-text-4); --van-switch-on-background: var(--rider-primary);
+  --van-button-round-radius: 999px; --waimai-primary: var(--rider-primary); --waimai-bg: var(--rider-bg-page);
 }
 
-/* ==================== 暗色模式（html[data-theme="dark"]） ==================== */
 html[data-theme="dark"] {
   color-scheme: dark;
-
-  --rider-primary: #30d158;
-  --rider-primary-dark: #4ade80;
-  --rider-primary-light: #34d399;
-  --rider-primary-soft: rgba(48, 209, 88, 0.20);
-  --rider-primary-50: rgba(48, 209, 88, 0.18);
-  --rider-primary-100: rgba(48, 209, 88, 0.26);
-
-  --rider-blue: #0a84ff;
-  --rider-blue-50: rgba(10, 132, 255, 0.18);
-  --rider-amber: #ff9f0a;
-  --rider-amber-50: rgba(255, 159, 10, 0.18);
-  --rider-amber-text: #fbbf24;
+  --rider-primary: #30d158; --rider-primary-dark: #4ade80; --rider-primary-light: #34d399;
+  --rider-primary-soft: rgba(48, 209, 88, 0.20); --rider-primary-50: rgba(48, 209, 88, 0.18); --rider-primary-100: rgba(48, 209, 88, 0.26);
+  --rider-blue: #0a84ff; --rider-blue-50: rgba(10, 132, 255, 0.18);
+  --rider-amber: #ff9f0a; --rider-amber-50: rgba(255, 159, 10, 0.18); --rider-amber-text: #fbbf24;
   --rider-danger: #ff453a;
-
-  --rider-text-1: #f5f5f7;
-  --rider-text-2: #d4d4d8;
-  --rider-text-3: #a1a1aa;
-  --rider-text-4: rgba(161, 161, 170, 0.65);
-
-  --rider-bg-page: #0b0c10;
-  --rider-bg-card: #1c1c1e;
-  --rider-bg-elevated: #242529;
-  --rider-bg-fill: rgba(255, 255, 255, 0.08);
-  --rider-border: rgba(255, 255, 255, 0.09);
-  --rider-hairline: rgba(255, 255, 255, 0.09);
-
+  --rider-text-1: #f5f5f7; --rider-text-2: #d4d4d8; --rider-text-3: #a1a1aa; --rider-text-4: rgba(161, 161, 170, 0.65);
+  --rider-bg-page: #0b0c10; --rider-bg-card: #1c1c1e; --rider-bg-elevated: #242529;
+  --rider-bg-fill: rgba(255, 255, 255, 0.08); --rider-border: rgba(255, 255, 255, 0.09); --rider-hairline: rgba(255, 255, 255, 0.09);
   --glass-bg: linear-gradient(180deg, rgba(38, 38, 44, 0.62) 0%, rgba(24, 24, 28, 0.52) 100%);
   --glass-bg-strong: linear-gradient(180deg, rgba(44, 44, 52, 0.76) 0%, rgba(26, 26, 32, 0.66) 100%);
   --glass-border: 1px solid rgba(255, 255, 255, 0.12);
   --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -0.5px 0 rgba(0, 0, 0, 0.36);
   --glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.26);
-
   --rider-material-bg: rgba(28, 28, 34, 0.66);
-  --rider-shadow-1: 0 4px 16px rgba(0, 0, 0, 0.34);
-  --rider-shadow-2: 0 10px 28px rgba(0, 0, 0, 0.48);
+  --rider-shadow-1: 0 4px 16px rgba(0, 0, 0, 0.34); --rider-shadow-2: 0 10px 28px rgba(0, 0, 0, 0.48);
   --rider-shadow-primary: 0 6px 18px rgba(48, 209, 88, 0.28);
 
-  --van-background: var(--rider-bg-page);
-  --van-background-2: var(--rider-bg-card);
-  --van-background-3: #2c2c2e;
-  --van-border-color: var(--rider-border);
-  --van-active-color: rgba(255, 255, 255, 0.06);
-  --van-gray-1: #1c1c1e;
-  --van-gray-2: #242529;
-  --van-gray-3: #2c2c2e;
-  --van-gray-6: #a1a1aa;
-  --van-gray-7: #d4d4d8;
-  --van-gray-8: #f5f5f7;
-  --van-dialog-background: #1c1c1e;
-  --van-dialog-has-title-message-text-color: #d4d4d8;
-  --van-toast-background: rgba(34, 36, 44, 0.92);
+  --van-background: var(--rider-bg-page); --van-background-2: var(--rider-bg-card); --van-background-3: #2c2c2e;
+  --van-border-color: var(--rider-border); --van-active-color: rgba(255, 255, 255, 0.06);
+  --van-gray-1: #1c1c1e; --van-gray-2: #242529; --van-gray-3: #2c2c2e; --van-gray-6: #a1a1aa;
+  --van-gray-7: #d4d4d8; --van-gray-8: #f5f5f7; --van-dialog-background: #1c1c1e;
+  --van-dialog-has-title-message-text-color: #d4d4d8; --van-toast-background: rgba(34, 36, 44, 0.92);
 }
 
-/* ==================== 液态玻璃工具类 ==================== */
-.liquid-glass {
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: var(--glass-border);
-  box-shadow: var(--glass-inset), var(--glass-shadow);
-}
+body { background: var(--rider-bg-page); color: var(--rider-text-1); }
 
-.liquid-glass-strong {
-  background: var(--glass-bg-strong);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: var(--glass-border);
-  box-shadow: var(--glass-inset), var(--glass-shadow);
+.liquid-glass, .liquid-glass-strong {
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--glass-border); box-shadow: var(--glass-inset), var(--glass-shadow);
 }
+.liquid-glass { background: var(--glass-bg); }
+.liquid-glass-strong { background: var(--glass-bg-strong); }
+.liquid-card { background: var(--rider-bg-card); border: 1px solid var(--rider-border); border-radius: var(--rider-radius-lg); box-shadow: var(--rider-shadow-1); }
 
-.liquid-card {
-  background: var(--rider-bg-card);
-  border: 1px solid var(--rider-border);
-  border-radius: var(--rider-radius-lg);
-  box-shadow: var(--rider-shadow-1);
-}
+.van-nav-bar { position: sticky !important; top: 0; z-index: 30 !important; background: var(--rider-material-bg) !important; backdrop-filter: var(--rider-material-blur); -webkit-backdrop-filter: var(--rider-material-blur); }
+.van-nav-bar::after { border-bottom-color: var(--rider-hairline) !important; }
+.van-nav-bar__title { color: var(--rider-text-1) !important; }
 
-/* 暗色模式下二维码容器必须强制纯白高对比，防止手机扫不出来 */
-.cashier-qr-wrap,
-.qr-img-wrap,
-.qr-safe-white {
-  background: #ffffff !important;
-  color: #1c1c1e !important;
-}
+.van-cell-group--inset { border-radius: var(--rider-radius-lg) !important; box-shadow: var(--rider-shadow-1); border: 1px solid var(--rider-border); background: var(--rider-bg-card) !important; overflow: hidden; }
+.van-cell { background: var(--rider-bg-card) !important; color: var(--rider-text-1) !important; }
+:is(html.van-theme-dark, html[data-theme="dark"]) .van-empty__description { color: var(--rider-text-2, #d4d4d8) !important; }
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
-}
+.pressable { transition: transform 0.18s var(--rider-spring), box-shadow 0.2s ease, opacity 0.15s ease; }
+.pressable:active { transform: scale(0.975); }
+.page { min-height: 100vh; padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+.primary-text, .price { color: var(--rider-primary); }
 
-body {
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display',
-    'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif;
-  background: var(--rider-bg-page);
-  color: var(--rider-text-1);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-  transition: background-color 0.25s ease, color 0.2s ease;
-}
-
-/* 顶部液态玻璃导航条 */
-.van-nav-bar {
-  position: sticky !important;
-  top: 0;
-  z-index: 30 !important;
-  background: var(--rider-material-bg) !important;
-  backdrop-filter: var(--rider-material-blur);
-  -webkit-backdrop-filter: var(--rider-material-blur);
-}
-
-.van-nav-bar::after {
-  border-bottom-color: var(--rider-hairline) !important;
-}
-
-.van-nav-bar__title {
-  font-weight: 700 !important;
-  letter-spacing: -0.015em;
-  color: var(--rider-text-1) !important;
-}
-
-/* Apple Inset Grouped 实底卡 */
-.van-cell-group--inset {
-  border-radius: var(--rider-radius-lg) !important;
-  box-shadow: var(--rider-shadow-1);
-  border: 1px solid var(--rider-border);
-  background: var(--rider-bg-card) !important;
-  overflow: hidden;
-}
-
-.van-cell {
-  background: var(--rider-bg-card) !important;
-  color: var(--rider-text-1) !important;
-}
-
-.pressable {
-  transition: transform 0.18s var(--rider-spring), box-shadow 0.2s ease, opacity 0.15s ease;
-}
-.pressable:active {
-  transform: scale(0.975);
-}
-
-.page {
-  min-height: 100vh;
-  padding-bottom: calc(84px + env(safe-area-inset-bottom));
-}
-
-.primary-text {
-  color: var(--rider-primary);
-}
-
-.price {
-  color: var(--rider-primary);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.price::before {
-  content: '¥';
-  font-size: 0.72em;
-  margin-right: 1px;
-}
-
-.no-scrollbar {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-/* 覆盖 Vant 4 默认的 .van-theme-dark .van-empty { opacity: .5 }，仅弱化插图，保持文案与按钮清晰 */
-html.van-theme-dark .van-empty,
-html[data-theme="dark"] .van-empty {
-  opacity: 1 !important;
-}
-
-html.van-theme-dark .van-empty__image,
-html[data-theme="dark"] .van-empty__image {
-  opacity: 0.72;
-}
-
-html.van-theme-dark .van-empty__description,
-html[data-theme="dark"] .van-empty__description {
-  color: var(--rider-text-2, #d4d4d8) !important;
-}
-
-/* ========== 宽屏自适应（>= 768px）：左侧 72px 液态玻璃轻侧栏 ========== */
 @media (min-width: 768px) {
-  .rider-shell--with-nav {
-    padding-left: calc(var(--rider-rail-w) + 22px);
-    padding-right: 16px;
-  }
-
-  .page {
-    padding-bottom: 24px;
-  }
+  .rider-shell--with-nav { padding-left: calc(var(--rider-rail-w) + 22px); padding-right: 16px; }
+  .page { padding-bottom: 24px; }
 }

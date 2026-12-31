@@ -419,77 +419,19 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.bar-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.bar-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.sec-heading {
-  font-weight: 700;
-  font-size: 14.5px;
-  color: var(--app-text-primary);
-}
-
-.sec-hint {
-  color: var(--app-text-secondary);
-  font-size: 12.5px;
-}
-
-.sub-heading {
-  font-weight: 700;
-  font-size: 14px;
-  color: var(--app-text-primary);
-  margin-bottom: 10px;
-}
-
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 12px;
-}
-
+.bar-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+.bar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sec-heading { font-weight: 700; font-size: 14.5px; color: var(--app-text-primary); }
+.sec-hint { color: var(--app-text-secondary); font-size: 12.5px; }
+.sub-heading { font-weight: 700; font-size: 14px; color: var(--app-text-primary); margin-bottom: 10px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
 .kpi-card {
-  padding: 14px 16px;
-  border-radius: 16px;
-  background: var(--app-bg-subtle);
-  border: 1px solid var(--app-separator);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  padding: 14px 16px; border-radius: 16px; background: var(--app-bg-subtle); border: 1px solid var(--app-separator);
+  display: flex; flex-direction: column; gap: 5px;
 }
-
-.kpi-label {
-  font-size: 12px;
-  color: var(--app-text-secondary);
-}
-
-.kpi-val {
-  font-size: 24px;
-  font-weight: 800;
-  color: var(--app-text-primary);
-}
-
-.kpi-val--accent {
-  color: var(--app-accent);
-}
-
-.kpi-val--green {
-  color: var(--el-color-success);
-}
-
-.kpi-sub {
-  font-size: 11.5px;
-  color: var(--app-text-tertiary);
-}
+.kpi-label { font-size: 12px; color: var(--app-text-secondary); }
+.kpi-val { font-size: 24px; font-weight: 800; color: var(--app-text-primary); }
+.kpi-val--accent { color: var(--app-accent); }
+.kpi-val--green { color: var(--el-color-success); }
+.kpi-sub { font-size: 11.5px; color: var(--app-text-tertiary); }
 </style>

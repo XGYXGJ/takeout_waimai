@@ -448,274 +448,72 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.pay-page {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  padding-bottom: calc(var(--wm-space-6) + env(safe-area-inset-bottom));
-}
-
-.pay-body {
-  padding-top: var(--wm-space-3);
-}
-
-.init-loading {
-  padding: 96px 16px;
-  display: flex;
-  justify-content: center;
-}
-
+.pay-page { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: calc(var(--wm-space-6) + env(safe-area-inset-bottom)); }
+.pay-body { padding-top: var(--wm-space-3); }
+.init-loading { padding: 96px 16px; display: flex; justify-content: center; }
 .amount-addr {
-  margin-top: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  max-width: 100%;
-  font-size: var(--wm-font-xs);
-  color: var(--wm-text-3);
+  margin-top: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%;
+  font-size: var(--wm-font-xs); color: var(--wm-text-3);
 }
-
-/* ---------------- 卡片：与 Home / MerchantDetail 同一套壳 ---------------- */
 .card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  margin: var(--wm-space-3); padding: var(--wm-space-4); background: var(--wm-bg-card); border-radius: var(--wm-radius-lg);
   box-shadow: var(--wm-shadow-1);
 }
-
 .card-title {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-2);
-  margin-bottom: var(--wm-space-3);
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
-  color: var(--wm-text-1);
+  display: flex; align-items: center; gap: var(--wm-space-2); margin-bottom: var(--wm-space-3);
+  font-size: var(--wm-font-lg); font-weight: 600; line-height: var(--wm-leading-tight); color: var(--wm-text-1);
 }
-
-.title-icon {
-  color: var(--wm-primary);
-}
-
-/* ---------------- 支付金额 ---------------- */
-.amount-card {
-  text-align: center;
-}
-
-.amount-label {
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-3);
-}
-
-.amount-value {
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-2xl);
-  font-weight: 700;
-  line-height: var(--wm-leading-tight);
-}
-
-/* ---------------- 倒计时 ---------------- */
-.countdown-card {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-2);
-  background: var(--wm-primary-50);
-  box-shadow: none;
-}
-
-.cd-icon {
-  flex-shrink: 0;
-  color: var(--wm-primary);
-}
-
-.cd-text {
-  font-size: var(--wm-font-sm);
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-primary-dark);
-}
-
-.cd-num {
-  font-size: var(--wm-font-lg);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--wm-primary);
-}
-
-.countdown-card.urgent .cd-icon,
-.countdown-card.urgent .cd-num {
-  color: var(--wm-danger);
-}
-
-.countdown-card.urgent .cd-text {
-  color: var(--wm-danger);
-}
-
-/* ---------------- 费用明细 ---------------- */
-.dish-list {
-  padding-bottom: var(--wm-space-2);
-  margin-bottom: var(--wm-space-2);
-  border-bottom: 1px solid var(--wm-border);
-}
-
-.dish-row,
-.fee-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wm-space-3);
-  min-height: var(--wm-tap-min);
+.title-icon { color: var(--wm-primary); }
+.amount-card { text-align: center; }
+.amount-label { font-size: var(--wm-font-sm); color: var(--wm-text-3); }
+.amount-value { margin-top: var(--wm-space-2); font-size: var(--wm-font-2xl); font-weight: 700; line-height: var(--wm-leading-tight); }
+.countdown-card { display: flex; align-items: center; gap: var(--wm-space-2); background: var(--wm-primary-50); box-shadow: none; }
+.cd-icon { flex-shrink: 0; color: var(--wm-primary); }
+.cd-text { font-size: var(--wm-font-sm); line-height: var(--wm-leading-normal); color: var(--wm-primary-dark); }
+.cd-num { font-size: var(--wm-font-lg); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--wm-primary); }
+.countdown-card.urgent .cd-icon, .countdown-card.urgent .cd-num { color: var(--wm-danger); }
+.countdown-card.urgent .cd-text { color: var(--wm-danger); }
+.dish-list { padding-bottom: var(--wm-space-2); margin-bottom: var(--wm-space-2); border-bottom: 1px solid var(--wm-border); }
+.dish-row, .fee-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wm-space-3); min-height: var(--wm-tap-min);
   font-size: var(--wm-font-md);
 }
-
-.dish-name,
-.fee-label {
-  flex: 1;
-  min-width: 0;
-  color: var(--wm-text-2);
-}
-
-.dish-money,
-.fee-value {
-  flex-shrink: 0;
-  color: var(--wm-text-1);
-  font-variant-numeric: tabular-nums;
-}
-
-.fee-cut {
-  color: var(--wm-primary);
-}
-
-/* ---------------- 操作区 ---------------- */
-.actions-card {
-  padding-bottom: var(--wm-space-3);
-}
-
-.act-btn {
-  min-height: var(--wm-tap-min);
-  font-size: var(--wm-font-lg);
-}
-
-.act-btn--cancel {
-  margin-top: var(--wm-space-3);
-  font-size: var(--wm-font-md);
-  color: var(--wm-text-2);
-}
-
-.tip {
-  margin-top: var(--wm-space-3);
-  text-align: center;
-  font-size: var(--wm-font-xs);
-  color: var(--wm-text-4);
-}
-
-/* ---------------- 不可支付态 ---------------- */
+.dish-name, .fee-label { flex: 1; min-width: 0; color: var(--wm-text-2); }
+.dish-money, .fee-value { flex-shrink: 0; color: var(--wm-text-1); font-variant-numeric: tabular-nums; }
+.fee-cut { color: var(--wm-primary); }
+.actions-card { padding-bottom: var(--wm-space-3); }
+.act-btn { min-height: var(--wm-tap-min); font-size: var(--wm-font-lg); }
+.act-btn--cancel { margin-top: var(--wm-space-3); font-size: var(--wm-font-md); color: var(--wm-text-2); }
+.tip { margin-top: var(--wm-space-3); text-align: center; font-size: var(--wm-font-xs); color: var(--wm-text-4); }
 .invalid-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-8) var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
-  box-shadow: var(--wm-shadow-1);
-  text-align: center;
+  display: flex; flex-direction: column; align-items: center; margin: var(--wm-space-3);
+  padding: var(--wm-space-8) var(--wm-space-4); background: var(--wm-bg-card); border-radius: var(--wm-radius-lg);
+  box-shadow: var(--wm-shadow-1); text-align: center;
 }
-
 .invalid-icon {
-  width: calc(var(--wm-tap-min) + var(--wm-space-5));
-  height: calc(var(--wm-tap-min) + var(--wm-space-5));
-  display: grid;
-  place-items: center;
-  border-radius: var(--wm-radius-full);
-  background: var(--wm-primary-50);
-  color: var(--wm-text-4);
+  width: calc(var(--wm-tap-min) + var(--wm-space-5)); height: calc(var(--wm-tap-min) + var(--wm-space-5)); display: grid;
+  place-items: center; border-radius: var(--wm-radius-full); background: var(--wm-primary-50); color: var(--wm-text-4);
 }
-
 .invalid-text {
-  margin-top: var(--wm-space-4);
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  line-height: var(--wm-leading-normal);
+  margin-top: var(--wm-space-4); font-size: var(--wm-font-lg); font-weight: 600; line-height: var(--wm-leading-normal);
   color: var(--wm-text-1);
 }
-
-.invalid-btn {
-  min-height: var(--wm-tap-min);
-  margin-top: var(--wm-space-4);
-  align-self: stretch;
-}
-
-/* ---------------- 模拟收银台浮层 ---------------- */
-.cashier {
-  padding: var(--wm-space-5) var(--wm-space-4) calc(var(--wm-space-4) + env(safe-area-inset-bottom));
-  text-align: center;
-}
-
-.cashier-head {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--wm-space-2);
-}
-
-.cashier-title {
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  color: var(--wm-text-1);
-}
-
-.cashier-amount {
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-2xl);
-  font-weight: 700;
-}
-
+.invalid-btn { min-height: var(--wm-tap-min); margin-top: var(--wm-space-4); align-self: stretch; }
+.cashier { padding: var(--wm-space-5) var(--wm-space-4) calc(var(--wm-space-4) + env(safe-area-inset-bottom)); text-align: center; }
+.cashier-head { display: flex; align-items: center; justify-content: center; gap: var(--wm-space-2); }
+.cashier-title { font-size: var(--wm-font-lg); font-weight: 600; color: var(--wm-text-1); }
+.cashier-amount { margin-top: var(--wm-space-2); font-size: var(--wm-font-2xl); font-weight: 700; }
 .cashier-qr-wrap {
-  display: grid;
-  place-items: center;
-  width: 220px;
-  height: 220px;
-  margin: var(--wm-space-4) auto 0;
-  background: #fff;
-  border-radius: var(--wm-radius-md);
-  border: 1px solid var(--wm-border);
+  display: grid; place-items: center; width: 220px; height: 220px; margin: var(--wm-space-4) auto 0; background: #fff;
+  border-radius: var(--wm-radius-md); border: 1px solid var(--wm-border);
 }
-
-.cashier-qr {
-  width: 200px;
-  height: 200px;
-  display: block;
-}
-
-.cashier-qr-loading {
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-4);
-}
-
-.cashier-tip {
-  margin-top: var(--wm-space-3);
-  font-size: var(--wm-font-sm);
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-text-3);
-}
-
+.cashier-qr { width: 200px; height: 200px; display: block; }
+.cashier-qr-loading { font-size: var(--wm-font-sm); color: var(--wm-text-4); }
+.cashier-tip { margin-top: var(--wm-space-3); font-size: var(--wm-font-sm); line-height: var(--wm-leading-normal); color: var(--wm-text-3); }
 .cashier-url {
-  margin-top: var(--wm-space-2);
-  padding: 0 var(--wm-space-4);
-  font-size: var(--wm-font-xs);
-  word-break: break-all;
+  margin-top: var(--wm-space-2); padding: 0 var(--wm-space-4); font-size: var(--wm-font-xs); word-break: break-all;
   color: var(--wm-text-4);
 }
-
-.cashier-btn {
-  min-height: var(--wm-tap-min);
-  font-size: var(--wm-font-md);
-}
-
-.cashier-btn--cancel {
-  margin-top: var(--wm-space-3);
-  color: var(--wm-text-2);
-}
+.cashier-btn { min-height: var(--wm-tap-min); font-size: var(--wm-font-md); }
+.cashier-btn--cancel { margin-top: var(--wm-space-3); color: var(--wm-text-2); }
 </style>

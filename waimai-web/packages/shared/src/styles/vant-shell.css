@@ -1,0 +1,35 @@
+/* =====================================================================
+ * Waimai Vant4 移动 H5 共享底盘（user-h5 / rider-h5 共用）
+ * 统一 Reset、空状态暗色清晰度、滚动条隐藏、二维码白底保底与公共工具类。
+ * ===================================================================== */
+
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display',
+    'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  transition: background-color 0.25s ease, color 0.2s ease;
+}
+
+.van-nav-bar__title { font-weight: 700 !important; letter-spacing: -0.015em; }
+
+.cashier-qr-wrap, .qr-img-wrap, .qr-safe-white {
+  background: #ffffff !important;
+  color: #1c1c1e !important;
+}
+.cashier-qr-wrap img, .qr-safe-white img { display: block; background: #ffffff !important; }
+
+.price { font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.price::before { content: '¥'; font-size: 0.76em; font-weight: 600; margin-right: 1px; }
+
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.safe-bottom { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+
+/* 覆盖 Vant 4 默认的 .van-theme-dark .van-empty { opacity: .5 }，仅弱化插图，保持文案与操作按钮清晰 */
+:is(html.van-theme-dark, html[data-theme="dark"]) .van-empty { opacity: 1 !important; }
+:is(html.van-theme-dark, html[data-theme="dark"]) .van-empty__image { opacity: 0.72; }

@@ -327,273 +327,65 @@ onMounted(load);
 </script>
 
 <style scoped>
-.order-detail {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  padding-bottom: calc(var(--wm-space-6) + env(safe-area-inset-bottom));
-}
-
-/* ---------------- 卡片壳 ---------------- */
+.order-detail { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: calc(var(--wm-space-6) + env(safe-area-inset-bottom)); }
 .card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  margin: var(--wm-space-3); padding: var(--wm-space-4); background: var(--wm-bg-card); border-radius: var(--wm-radius-lg);
   box-shadow: var(--wm-shadow-1);
 }
-
 .card-title {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-2);
-  margin-bottom: var(--wm-space-2);
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
-  color: var(--wm-text-1);
+  display: flex; align-items: center; gap: var(--wm-space-2); margin-bottom: var(--wm-space-2);
+  font-size: var(--wm-font-lg); font-weight: 600; line-height: var(--wm-leading-tight); color: var(--wm-text-1);
 }
-
-.title-icon {
-  color: var(--wm-primary);
-}
-
-/* 卡片内的 cell-group 不再自己拉边距、不再套阴影（避免卡中卡） */
-.card :deep(.van-cell-group) {
-  margin: 0;
-  box-shadow: none;
-}
-
-.card :deep(.van-cell) {
-  padding-left: 0;
-  padding-right: 0;
-  background: transparent;
-}
-
-.card :deep(.van-cell:not(:last-child)::after) {
-  left: 0;
-  right: 0;
-}
-
-/* ---------------- 状态卡 ---------------- */
+.title-icon { color: var(--wm-primary); }
+.card :deep(.van-cell-group) { margin: 0; box-shadow: none; }
+.card :deep(.van-cell) { padding-left: 0; padding-right: 0; background: transparent; }
+.card :deep(.van-cell:not(:last-child)::after) { left: 0; right: 0; }
 .status-card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
-  box-shadow: var(--wm-shadow-1);
-  border-left: 4px solid var(--wm-primary);
+  margin: var(--wm-space-3); padding: var(--wm-space-4); background: var(--wm-bg-card); border-radius: var(--wm-radius-lg);
+  box-shadow: var(--wm-shadow-1); border-left: 4px solid var(--wm-primary);
 }
-
-.status-head {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-3);
-}
-
+.status-head { display: flex; align-items: center; gap: var(--wm-space-3); }
 .status-icon {
-  flex: 0 0 var(--wm-tap-min);
-  width: var(--wm-tap-min);
-  height: var(--wm-tap-min);
-  display: grid;
-  place-items: center;
-  border-radius: var(--wm-radius-full);
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
+  flex: 0 0 var(--wm-tap-min); width: var(--wm-tap-min); height: var(--wm-tap-min); display: grid; place-items: center;
+  border-radius: var(--wm-radius-full); background: var(--wm-primary-50); color: var(--wm-primary);
 }
-
-.status-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.status-text {
-  font-size: var(--wm-font-2xl);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
-  color: var(--wm-text-1);
-}
-
-.status-sub {
-  margin-top: var(--wm-space-1);
-  font-size: var(--wm-font-sm);
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-text-3);
-}
-
-/* ---------------- 进度时间线 ---------------- */
+.status-main { flex: 1; min-width: 0; }
+.status-text { font-size: var(--wm-font-2xl); font-weight: 600; line-height: var(--wm-leading-tight); color: var(--wm-text-1); }
+.status-sub { margin-top: var(--wm-space-1); font-size: var(--wm-font-sm); line-height: var(--wm-leading-normal); color: var(--wm-text-3); }
 .timeline {
-  display: flex;
-  align-items: flex-start;
-  margin-top: var(--wm-space-5);
-  padding-top: var(--wm-space-4);
-  border-top: 1px solid var(--wm-border);
-  list-style: none;
+  display: flex; align-items: flex-start; margin-top: var(--wm-space-5); padding-top: var(--wm-space-4);
+  border-top: 1px solid var(--wm-border); list-style: none;
 }
-
-.step {
-  position: relative;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--wm-space-2);
-  text-align: center;
-}
-
-/* 连接线：当前步之后为浅灰，已完成段为主色 */
-.step::before {
-  content: '';
-  position: absolute;
-  top: 5px;
-  right: calc(50% + 8px);
-  left: calc(-50% + 8px);
-  height: 2px;
-  background: var(--wm-border);
-}
-
-.step:first-child::before {
-  display: none;
-}
-
-.step--done::before {
-  background: var(--wm-primary-200);
-}
-
-.step-dot {
-  position: relative;
-  z-index: 1;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--wm-radius-full);
-  background: var(--wm-border);
-}
-
-.step--done .step-dot {
-  background: var(--wm-primary);
-}
-
-.step--now .step-dot {
-  width: 16px;
-  height: 16px;
-  margin-top: -2px;
-  border: 3px solid var(--wm-primary-100);
-  background: var(--wm-primary);
-}
-
-.step-label {
-  font-size: var(--wm-font-xs);
-  line-height: var(--wm-leading-tight);
-  color: var(--wm-text-4);
-}
-
-.step--done .step-label {
-  color: var(--wm-text-2);
-}
-
-.step--now .step-label {
-  font-weight: 600;
-  color: var(--wm-primary);
-}
-
-/* ---------------- 实付金额 ---------------- */
+.step { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: var(--wm-space-2); text-align: center; }
+.step::before { content: ''; position: absolute; top: 5px; right: calc(50% + 8px); left: calc(-50% + 8px); height: 2px; background: var(--wm-border); }
+.step:first-child::before { display: none; }
+.step--done::before { background: var(--wm-primary-200); }
+.step-dot { position: relative; z-index: 1; width: 12px; height: 12px; border-radius: var(--wm-radius-full); background: var(--wm-border); }
+.step--done .step-dot { background: var(--wm-primary); }
+.step--now .step-dot { width: 16px; height: 16px; margin-top: -2px; border: 3px solid var(--wm-primary-100); background: var(--wm-primary); }
+.step-label { font-size: var(--wm-font-xs); line-height: var(--wm-leading-tight); color: var(--wm-text-4); }
+.step--done .step-label { color: var(--wm-text-2); }
+.step--now .step-label { font-weight: 600; color: var(--wm-primary); }
 .pay-total {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--wm-space-2);
-  margin-top: var(--wm-space-3);
-  padding-top: var(--wm-space-3);
-  border-top: 1px solid var(--wm-border);
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--wm-space-2);
+  margin-top: var(--wm-space-3); padding-top: var(--wm-space-3); border-top: 1px solid var(--wm-border);
 }
-
-.pay-label {
-  font-size: var(--wm-font-md);
-  color: var(--wm-text-2);
-}
-
-.pay-value {
-  font-size: var(--wm-font-2xl);
-  font-weight: 700;
-  line-height: var(--wm-leading-tight);
-}
-
-/* ---------------- 操作区 ---------------- */
-.actions {
-  margin: var(--wm-space-3);
-}
-
-.act-btn {
-  min-height: var(--wm-tap-min);
-  font-size: var(--wm-font-lg);
-}
-
-.act-btn--sub {
-  margin-top: var(--wm-space-3);
-  font-size: var(--wm-font-md);
-  color: var(--wm-text-2);
-}
-
-.act-btn--contact {
-  font-size: var(--wm-font-md);
-  color: var(--wm-text-2);
-}
-
-.btn-icon {
-  margin-right: var(--wm-space-1);
-  vertical-align: -2px;
-}
-
-.dish-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 4px;
-}
-
-.dish-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 6px 0;
-  border-bottom: 0.5px solid var(--wm-border);
-}
-
-.dish-row:last-child {
-  border-bottom: none;
-}
-
-.dish-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.dish-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--wm-text-1);
-}
-
+.pay-label { font-size: var(--wm-font-md); color: var(--wm-text-2); }
+.pay-value { font-size: var(--wm-font-2xl); font-weight: 700; line-height: var(--wm-leading-tight); }
+.actions { margin: var(--wm-space-3); }
+.act-btn { min-height: var(--wm-tap-min); font-size: var(--wm-font-lg); }
+.act-btn--sub { margin-top: var(--wm-space-3); font-size: var(--wm-font-md); color: var(--wm-text-2); }
+.act-btn--contact { font-size: var(--wm-font-md); color: var(--wm-text-2); }
+.btn-icon { margin-right: var(--wm-space-1); vertical-align: -2px; }
+.dish-list { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.dish-row { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; border-bottom: 0.5px solid var(--wm-border); }
+.dish-row:last-child { border-bottom: none; }
+.dish-main { flex: 1; min-width: 0; }
+.dish-name { font-size: 14px; font-weight: 500; color: var(--wm-text-1); }
 .dish-spec {
-  margin-top: 3px;
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
-  font-size: 11px;
+  margin-top: 3px; display: inline-block; padding: 1px 7px; border-radius: 999px; background: var(--wm-primary-50);
+  color: var(--wm-primary); font-size: 11px;
 }
-
-.dish-qty {
-  font-size: 13px;
-  color: var(--wm-text-3);
-  padding-top: 1px;
-}
-
-.dish-price {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--wm-text-1);
-  min-width: 56px;
-  text-align: right;
-}
+.dish-qty { font-size: 13px; color: var(--wm-text-3); padding-top: 1px; }
+.dish-price { font-size: 14px; font-weight: 600; color: var(--wm-text-1); min-width: 56px; text-align: right; }
 </style>

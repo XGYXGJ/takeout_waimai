@@ -482,15 +482,8 @@ onMounted(load);
 
 <style scoped>
 .catalog-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 13px;
+  display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 6px;
+  cursor: pointer; font-size: 13px;
 }
-.catalog-item:hover {
-  background: var(--app-bg-subtle);
-}
+.catalog-item:hover { background: var(--app-bg-subtle); }
 </style>

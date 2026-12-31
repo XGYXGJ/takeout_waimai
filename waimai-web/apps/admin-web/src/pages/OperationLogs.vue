@@ -519,198 +519,49 @@ onMounted(loadPlatform);
 </script>
 
 <style scoped>
-.logs-page {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.head-left {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.head-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--app-text-primary);
-}
-.head-sub {
-  font-size: 13px;
-  color: var(--app-text-secondary);
-}
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.stats-strip {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
+.logs-page { display: flex; flex-direction: column; gap: 14px; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.head-left { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.head-title { margin: 0; font-size: 20px; font-weight: 700; color: var(--app-text-primary); }
+.head-sub { font-size: 13px; color: var(--app-text-secondary); }
+.head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.stats-strip { display: flex; gap: 12px; flex-wrap: wrap; }
 .stat-pill {
-  background: var(--app-bg-surface);
-  border: 1px solid var(--app-separator);
-  border-radius: 14px;
-  padding: 10px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 120px;
-  box-shadow: var(--app-shadow-card);
+  background: var(--app-bg-surface); border: 1px solid var(--app-separator); border-radius: 14px; padding: 10px 16px;
+  display: flex; flex-direction: column; gap: 3px; min-width: 120px; box-shadow: var(--app-shadow-card);
 }
-.stat-pill--roles {
-  flex: 1;
-  min-width: 260px;
-}
-.sp-label {
-  font-size: 12px;
-  color: var(--app-text-secondary);
-}
-.sp-val {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--app-text-primary);
-}
-.sp-blue {
-  color: var(--app-accent);
-}
-.sp-red {
-  color: var(--el-color-danger);
-}
-.role-mini-list {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  margin-top: 2px;
-}
-.role-mini {
-  font-size: 12px;
-  color: var(--app-text-secondary);
-}
-.role-mini b {
-  color: var(--app-text-primary);
-  margin-left: 3px;
-}
-
-.glass-filter-bar {
-  padding: 12px 14px;
-  border-radius: 16px;
-}
-.filter-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.filter-btns {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-
-.table-card {
-  border-radius: var(--app-radius-lg);
-}
-
-.actor-cell {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.actor-name {
-  font-weight: 500;
-  color: var(--app-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.summary-text {
-  color: var(--app-text-primary);
-  font-weight: 500;
-}
-.endpoint-cell {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-}
+.stat-pill--roles { flex: 1; min-width: 260px; }
+.sp-label { font-size: 12px; color: var(--app-text-secondary); }
+.sp-val { font-size: 20px; font-weight: 700; color: var(--app-text-primary); }
+.sp-blue { color: var(--app-accent); }
+.sp-red { color: var(--el-color-danger); }
+.role-mini-list { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 2px; }
+.role-mini { font-size: 12px; color: var(--app-text-secondary); }
+.role-mini b { color: var(--app-text-primary); margin-left: 3px; }
+.glass-filter-bar { padding: 12px 14px; border-radius: 16px; }
+.filter-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.filter-btns { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.table-card { border-radius: var(--app-radius-lg); }
+.actor-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.actor-name { font-weight: 500; color: var(--app-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary-text { color: var(--app-text-primary); font-weight: 500; }
+.endpoint-cell { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .http-method {
-  font-weight: 700;
-  font-size: 11px;
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--app-bg-subtle);
+  font-weight: 700; font-size: 11px; padding: 1px 5px; border-radius: 5px; background: var(--app-bg-subtle);
   color: var(--app-text-secondary);
 }
-.http-method.m-get {
-  color: #0284c7;
-  background: rgba(2, 132, 199, 0.12);
+.http-method.m-get { color: #0284c7; background: rgba(2, 132, 199, 0.12); }
+.http-method.m-post { color: #16a34a; background: rgba(22, 163, 74, 0.12); }
+.http-method.m-put { color: #d97706; background: rgba(217, 119, 6, 0.14); }
+.http-method.m-delete { color: #dc2626; background: rgba(220, 38, 38, 0.12); }
+:global(html[data-theme="dark"]) .http-method.m-get, :global(html.dark) .http-method.m-get { color: #38bdf8; background: rgba(56, 189, 248, 0.18); }
+:global(html[data-theme="dark"]) .http-method.m-post, :global(html.dark) .http-method.m-post { color: #4ade80; background: rgba(74, 222, 128, 0.18); }
+:global(html[data-theme="dark"]) .http-method.m-put, :global(html.dark) .http-method.m-put { color: #fbbf24; background: rgba(251, 191, 36, 0.20); }
+:global(html[data-theme="dark"]) .http-method.m-delete, :global(html.dark) .http-method.m-delete {
+  color: #f87171; background: rgba(248, 113, 113, 0.20);
 }
-.http-method.m-post {
-  color: #16a34a;
-  background: rgba(22, 163, 74, 0.12);
-}
-.http-method.m-put {
-  color: #d97706;
-  background: rgba(217, 119, 6, 0.14);
-}
-.http-method.m-delete {
-  color: #dc2626;
-  background: rgba(220, 38, 38, 0.12);
-}
-:global(html[data-theme="dark"]) .http-method.m-get,
-:global(html.dark) .http-method.m-get {
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.18);
-}
-:global(html[data-theme="dark"]) .http-method.m-post,
-:global(html.dark) .http-method.m-post {
-  color: #4ade80;
-  background: rgba(74, 222, 128, 0.18);
-}
-:global(html[data-theme="dark"]) .http-method.m-put,
-:global(html.dark) .http-method.m-put {
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.20);
-}
-:global(html[data-theme="dark"]) .http-method.m-delete,
-:global(html.dark) .http-method.m-delete {
-  color: #f87171;
-  background: rgba(248, 113, 113, 0.20);
-}
-.http-path {
-  color: var(--app-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.http-ms {
-  color: var(--app-text-tertiary);
-  flex-shrink: 0;
-}
-.mono-dim {
-  font-size: 12px;
-  color: var(--app-text-secondary);
-}
-.pager {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
+.http-path { color: var(--app-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.http-ms { color: var(--app-text-tertiary); flex-shrink: 0; }
+.mono-dim { font-size: 12px; color: var(--app-text-secondary); }
+.pager { margin-top: 16px; display: flex; justify-content: flex-end; }
 </style>

@@ -275,343 +275,91 @@ onMounted(load);
 </script>
 
 <style scoped>
-.hall-page {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  padding-bottom: var(--wm-space-8);
-}
-
-.nav-link {
-  border: none;
-  background: transparent;
-  color: var(--wm-primary);
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.hall-wrap {
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 12px;
-}
-
-/* 顶部聚合横幅 */
+.hall-page { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: var(--wm-space-8); }
+.nav-link { border: none; background: transparent; color: var(--wm-primary); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.hall-wrap { max-width: 780px; margin: 0 auto; padding: 12px; }
 .hall-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px;
-  margin-bottom: 12px;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #ff5f43 0%, #ff3b30 100%);
-  color: #fff;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; margin-bottom: 12px;
+  border-radius: 18px; background: linear-gradient(135deg, #ff5f43 0%, #ff3b30 100%); color: #fff;
   box-shadow: 0 8px 20px rgba(255, 59, 48, 0.22);
 }
-
-.banner-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.banner-sub {
-  margin: 5px 0 0;
-  font-size: 12px;
-  opacity: 0.92;
-}
-
+.banner-title { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 700; }
+.banner-sub { margin: 5px 0 0; font-size: 12px; opacity: 0.92; }
 .banner-cta {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 7px 12px;
-  border: none;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.95);
-  color: var(--wm-primary);
-  font-size: 12px;
-  font-weight: 600;
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px; padding: 7px 12px; border: none;
+  border-radius: 999px; background: rgba(255, 255, 255, 0.95); color: var(--wm-primary); font-size: 12px; font-weight: 600;
   cursor: pointer;
 }
-
-/* 筛选栏 */
-.filter-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.filter-chips {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
+.filter-bar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.filter-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .filter-chip {
-  border: 0.5px solid var(--wm-border);
-  background: var(--wm-bg-card);
-  color: var(--wm-text-2);
-  border-radius: 999px;
-  padding: 5px 13px;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
+  border: 0.5px solid var(--wm-border); background: var(--wm-bg-card); color: var(--wm-text-2); border-radius: 999px;
+  padding: 5px 13px; font-size: 12.5px; font-weight: 500; cursor: pointer;
 }
-
-.filter-chip.active {
-  background: var(--wm-primary-50);
-  border-color: var(--wm-primary);
-  color: var(--wm-primary);
-  font-weight: 600;
-}
-
+.filter-chip.active { background: var(--wm-primary-50); border-color: var(--wm-primary); color: var(--wm-primary); font-weight: 600; }
 .search-box {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--wm-bg-card);
+  display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 12px; background: var(--wm-bg-card);
   border: 0.5px solid var(--wm-hairline);
 }
-
-.search-ico,
-.search-clear {
-  color: var(--wm-text-4);
-}
-
-.search-input {
-  flex: 1;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-size: 13px;
-  color: var(--wm-text-1);
-}
-
-/* 票券卡片 */
+.search-ico, .search-clear { color: var(--wm-text-4); }
+.search-input { flex: 1; border: none; outline: none; background: transparent; font-size: 13px; color: var(--wm-text-1); }
 .coupon-card {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  margin-bottom: 12px;
-  background: var(--wm-bg-card);
-  border-radius: 16px;
-  box-shadow: var(--wm-shadow-1);
-  overflow: hidden;
+  position: relative; display: flex; align-items: stretch; margin-bottom: 12px; background: var(--wm-bg-card);
+  border-radius: 16px; box-shadow: var(--wm-shadow-1); overflow: hidden;
 }
-
-.coupon-card--soldout {
-  opacity: 0.72;
-}
-
+.coupon-card--soldout { opacity: 0.72; }
 .coupon-left {
-  flex: 0 0 88px;
-  width: 88px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 14px 6px;
-  background: linear-gradient(155deg, #ff5d47 0%, #ff3b30 100%);
-  color: #fff;
+  flex: 0 0 88px; width: 88px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; padding: 14px 6px; background: linear-gradient(155deg, #ff5d47 0%, #ff3b30 100%); color: #fff;
 }
-
-.coupon-card--discount .coupon-left {
-  background: linear-gradient(155deg, #ffa024 0%, #ff7a00 100%);
-}
-
-.coupon-card--soldout .coupon-left {
-  background: #aeaeb2;
-}
-
+.coupon-card--discount .coupon-left { background: linear-gradient(155deg, #ffa024 0%, #ff7a00 100%); }
+.coupon-card--soldout .coupon-left { background: #aeaeb2; }
 .coupon-amount {
-  display: flex;
-  align-items: baseline;
-  gap: 1px;
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.1;
+  display: flex; align-items: baseline; gap: 1px; font-size: 26px; font-weight: 700; line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-
-.coupon-unit {
-  font-size: 13px;
-  font-weight: 500;
+.coupon-unit { font-size: 13px; font-weight: 500; }
+.coupon-label { font-size: 11px; opacity: 0.92; }
+.coupon-divider { position: relative; width: 1px; border-left: 1px dashed rgba(60, 60, 67, 0.14); }
+.coupon-divider::before, .coupon-divider::after {
+  content: ''; position: absolute; left: -7px; width: 13px; height: 13px; border-radius: 50%; background: var(--wm-bg-page);
 }
-
-.coupon-label {
-  font-size: 11px;
-  opacity: 0.92;
-}
-
-/* 票券虚线 + 上下缺口 */
-.coupon-divider {
-  position: relative;
-  width: 1px;
-  border-left: 1px dashed rgba(60, 60, 67, 0.14);
-}
-
-.coupon-divider::before,
-.coupon-divider::after {
-  content: '';
-  position: absolute;
-  left: -7px;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--wm-bg-page);
-}
-
 .coupon-divider::before { top: -7px; }
 .coupon-divider::after { bottom: -7px; }
-
-.coupon-info {
-  flex: 1;
-  min-width: 0;
-  padding: 12px 8px 12px 10px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-}
-
-.coupon-head {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
+.coupon-info { flex: 1; min-width: 0; padding: 12px 8px 12px 10px; display: flex; flex-direction: column; justify-content: center; gap: 5px; }
+.coupon-head { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .coupon-name {
-  margin: 0;
-  flex: 1;
-  min-width: 0;
-  font-size: 14.5px;
-  font-weight: 700;
-  color: var(--wm-text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  margin: 0; flex: 1; min-width: 0; font-size: 14.5px; font-weight: 700; color: var(--wm-text-1); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
 }
-
 .coupon-type-tag {
-  flex-shrink: 0;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
-  font-size: 10px;
-  font-weight: 600;
+  flex-shrink: 0; padding: 1px 6px; border-radius: 4px; background: var(--wm-primary-50); color: var(--wm-primary);
+  font-size: 10px; font-weight: 600;
 }
-
 .coupon-merchant {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 3px 8px 3px 5px;
-  border: none;
-  border-radius: 999px;
-  background: var(--wm-bg-page);
-  color: var(--wm-text-1);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 8px 3px 5px;
+  border: none; border-radius: 999px; background: var(--wm-bg-page); color: var(--wm-text-1); font-size: 12px;
+  font-weight: 500; cursor: pointer;
 }
-
-.merchant-mini-logo {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  object-fit: cover;
-}
-
-.merchant-name-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.merchant-arrow {
-  color: var(--wm-text-4);
-}
-
+.merchant-mini-logo { width: 16px; height: 16px; border-radius: 4px; object-fit: cover; }
+.merchant-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.merchant-arrow { color: var(--wm-text-4); }
 .coupon-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  font-size: 11px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 6px; font-size: 11px;
   color: var(--wm-text-3);
 }
-
-.coupon-time {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  white-space: nowrap;
-}
-
-.coupon-remain {
-  color: var(--wm-amber-text);
-  font-weight: 600;
-  white-space: nowrap;
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.progress-track {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--wm-bg-fill);
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #ff8a00, #ff3b30);
-}
-
+.coupon-time { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.coupon-remain { color: var(--wm-amber-text); font-weight: 600; white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.progress-track { height: 4px; border-radius: 999px; background: var(--wm-bg-fill); overflow: hidden; }
+.progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ff8a00, #ff3b30); }
 .coupon-action {
-  flex-shrink: 0;
-  width: 82px;
-  padding: 12px 8px 12px 2px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+  flex-shrink: 0; width: 82px; padding: 12px 8px 12px 2px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 6px;
 }
-
-.coupon-action :deep(.van-button) {
-  width: 100%;
-  height: 32px;
-  font-weight: 600;
-}
-
+.coupon-action :deep(.van-button) { width: 100%; height: 32px; font-weight: 600; }
 .go-shop-link {
-  border: none;
-  background: transparent;
-  color: var(--wm-primary);
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
+  border: none; background: transparent; color: var(--wm-primary); font-size: 11.5px; font-weight: 500; cursor: pointer;
   padding: 2px 4px;
 }
-
-.claimed-hint {
-  font-size: 11px;
-  color: var(--wm-text-4);
-}
+.claimed-hint { font-size: 11px; color: var(--wm-text-4); }
 </style>

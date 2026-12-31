@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS `bid_log` (
   `stay_seconds` int DEFAULT NULL COMMENT '点击进店累计停留秒数',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_campaign` (`campaign_id`,`created_at`)
+  KEY `idx_campaign` (`campaign_id`,`created_at`),
+  KEY `idx_created_cost` (`created_at`,`cost`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='竞价曝光/扣费';
 
 -- ----------------------------
@@ -239,7 +240,8 @@ CREATE TABLE IF NOT EXISTS `hall_offer` (
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最近改价时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_merchant_week` (`merchant_id`,`week_key`),
-  KEY `idx_week_amount` (`week_key`,`amount`)
+  KEY `idx_week_amount` (`week_key`,`amount`),
+  KEY `idx_week_city_amount` (`week_key`,`city`,`amount`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='竞价大厅-每周出价';
 
 -- ----------------------------
@@ -468,7 +470,10 @@ CREATE TABLE IF NOT EXISTS `orders` (
   UNIQUE KEY `uk_user_client_token` (`user_id`,`client_token`),
   KEY `idx_user` (`user_id`,`status`),
   KEY `idx_merchant` (`merchant_id`,`status`),
-  KEY `idx_rider` (`rider_id`,`status`)
+  KEY `idx_rider` (`rider_id`,`status`),
+  KEY `idx_merchant_created` (`merchant_id`,`created_at`),
+  KEY `idx_status_delivered` (`status`,`delivered_time`),
+  KEY `idx_status_created` (`status`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='订单主表';
 
 -- ----------------------------

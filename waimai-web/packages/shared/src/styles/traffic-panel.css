@@ -1,0 +1,34 @@
+/* 商户端 & 管理端共用流量面板布局与图表卡片样式 */
+.traffic-page { display: flex; flex-direction: column; gap: 18px; }
+.toolbar, .kpi-top, .card-hd, .funnel-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.toolbar { flex-wrap: wrap; gap: 12px; }
+.toolbar-left, .toolbar-right { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.date-range, .hd-tip, .funnel-pv { font-size: 12.5px; font-weight: 400; color: var(--app-text-tertiary); }
+.kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 1280px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 768px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi-card { background: var(--app-bg-surface); border: 1px solid var(--app-separator); border-radius: var(--app-radius-lg); padding: 16px 18px; box-shadow: var(--app-shadow-card); }
+.kpi-label { font-size: 13px; font-weight: 500; color: var(--app-text-secondary); }
+.kpi-icon { width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; }
+.kpi-value { margin-top: 10px; font-size: 25px; font-weight: 700; color: var(--app-text-primary); letter-spacing: -0.02em; }
+.kpi-sub, .funnel-rate, .roi-hint { margin-top: 5px; font-size: 12px; color: var(--app-text-tertiary); }
+.kpi-sub b, .funnel-rate b { color: var(--app-text-primary); }
+.hd-actions { display: flex; gap: 8px; }
+.funnel-list { display: flex; flex-direction: column; gap: 16px; }
+.funnel-meta { align-items: baseline; margin-bottom: 6px; }
+.funnel-name { font-size: 13.5px; font-weight: 600; color: var(--app-text-primary); }
+.funnel-nums { font-size: 13px; color: var(--app-text-primary); }
+.funnel-track { height: 10px; border-radius: 999px; background: var(--app-bg-subtle); overflow: hidden; }
+.funnel-fill, .mini-fill { height: 100%; border-radius: 999px; transition: width 0.45s ease; }
+.source-cell, .bar-cell { display: flex; align-items: center; gap: 8px; }
+.bar-cell { gap: 10px; }
+.source-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.source-name { font-weight: 500; color: var(--app-text-primary); }
+.mini-track { flex: 1; height: 8px; background: var(--app-bg-subtle); border-radius: 999px; overflow: hidden; }
+.bar-num { min-width: 44px; font-size: 12.5px; font-weight: 600; color: var(--app-text-primary); text-align: right; }
+.roi-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1100px) { .roi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.roi-tile { background: var(--app-bg-subtle); border: 1px solid var(--app-separator); border-radius: var(--app-radius-md); padding: 14px 16px; }
+.roi-label { font-size: 12.5px; color: var(--app-text-secondary); font-weight: 500; }
+.roi-val { margin-top: 8px; font-size: 22px; font-weight: 700; color: var(--app-text-primary); letter-spacing: -0.02em; }
+.roi-val small { font-size: 13px; font-weight: 500; color: var(--app-text-secondary); }

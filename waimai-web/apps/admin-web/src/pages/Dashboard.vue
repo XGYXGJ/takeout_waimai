@@ -70,7 +70,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
-import * as echarts from 'echarts';
+import { echarts } from '@waimai/shared/src/echarts';
 import { subscribeTheme } from '@waimai/shared';
 import { apiDashboard } from '@/api';
 
@@ -202,167 +202,41 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.dashboard {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 16px;
-}
-
+.dashboard { display: flex; flex-direction: column; gap: 18px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1200px) {
-  .kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+  .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-
 @media (max-width: 768px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
 .stat-card {
-  background: var(--app-bg-surface);
-  border: 1px solid var(--app-separator);
-  border-radius: var(--app-radius-lg);
-  padding: 18px 20px;
-  box-shadow: var(--app-shadow-card);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  background: var(--app-bg-surface); border: 1px solid var(--app-separator); border-radius: var(--app-radius-lg);
+  padding: 18px 20px; box-shadow: var(--app-shadow-card); transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
-
-.stat-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.045);
-}
-
-.stat-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.stat-label {
-  color: var(--app-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.stat-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.stat-value {
-  font-size: 26px;
-  font-weight: 700;
-  margin-top: 12px;
-  color: var(--app-text-primary);
-  letter-spacing: -0.02em;
-}
-
-.hd {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.gmv-list {
-  display: flex;
-  flex-direction: column;
-}
-
+.stat-card:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.045); }
+.stat-top { display: flex; align-items: center; justify-content: space-between; }
+.stat-label { color: var(--app-text-secondary); font-size: 13px; font-weight: 500; }
+.stat-icon { width: 32px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; }
+.stat-value { font-size: 26px; font-weight: 700; margin-top: 12px; color: var(--app-text-primary); letter-spacing: -0.02em; }
+.hd { display: flex; justify-content: space-between; align-items: center; }
+.gmv-list { display: flex; flex-direction: column; }
 .gmv-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 18px 4px;
-  border-bottom: 1px solid var(--app-separator);
-  font-size: 14.5px;
+  display: flex; justify-content: space-between; align-items: center; padding: 18px 4px;
+  border-bottom: 1px solid var(--app-separator); font-size: 14.5px;
 }
-
-.gmv-item:last-child {
-  border-bottom: none;
-}
-
-.gmv-label {
-  color: var(--app-text-secondary);
-  font-weight: 500;
-}
-
-.gmv-value {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--app-accent);
-  letter-spacing: -0.02em;
-}
-
-.income-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
+.gmv-item:last-child { border-bottom: none; }
+.gmv-label { color: var(--app-text-secondary); font-weight: 500; }
+.gmv-value { font-size: 20px; font-weight: 700; color: var(--app-accent); letter-spacing: -0.02em; }
+.income-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 @media (max-width: 900px) {
-  .income-grid {
-    grid-template-columns: 1fr;
-  }
+  .income-grid { grid-template-columns: 1fr; }
 }
-
-.income-tile {
-  background: var(--app-bg-subtle);
-  border: 1px solid var(--app-separator);
-  border-radius: var(--app-radius-md);
-  padding: 16px 18px;
-}
-
-.income-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--app-text-secondary);
-}
-
-.income-today {
-  margin-top: 10px;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.income-tag {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--app-accent-soft);
-  color: var(--app-accent);
-}
-
-.income-today b {
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--app-text-primary);
-  letter-spacing: -0.02em;
-}
-
-.income-sub {
-  margin-top: 8px;
-  font-size: 12.5px;
-  color: var(--app-text-tertiary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.income-sub .dot {
-  opacity: 0.5;
-}
+.income-tile { background: var(--app-bg-subtle); border: 1px solid var(--app-separator); border-radius: var(--app-radius-md); padding: 16px 18px; }
+.income-title { font-size: 13px; font-weight: 600; color: var(--app-text-secondary); }
+.income-today { margin-top: 10px; display: flex; align-items: baseline; gap: 8px; }
+.income-tag { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: var(--app-accent-soft); color: var(--app-accent); }
+.income-today b { font-size: 22px; font-weight: 700; color: var(--app-text-primary); letter-spacing: -0.02em; }
+.income-sub { margin-top: 8px; font-size: 12.5px; color: var(--app-text-tertiary); display: flex; align-items: center; gap: 6px; }
+.income-sub .dot { opacity: 0.5; }
 </style>

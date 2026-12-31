@@ -36,6 +36,17 @@ public class DishService {
     private final UserMapper userMapper;
     private final StringRedisTemplate redis;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.common.cache.HotCache hotCache;
+
+    private void evictDishCaches(Long merchantId) {
+        if (hotCache == null) return;
+        if (merchantId != null) {
+            hotCache.evictAfterCommit("merchant:detail:" + merchantId, "merchant:dash:" + merchantId);
+        }
+        hotCache.evictPrefixAfterCommit("merchant:home:", "merchant:list:", "hall:");
+    }
+
     /* ---------- 菜品分类 ---------- */
 
     public List<DishCategory> categories(Long merchantUserId) {
@@ -55,6 +66,7 @@ public class DishService {
         c.setSort(sort == null ? 0 : sort);
         if (c.getId() == null) dishCategoryMapper.insert(c);
         else dishCategoryMapper.updateById(c);
+        evictDishCaches(merchantId);
     }
 
     public void deleteCategory(Long merchantUserId, Long id) {
@@ -64,6 +76,7 @@ public class DishService {
         Long cnt = dishMapper.selectCount(new QueryWrapper<Dish>().eq("category_id", id));
         if (cnt > 0) throw new BizException("该分类下仍有菜品，请先移除");
         dishCategoryMapper.deleteById(id);
+        evictDishCaches(merchantId);
     }
 
     /* ---------- 菜品 ---------- */
@@ -126,9 +139,17 @@ public class DishService {
             d.setStock(initStock);
             d.setStatus(req.getStatus() == null ? 1 : req.getStatus());
             dishMapper.insert(d);
-            try {
-                redis.opsForValue().set("dish:stock:" + d.getId(), String.valueOf(initStock));
-            } catch (Exception ignored) { }
+            if (!com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+                try {
+                    redis.opsForValue().set("dish:stock:" + d.getId(), String.valueOf(initStock), java.time.Duration.ofMinutes(30));
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+                } catch (Exception e) {
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+                    com.waimai.common.cache.HotCache.markStockDirty(d.getId());
+                }
+            } else {
+                com.waimai.common.cache.HotCache.markStockDirty(d.getId());
+            }
         } else {
             boolean stockExplicitlyChanged = req.getStock() != null && !req.getStock().equals(existing.getStock());
             if (stockExplicitlyChanged) {
@@ -136,12 +157,21 @@ public class DishService {
             }
             dishMapper.updateById(d);
             if (stockExplicitlyChanged) {
-                try {
-                    // 删除库存缓存让下次下单懒加载 DB 最新值，避免并发下单时直接覆盖写回旧库存
-                    redis.delete("dish:stock:" + d.getId());
-                } catch (Exception ignored) { }
+                if (!com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+                    try {
+                        // 删除库存缓存让下次下单懒加载 DB 最新值，避免并发下单时直接覆盖写回旧库存
+                        redis.delete("dish:stock:" + d.getId());
+                        com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+                    } catch (Exception e) {
+                        com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+                        com.waimai.common.cache.HotCache.markStockDirty(d.getId());
+                    }
+                } else {
+                    com.waimai.common.cache.HotCache.markStockDirty(d.getId());
+                }
             }
         }
+        evictDishCaches(merchantId);
     }
 
     /** 上架/下架 */
@@ -151,6 +181,7 @@ public class DishService {
         if (d == null || !d.getMerchantId().equals(merchantId)) throw new BizException("菜品不存在");
         d.setStatus(status);
         dishMapper.updateById(d);
+        evictDishCaches(merchantId);
     }
 
     /** 用户端商品详情页聚合数据：菜品富详情 + 所属商家摘要 + 关联商品评价 */

@@ -276,120 +276,30 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.qr-cashier {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.qr-badge-row {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
+.qr-cashier { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.qr-badge-row { width: 100%; display: flex; justify-content: space-between; align-items: center; }
 .qr-amount-box {
-  width: 100%;
-  text-align: center;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--app-accent-soft);
+  width: 100%; text-align: center; padding: 12px 14px; border-radius: 12px; background: var(--app-accent-soft);
   border: 1px solid rgba(255, 106, 0, 0.28);
 }
-
-.qr-amount-label {
-  font-size: 12px;
-  color: var(--app-text-secondary);
-}
-
-.qr-amount-val {
-  font-size: 28px;
-  font-weight: 800;
-  color: var(--app-accent);
-  margin-top: 2px;
-}
-
-.qr-extra {
-  font-size: 12px;
-  color: var(--app-text-secondary);
-  margin-top: 4px;
-}
-
+.qr-amount-label { font-size: 12px; color: var(--app-text-secondary); }
+.qr-amount-val { font-size: 28px; font-weight: 800; color: var(--app-accent); margin-top: 2px; }
+.qr-extra { font-size: 12px; color: var(--app-text-secondary); margin-top: 4px; }
 .qr-img-wrap {
-  width: 224px;
-  height: 224px;
-  border-radius: 14px;
-  border: 1px solid var(--app-separator);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* 二维码容器在暗色模式下必须保持纯白高对比底色，防止扫码失败 */
-  background: #ffffff;
+  width: 224px; height: 224px; border-radius: 14px; border: 1px solid var(--app-separator); display: flex;
+  align-items: center; justify-content: center; background: #ffffff;
 }
-
-.qr-img {
-  width: 208px;
-  height: 208px;
-}
-
-.qr-loading {
-  font-size: 13px;
-  color: var(--app-text-tertiary);
-}
-
-.qr-tip {
-  font-size: 12px;
-  color: var(--app-text-secondary);
-  text-align: center;
-  line-height: 1.5;
-}
-
+.qr-img { width: 208px; height: 208px; }
+.qr-loading { font-size: 13px; color: var(--app-text-tertiary); }
+.qr-tip { font-size: 12px; color: var(--app-text-secondary); text-align: center; line-height: 1.5; }
 .qr-url-box {
-  width: 100%;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--app-bg-subtle);
-  font-size: 11px;
-  color: var(--app-text-tertiary);
-  word-break: break-all;
-  text-align: center;
+  width: 100%; padding: 6px 10px; border-radius: 8px; background: var(--app-bg-subtle); font-size: 11px;
+  color: var(--app-text-tertiary); word-break: break-all; text-align: center;
 }
-
-.qr-result {
-  width: 100%;
-  padding: 26px 16px;
-  text-align: center;
-  border-radius: 12px;
-}
-
-.qr-result--ok {
-  background: rgba(36, 180, 90, 0.14);
-  color: #24b45a;
-}
-
-.qr-result--closed {
-  background: rgba(255, 59, 48, 0.14);
-  color: #ff453a;
-}
-
-.qr-result-title {
-  margin-top: 8px;
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.qr-result-sub {
-  margin-top: 4px;
-  font-size: 12px;
-  opacity: 0.85;
-}
-
-.qr-footer {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+.qr-result { width: 100%; padding: 26px 16px; text-align: center; border-radius: 12px; }
+.qr-result--ok { background: rgba(36, 180, 90, 0.14); color: #24b45a; }
+.qr-result--closed { background: rgba(255, 59, 48, 0.14); color: #ff453a; }
+.qr-result-title { margin-top: 8px; font-size: 16px; font-weight: 700; }
+.qr-result-sub { margin-top: 4px; font-size: 12px; opacity: 0.85; }
+.qr-footer { width: 100%; display: flex; align-items: center; justify-content: space-between; }
 </style>

@@ -59,8 +59,15 @@ public class AuthService {
     private final SysConfigService sysConfigService;
     private final StringRedisTemplate redis;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.common.cache.HotCache hotCache;
     /** Redis 异常时的进程内防爆破降级计数器（带过期时间），防止故障期间直接放行暴力破解 */
     private final ConcurrentHashMap<String, long[]> localLoginFails = new ConcurrentHashMap<>();
+    /** Redis 离线时的图形验证码本地兜底存储（一次性消费 + 严格校验，不跳过验证码） */
+    private final ConcurrentHashMap<String, LocalCaptcha> localCaptchas = new ConcurrentHashMap<>();
+    private static final int LOCAL_MAP_MAX_SIZE = 4096;
+
+    private record LocalCaptcha(String answer, long expireAtMs) {}
 
     @Transactional
     public Map<String, Object> register(WebDTO.RegisterReq req) {
@@ -83,6 +90,9 @@ public class AuthService {
         user.setNickname(req.getNickname() == null || req.getNickname().isBlank() ? "用户" + req.getPhone().substring(7) : req.getNickname());
         user.setRole(role);
         userMapper.insert(user);
+        if (hotCache != null) {
+            hotCache.evictPrefixAfterCommit("admin:dashboard", "admin:riders:");
+        }
 
         // 商户/骑手注册需管理员审核：不直接签发正式登录 Token，待审核通过后再登录
         if ("MERCHANT".equals(role)) {
@@ -299,10 +309,19 @@ public class AuthService {
 
         String captchaId = UUID.randomUUID().toString().replace("-", "");
         if (!forcePreview) {
-            try {
-                redis.opsForValue().set(PREFIX_CAPTCHA + captchaId, answer, CAPTCHA_TTL);
-            } catch (Exception e) {
-                log.warn("写入验证码到 Redis 失败: {}", e.getMessage());
+            boolean savedToRedis = false;
+            if (!com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+                try {
+                    redis.opsForValue().set(PREFIX_CAPTCHA + captchaId, answer, CAPTCHA_TTL);
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+                    savedToRedis = true;
+                } catch (Exception e) {
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+                    log.warn("写入验证码到 Redis 失败，已切至本地一次性兜底表: {}", e.getMessage());
+                }
+            }
+            if (!savedToRedis) {
+                putLocalCaptcha(captchaId, answer);
             }
         }
 
@@ -439,12 +458,26 @@ public class AuthService {
         if (captchaId == null || captchaId.isBlank() || captchaCode == null || captchaCode.isBlank()) {
             throw new BizException(ResultCode.PARAM_ERROR, "请输入图形验证码");
         }
+        // 优先核销本地兜底验证码（仅在 Redis 离线期间生成时写入；一次性 remove 防重放）
+        LocalCaptcha local = localCaptchas.remove(captchaId);
+        if (local != null) {
+            if (System.currentTimeMillis() > local.expireAtMs()
+                    || !local.answer().equalsIgnoreCase(captchaCode.trim())) {
+                throw new BizException(ResultCode.PARAM_ERROR, "图形验证码错误或已过期");
+            }
+            return;
+        }
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            throw new BizException(ResultCode.PARAM_ERROR, "图形验证码错误或已过期");
+        }
         String key = PREFIX_CAPTCHA + captchaId;
         String expected;
         try {
             expected = redis.opsForValue().get(key);
             redis.delete(key); // 一次性消费，防重放
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             // Fail-Closed：验证码存储异常时禁止直接放行，防止绕过人机校验
             log.error("读取 Redis 验证码失败，拒绝放行: {}", e.getMessage());
             throw new BizException(ResultCode.SYSTEM_ERROR, "验证码服务暂不可用，请稍后重试");
@@ -454,13 +487,29 @@ public class AuthService {
         }
     }
 
+    private void putLocalCaptcha(String captchaId, String answer) {
+        long now = System.currentTimeMillis();
+        if (localCaptchas.size() >= LOCAL_MAP_MAX_SIZE) {
+            localCaptchas.entrySet().removeIf(e -> e.getValue().expireAtMs() <= now);
+            if (localCaptchas.size() >= LOCAL_MAP_MAX_SIZE) {
+                localCaptchas.clear();
+            }
+        }
+        localCaptchas.put(captchaId, new LocalCaptcha(answer, now + CAPTCHA_TTL.toMillis()));
+    }
+
     private int getLoginFailCount(String phone) {
         if (phone == null || phone.isBlank()) return 0;
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            return getLocalFailCount(phone);
+        }
         try {
             String v = redis.opsForValue().get(PREFIX_LOGIN_FAIL + phone);
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
             int redisCnt = v == null ? 0 : Integer.parseInt(v);
             return Math.max(redisCnt, getLocalFailCount(phone));
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("读取 Redis 登录失败计数失败，切换本地限流计数: {}", e.getMessage());
             return getLocalFailCount(phone);
         }
@@ -468,12 +517,17 @@ public class AuthService {
 
     private int incrLoginFailCount(String phone) {
         int localCnt = incrLocalFailCount(phone);
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            return localCnt;
+        }
         try {
             String key = PREFIX_LOGIN_FAIL + phone;
             Long n = redis.opsForValue().increment(key);
             redis.expire(key, LOGIN_FAIL_TTL);
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
             return Math.max(localCnt, n == null ? 1 : n.intValue());
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("写入 Redis 登录失败计数失败，已由本地计数器接管: {}", e.getMessage());
             return localCnt;
         }
@@ -482,9 +536,12 @@ public class AuthService {
     private void clearLoginFailCount(String phone) {
         if (phone == null || phone.isBlank()) return;
         localLoginFails.remove(phone);
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return;
         try {
             redis.delete(PREFIX_LOGIN_FAIL + phone);
-        } catch (Exception ignored) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+        } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
         }
     }
 
@@ -501,6 +558,12 @@ public class AuthService {
     private int incrLocalFailCount(String phone) {
         if (phone == null || phone.isBlank()) return 1;
         long now = System.currentTimeMillis();
+        if (localLoginFails.size() >= LOCAL_MAP_MAX_SIZE) {
+            localLoginFails.entrySet().removeIf(e -> now > e.getValue()[1]);
+            if (localLoginFails.size() >= LOCAL_MAP_MAX_SIZE) {
+                localLoginFails.clear();
+            }
+        }
         long expireAt = now + LOGIN_FAIL_TTL.toMillis();
         long[] updated = localLoginFails.compute(phone, (k, prev) -> {
             if (prev == null || now > prev[1]) {

@@ -214,7 +214,7 @@ class WhiteBoxAuditFixTest {
 
         // 3) AdminService.incomeByMerchant 负 size 与极大 page 不应抛 IllegalArgumentException
         OrdersMapper ordersMapper = mock(OrdersMapper.class);
-        when(ordersMapper.selectList(any())).thenReturn(List.of());
+        when(ordersMapper.selectMaps(any())).thenReturn(List.of());
         AdminService adminSvc = new AdminService(
                 mock(UserMapper.class), mock(MerchantMapper.class), mock(RiderMapper.class),
                 mock(RiderLocationMapper.class), ordersMapper, mock(OrderItemMapper.class),

@@ -44,11 +44,14 @@ public class RateLimitUtil {
      */
     public boolean allow(String key, int limit, int windowSeconds) {
         if (windowSeconds <= 0) return true;
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return true;
         try {
             Long count = redis.execute(RATE_LIMIT_SCRIPT, List.of(key), String.valueOf(windowSeconds));
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
             if (count == null) return true;
             return count <= limit;
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("限流器不可用，放行本次请求 key={} err={}", key, e.getMessage());
             return true;
         }

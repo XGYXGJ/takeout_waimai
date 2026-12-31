@@ -223,129 +223,40 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.track-page {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  padding-bottom: var(--wm-space-6);
-}
-
-/* 地图外层只做圆角裁切，不改变 #map 的高度语义 */
+.track-page { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: var(--wm-space-6); }
 .map-card {
-  position: relative;
-  overflow: hidden;
-  margin: var(--wm-space-3) var(--wm-space-3) 0;
-  border-radius: var(--wm-radius-lg);
-  background: var(--wm-bg-card);
-  box-shadow: var(--wm-shadow-1);
+  position: relative; overflow: hidden; margin: var(--wm-space-3) var(--wm-space-3) 0; border-radius: var(--wm-radius-lg);
+  background: var(--wm-bg-card); box-shadow: var(--wm-shadow-1);
 }
-
 .map-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 20px;
-  background: var(--wm-bg-card);
-  color: var(--wm-text-3);
+  position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 8px; padding: 20px; background: var(--wm-bg-card); color: var(--wm-text-3);
   text-align: center;
 }
-
-.map-overlay-ico {
-  color: var(--wm-primary);
-  opacity: 0.8;
-}
-
-.map-overlay-text {
-  font-size: var(--wm-font-sm);
-  line-height: 1.5;
-}
-
-/* 明确高度：60vh，禁止改成 fit-content / auto */
-.map {
-  width: 100%;
-  height: 60vh;
-}
-
+.map-overlay-ico { color: var(--wm-primary); opacity: 0.8; }
+.map-overlay-text { font-size: var(--wm-font-sm); line-height: 1.5; }
+.map { width: 100%; height: 60vh; }
 .track-card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  margin: var(--wm-space-3); padding: var(--wm-space-4); background: var(--wm-bg-card); border-radius: var(--wm-radius-lg);
   box-shadow: var(--wm-shadow-1);
 }
-
-.rider-row {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-3);
-}
-
+.rider-row { display: flex; align-items: center; gap: var(--wm-space-3); }
 .rider-avatar {
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--wm-radius-full);
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
+  flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--wm-radius-full);
+  background: var(--wm-primary-50); color: var(--wm-primary);
 }
-
-.rider-avatar--waiting {
-  background: var(--wm-bg-fill);
-  color: var(--wm-warning);
-}
-
-.rider-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.rider-name {
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
-  color: var(--wm-text-1);
-}
-
+.rider-avatar--waiting { background: var(--wm-bg-fill); color: var(--wm-warning); }
+.rider-body { flex: 1; min-width: 0; }
+.rider-name { font-size: var(--wm-font-lg); font-weight: 600; line-height: var(--wm-leading-tight); color: var(--wm-text-1); }
 .rider-status {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-2);
-  margin-top: var(--wm-space-1);
-  font-size: var(--wm-font-sm);
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-text-3);
+  display: flex; align-items: center; gap: var(--wm-space-2); margin-top: var(--wm-space-1); font-size: var(--wm-font-sm);
+  line-height: var(--wm-leading-normal); color: var(--wm-text-3);
 }
-
-.rider-dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--wm-radius-full);
-  background: var(--wm-success);
-}
-
-.rider-dot.is-waiting {
-  background: var(--wm-warning);
-}
-
-.rider-dot.is-muted {
-  background: var(--wm-text-4);
-}
-
+.rider-dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: var(--wm-radius-full); background: var(--wm-success); }
+.rider-dot.is-waiting { background: var(--wm-warning); }
+.rider-dot.is-muted { background: var(--wm-text-4); }
 .track-tip {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-1);
-  margin-top: var(--wm-space-3);
-  padding-top: var(--wm-space-3);
-  border-top: 1px solid var(--wm-border);
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-4);
+  display: flex; align-items: center; gap: var(--wm-space-1); margin-top: var(--wm-space-3); padding-top: var(--wm-space-3);
+  border-top: 1px solid var(--wm-border); font-size: var(--wm-font-sm); color: var(--wm-text-4);
 }
 </style>

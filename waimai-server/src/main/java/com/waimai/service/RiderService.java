@@ -275,9 +275,13 @@ public class RiderService {
             List<double[]> points = amapClient.bikingRoute(fromLng, fromLat, toLng, toLat);
             if (points.isEmpty()) return;
             String json = objectMapper.writeValueAsString(points);
-            redis.opsForValue().set(ROUTE_KEY_PREFIX + orderId, json, 4, TimeUnit.HOURS);
+            if (redis != null && !com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+                redis.opsForValue().set(ROUTE_KEY_PREFIX + orderId, json, 4, TimeUnit.HOURS);
+                com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+            }
             log.info("[Route] 路线规划成功 orderId={} points={}", orderId, points.size());
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("[Route] 路线规划失败 orderId={}: {}", orderId, e.getMessage());
         }
     }
@@ -314,6 +318,9 @@ public class RiderService {
      * <p>不能只按最后一次动作硬编码：骑手可能同时接了多单，送完一单并不代表他空闲了。
      * 管理端「骑手上线 / 空闲 / 配送中」三个数都依赖这个字段准确。
      */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.common.cache.HotCache hotCache;
+
     private void refreshWorkStatus(Long riderId) {
         Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
                 .eq("rider_id", riderId)
@@ -323,6 +330,9 @@ public class RiderService {
         riderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Rider>()
                 .set("work_status", target)
                 .eq("id", riderId));
+        if (hotCache != null) {
+            hotCache.evictPrefixAfterCommit("admin:dashboard", "admin:riders:");
+        }
     }
 
     /**
@@ -411,6 +421,9 @@ public class RiderService {
         riderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Rider>()
                 .set("work_status", targetStatus)
                 .eq("id", riderId));
+        if (hotCache != null) {
+            hotCache.evictPrefixAfterCommit("admin:dashboard", "admin:riders:");
+        }
     }
 
     /**
@@ -634,10 +647,13 @@ public class RiderService {
 
     private Map<String, Object> loadOrPlanMerchantToCustomer(Long orderId, double[] shop, double[] dest) {
         String json = null;
-        try {
-            json = redis.opsForValue().get(ROUTE_KEY_PREFIX + orderId);
-        } catch (Exception ignored) {
-            // Redis 不可用时继续走即时规划或直线兜底
+        if (!com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            try {
+                json = redis.opsForValue().get(ROUTE_KEY_PREFIX + orderId);
+                com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+            } catch (Exception e) {
+                com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+            }
         }
         if (json != null && !json.isBlank()) {
             try {
@@ -658,12 +674,13 @@ public class RiderService {
         }
         if (shop != null && dest != null) {
             Map<String, Object> seg = planSegment(shop[0], shop[1], dest[0], dest[1]);
-            if ("amap".equals(seg.get("source"))) {
+            if ("amap".equals(seg.get("source")) && !com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
                 try {
                     redis.opsForValue().set(ROUTE_KEY_PREFIX + orderId,
                             objectMapper.writeValueAsString(seg.get("points")), 4, TimeUnit.HOURS);
-                } catch (Exception ignored) {
-                    // 缓存失败不影响返回
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+                } catch (Exception e) {
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
                 }
             }
             return seg;

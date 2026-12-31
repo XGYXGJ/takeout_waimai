@@ -1,21 +1,22 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.waimai.common.cache.HotCache;
 import com.waimai.common.exception.BizException;
 import com.waimai.common.result.ResultCode;
+import com.waimai.common.util.BatchLoaders;
 import com.waimai.common.util.GeoUtil;
 import com.waimai.common.util.SensitiveWordUtil;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.*;
 import com.waimai.mapper.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -32,30 +33,66 @@ public class MerchantService {
     private final UserService userService;
     private final BidService bidService;
     private final PricingService pricingService;
+    private final CouponMapper couponMapper;
+
+    @Autowired(required = false)
+    private HotCache hotCache;
+
+    private static String gridKey(Double lng, Double lat) {
+        if (lng == null || lat == null) return "none";
+        return String.format(Locale.ROOT, "%.3f,%.3f", lng, lat);
+    }
+
+    public void evictMerchantCache() {
+        if (hotCache != null) hotCache.evictPrefixAfterCommit("merchant:");
+    }
 
     /* ---------- 用户侧 ---------- */
 
-    /** 首页：分类 + 附近商家 */
+    /** 首页：分类 + 附近商家（15s 网格级 L1 缓存） */
     public Map<String, Object> home(Double lng, Double lat) {
+        String key = "merchant:home:" + gridKey(lng, lat);
+        if (hotCache != null) {
+            return hotCache.getOrLoad(key, 15_000L, () -> loadHome(lng, lat));
+        }
+        return loadHome(lng, lat);
+    }
+
+    private Map<String, Object> loadHome(Double lng, Double lat) {
         Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("categories", categoryMapper.selectList(
-                new QueryWrapper<MerchantCategory>().orderByAsc("sort")));
+        resp.put("categories", categoryOptions());
         resp.put("merchants", nearbyList(lng, lat, null, "综合", 1, 20));
         return resp;
     }
 
-    /** 商户经营分类列表（供店铺设置选择） */
+    /** 商户经营分类列表（供店铺设置选择，5 分钟 L1 缓存） */
     public List<MerchantCategory> categoryOptions() {
+        if (hotCache != null) {
+            return hotCache.getOrLoad("merchant:categories", 300_000L,
+                    () -> categoryMapper.selectList(new QueryWrapper<MerchantCategory>().orderByAsc("sort")));
+        }
         return categoryMapper.selectList(new QueryWrapper<MerchantCategory>().orderByAsc("sort"));
     }
 
     /** 商家列表（含竞价广告位，sortType=keyword 时启用竞价） */
     public Map<String, Object> list(Double lng, Double lat, Integer categoryId, String keyword,
                                     String sortType, int page, int size) {
-        if (keyword != null && !keyword.isBlank()) {
+        boolean hasKeyword = keyword != null && !keyword.isBlank();
+        if (hasKeyword) {
             Long uid = UserContextUserId();
             if (uid != null) userService.saveSearch(uid, keyword);
+        } else if (hotCache != null) {
+            int safePage = Math.min(Math.max(1, page), 100_000);
+            int safeSize = Math.min(Math.max(1, size), 100);
+            String key = "merchant:list:" + gridKey(lng, lat) + ":" + categoryId + ":"
+                    + (sortType == null ? "" : sortType) + ":" + safePage + ":" + safeSize;
+            return hotCache.getOrLoad(key, 10_000L, () -> computeList(lng, lat, categoryId, null, sortType, safePage, safeSize));
         }
+        return computeList(lng, lat, categoryId, keyword, sortType, page, size);
+    }
+
+    private Map<String, Object> computeList(Double lng, Double lat, Integer categoryId, String keyword,
+                                            String sortType, int page, int size) {
         QueryWrapper<Merchant> qw = new QueryWrapper<Merchant>()
                 .eq("audit_status", 1)
                 .eq("open_status", 1)
@@ -111,9 +148,7 @@ public class MerchantService {
             Set<Long> adMids = rawAds.stream()
                     .map(a -> ((Number) a.get("merchantId")).longValue())
                     .collect(Collectors.toSet());
-            Map<Long, Merchant> adMerchantMap = adMids.isEmpty() ? Collections.emptyMap()
-                    : merchantMapper.selectBatchIds(adMids).stream()
-                    .collect(Collectors.toMap(Merchant::getId, x -> x, (a, b) -> a));
+            Map<Long, Merchant> adMerchantMap = BatchLoaders.mapById(merchantMapper, adMids, Merchant::getId);
             for (Map<String, Object> ad : rawAds) {
                 Long mid = ((Number) ad.get("merchantId")).longValue();
                 Merchant am = adMerchantMap.get(mid);
@@ -147,12 +182,13 @@ public class MerchantService {
             }
         }
 
-        // 分页（边界钳制，防止 page<=0 或 size<=0 导致负下标 / 除零异常）
-        int safePage = Math.max(1, page);
+        // 分页（边界钳制，防止 page<=0、超大页码 int 溢出或 size<=0 导致负下标 / 除零异常）
+        int safePage = Math.min(Math.max(1, page), 100_000);
         int safeSize = Math.min(Math.max(1, size), 100);
         int total = merged.size();
-        int from = Math.min((safePage - 1) * safeSize, total);
-        int to = Math.min(from + safeSize, total);
+        long fromL = (long) (safePage - 1) * safeSize;
+        int from = (int) Math.min(fromL, total);
+        int to = (int) Math.min(fromL + safeSize, total);
         List<Map<String, Object>> pageRecords = new ArrayList<>(merged.subList(from, to));
 
         // 记录本页竞价广告曝光（clicked=0，不扣费，仅用于曝光留痕与统计）
@@ -288,25 +324,34 @@ public class MerchantService {
         return GeoUtil.distanceKm(lng, lat, m.getLng().doubleValue(), m.getLat().doubleValue());
     }
 
-    /** 商家详情：商家 + 菜品分类 + 菜品 */
+    /** 商家详情：商家 + 菜品分类 + 菜品（10s L1 缓存） */
     public Map<String, Object> detail(Long merchantId) {
+        if (hotCache != null) {
+            return hotCache.getOrLoad("merchant:detail:" + merchantId, 10_000L, () -> loadDetail(merchantId));
+        }
+        return loadDetail(merchantId);
+    }
+
+    private Map<String, Object> loadDetail(Long merchantId) {
         Merchant m = merchantMapper.selectById(merchantId);
         if (m == null || m.getAuditStatus() != 1) throw new BizException("商家不存在或未过审");
-        Map<String, Object> vo = toVo(m, null, null);
+        Map<String, Object> vo = toVo(m, null, null, loadCategoryNameMap());
         List<DishCategory> cats = dishCategoryMapper.selectList(
                 new QueryWrapper<DishCategory>().eq("merchant_id", merchantId).orderByAsc("sort"));
         List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>()
                 .eq("merchant_id", merchantId).eq("status", 1).orderByDesc("is_recommend").orderByDesc("monthly_sales"));
         vo.put("categories", cats);
         vo.put("dishes", dishes);
-        // 商家可用优惠券
         vo.put("coupons", couponBrief(merchantId));
         return vo;
     }
 
     private List<Map<String, Object>> couponBrief(Long merchantId) {
-        List<Coupon> list = new CouponSelectHelper().select(merchantId);
-        List<Map<String, Object>> result = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+        List<Coupon> list = couponMapper.selectList(new QueryWrapper<Coupon>()
+                .eq("status", 1).in("merchant_id", 0L, merchantId)
+                .le("start_time", now).ge("end_time", now));
+        List<Map<String, Object>> result = new ArrayList<>(list.size());
         for (Coupon c : list) {
             result.add(Map.of("couponId", c.getId(), "name", c.getName(),
                     "type", c.getType(), "thresholdAmount", c.getThresholdAmount(),
@@ -315,17 +360,6 @@ public class MerchantService {
         }
         return result;
     }
-
-    // 内部helper，避免直接注入CouponService造成循环依赖
-    private class CouponSelectHelper {
-        List<Coupon> select(Long merchantId) {
-            return couponMapper.selectList(new QueryWrapper<Coupon>()
-                    .eq("status", 1).in("merchant_id", 0L, merchantId)
-                    .le("start_time", LocalDateTime.now()).ge("end_time", LocalDateTime.now()));
-        }
-    }
-
-    private final CouponMapper couponMapper;
 
     /* ---------- 商户侧 ---------- */
 
@@ -384,50 +418,78 @@ public class MerchantService {
                     .eq(Merchant::getId, m.getId())
                     .set(Merchant::getDeliveryRadiusKm, null));
         }
+        evictMerchantCache();
+        if (hotCache != null) {
+            hotCache.evictPrefixAfterCommit("hall:", "coupon:");
+        }
     }
 
     public Map<String, Object> dashboard(Long merchantUserId) {
         Merchant m = merchantOfUser(merchantUserId);
-        LocalDateTime todayStart = LocalDate.now().atStartOfDay();
-        List<Orders> today = ordersMapper.selectList(new QueryWrapper<Orders>()
+        if (hotCache != null) {
+            return hotCache.getOrLoad("merchant:dash:" + m.getId(), 10_000L, () -> loadDashboard(m));
+        }
+        return loadDashboard(m);
+    }
+
+    private Map<String, Object> loadDashboard(Merchant m) {
+        LocalDate today = LocalDate.now();
+        LocalDateTime sevenDaysStart = today.minusDays(6).atStartOfDay();
+        // 单次轻投影查询取代原先 1+7=8 次逐日扫表，仅取统计所需 3 列
+        List<Orders> recent = ordersMapper.selectList(new QueryWrapper<Orders>()
+                .select("pay_amount", "created_at", "status")
                 .eq("merchant_id", m.getId())
-                .ge("created_at", todayStart)
+                .ge("created_at", sevenDaysStart)
                 .in("status", "PAID", "ACCEPTED", "WAITING_PICKUP", "DELIVERING", "DELIVERED"));
-        double gmv = today.stream()
-                .mapToDouble(o -> o.getPayAmount() == null ? 0.0 : o.getPayAmount().doubleValue()).sum();
+
+        Map<LocalDate, double[]> dayStats = new LinkedHashMap<>();
+        for (int i = 6; i >= 0; i--) {
+            dayStats.put(today.minusDays(i), new double[]{0.0, 0.0});
+        }
+        for (Orders o : recent) {
+            if (o.getCreatedAt() == null) continue;
+            double[] bucket = dayStats.get(o.getCreatedAt().toLocalDate());
+            if (bucket != null) {
+                bucket[0] += o.getPayAmount() == null ? 0.0 : o.getPayAmount().doubleValue();
+                bucket[1] += 1;
+            }
+        }
+        double[] todayStat = dayStats.get(today);
+        double gmv = todayStat[0];
+        int todayCount = (int) todayStat[1];
+
         long pending = ordersMapper.selectCount(new QueryWrapper<Orders>()
                 .eq("merchant_id", m.getId()).eq("status", "PAID"));
 
-        // 近7日趋势
-        List<Map<String, Object>> trend = new ArrayList<>();
-        for (int i = 6; i >= 0; i--) {
-            LocalDate d = LocalDate.now().minusDays(i);
-            List<Orders> dayOrders = ordersMapper.selectList(new QueryWrapper<Orders>()
-                    .eq("merchant_id", m.getId())
-                    .ge("created_at", d.atStartOfDay())
-                    .lt("created_at", d.atTime(LocalTime.MAX))
-                    .in("status", "PAID", "ACCEPTED", "WAITING_PICKUP", "DELIVERING", "DELIVERED"));
-            trend.add(Map.of("date", d.toString(),
-                    "amount", dayOrders.stream()
-                            .mapToDouble(o -> o.getPayAmount() == null ? 0.0 : o.getPayAmount().doubleValue()).sum(),
-                    "count", dayOrders.size()));
-        }
+        List<Map<String, Object>> trend = new ArrayList<>(7);
+        dayStats.forEach((d, stat) -> trend.add(Map.of(
+                "date", d.toString(), "amount", stat[0], "count", (int) stat[1])));
 
-        // 热销菜品 Top5
-        List<OrderItem> items = orderItemMapper.selectList(new QueryWrapper<OrderItem>()
+        // 热销菜品 Top5：SQL GROUP BY 下推，不再把历史全量 order_item 拉进 JVM 内存
+        List<Map<String, Object>> hotRows = orderItemMapper.selectMaps(new QueryWrapper<OrderItem>()
+                .select("dish_name AS dishName", "SUM(quantity) AS cnt")
                 .inSql("order_id", "SELECT id FROM orders WHERE merchant_id=" + m.getId()
-                        + " AND status IN ('PAID','ACCEPTED','WAITING_PICKUP','DELIVERING','DELIVERED')"));
-        Map<String, Integer> dishCount = new LinkedHashMap<>();
-        for (OrderItem oi : items) dishCount.merge(oi.getDishName(), oi.getQuantity(), Integer::sum);
-
-        List<Map<String, Object>> hot = dishCount.entrySet().stream()
-                .sorted((a, b) -> b.getValue() - a.getValue()).limit(5)
-                .map(e -> Map.<String, Object>of("dishName", e.getKey(), "count", e.getValue()))
-                .toList();
+                        + " AND status IN ('PAID','ACCEPTED','WAITING_PICKUP','DELIVERING','DELIVERED')")
+                .groupBy("dish_name")
+                .orderByDesc("cnt")
+                .last("LIMIT 5"));
+        List<Map<String, Object>> hot = new ArrayList<>(hotRows == null ? 0 : hotRows.size());
+        if (hotRows != null) {
+            for (Map<String, Object> row : hotRows) {
+                if (row == null) continue;
+                Object name = row.get("dishName") != null ? row.get("dishName")
+                        : (row.get("dishname") != null ? row.get("dishname") : row.get("dish_name"));
+                Object cnt = row.get("cnt");
+                if (name != null) {
+                    hot.add(Map.of("dishName", String.valueOf(name),
+                            "count", cnt instanceof Number n ? n.intValue() : 0));
+                }
+            }
+        }
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("todayGmv", gmv);
-        out.put("todayOrders", today.size());
+        out.put("todayOrders", todayCount);
         out.put("pendingOrders", pending);
         out.put("rating", m.getRating() == null ? 5.0 : m.getRating().doubleValue());
         out.put("openStatus", m.getOpenStatus());
@@ -443,7 +505,7 @@ public class MerchantService {
     }
 
     private Map<Integer, String> loadCategoryNameMap() {
-        List<MerchantCategory> cats = categoryMapper.selectList(null);
+        List<MerchantCategory> cats = categoryOptions();
         if (cats == null || cats.isEmpty()) return Collections.emptyMap();
         Map<Integer, String> map = new HashMap<>(cats.size());
         for (MerchantCategory c : cats) {

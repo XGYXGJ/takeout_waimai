@@ -58,7 +58,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import * as echarts from 'echarts';
+import { echarts, type ECharts } from '@waimai/shared/src/echarts';
 import { apiDashboard, apiRecommendSourceStats, apiRecommendFunnel } from '@/api';
 
 const router = useRouter();
@@ -70,9 +70,9 @@ const trendRef = ref<HTMLElement | null>(null);
 const sourceRef = ref<HTMLElement | null>(null);
 const funnelRef = ref<HTMLElement | null>(null);
 
-let trendChart: echarts.ECharts | null = null;
-let sourceChart: echarts.ECharts | null = null;
-let funnelChart: echarts.ECharts | null = null;
+let trendChart: ECharts | null = null;
+let sourceChart: ECharts | null = null;
+let funnelChart: ECharts | null = null;
 let clockTimer: number | null = null;
 let autoTimer: number | null = null;
 
@@ -122,7 +122,11 @@ function onFsChange() {
   });
 }
 
+let unmounted = false;
+let refreshSeq = 0;
+
 async function refreshAll() {
+  const seq = ++refreshSeq;
   loading.value = true;
   try {
     const [dash, sources, funnel]: any[] = await Promise.all([
@@ -130,6 +134,7 @@ async function refreshAll() {
       apiRecommendSourceStats().catch(() => []),
       apiRecommendFunnel().catch(() => ({})),
     ]);
+    if (unmounted || seq !== refreshSeq) return;
 
     const inc = dash?.income || {};
     const totalGmv = dash?.gmv?.total ?? inc?.total?.gmv ?? 0;
@@ -172,14 +177,15 @@ async function refreshAll() {
     ];
 
     await nextTick();
+    if (unmounted || seq !== refreshSeq) return;
     renderTrend(dash?.orderTrend || []);
     renderSources(Array.isArray(sources) ? sources : []);
     renderFunnel(funnel || {});
   } catch (e: any) {
     // 防止定时器轮询刷新时出现未捕获 Promise rejection
-    console.warn('[BigScreen] 大屏数据刷新失败:', e?.message || e);
+    if (!unmounted && seq === refreshSeq) console.warn('[BigScreen] 大屏数据刷新失败:', e?.message || e);
   } finally {
-    loading.value = false;
+    if (!unmounted && seq === refreshSeq) loading.value = false;
   }
 }
 
@@ -308,6 +314,7 @@ function onResize() {
 }
 
 onMounted(() => {
+  unmounted = false;
   updateClock();
   clockTimer = window.setInterval(updateClock, 1000);
   autoTimer = window.setInterval(refreshAll, 30000);
@@ -317,6 +324,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  unmounted = true;
   if (clockTimer) clearInterval(clockTimer);
   if (autoTimer) clearInterval(autoTimer);
   document.removeEventListener('fullscreenchange', onFsChange);
@@ -329,125 +337,33 @@ onUnmounted(() => {
 
 <style scoped>
 .big-screen {
-  min-height: 100vh;
-  background: radial-gradient(circle at top left, #0f172a 0%, #020617 70%);
-  color: #f8fafc;
-  padding: 18px 24px 28px;
-  box-sizing: border-box;
+  min-height: 100vh; background: radial-gradient(circle at top left, #0f172a 0%, #020617 70%); color: #f8fafc;
+  padding: 18px 24px 28px; box-sizing: border-box;
 }
 .bs-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 20px;
-  border-radius: 14px;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(56, 189, 248, 0.22);
-  margin-bottom: 18px;
+  display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-radius: 14px;
+  background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(56, 189, 248, 0.22); margin-bottom: 18px;
 }
-.bs-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.live-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #22c55e;
-  box-shadow: 0 0 10px #22c55e;
-}
-.bs-title {
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-.bs-center {
-  font-size: 16px;
-  font-weight: 600;
-  color: #38bdf8;
-}
-.bs-right {
-  display: flex;
-  gap: 8px;
-}
-.bs-kpis {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 14px;
-  margin-bottom: 18px;
-}
-.kpi-tile {
-  padding: 16px 18px;
-  border-radius: 14px;
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-}
-.kpi-label {
-  font-size: 12.5px;
-  color: #94a3b8;
-}
-.kpi-val {
-  margin-top: 6px;
-  font-size: 26px;
-  font-weight: 800;
-}
-.kpi-sub {
-  margin-top: 4px;
-  font-size: 12px;
-  color: #64748b;
-}
-.bs-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-}
-.bs-panel {
-  padding: 16px 18px;
-  border-radius: 14px;
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-}
-.bs-panel--wide {
-  grid-column: span 2;
-}
-.panel-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #e2e8f0;
-  margin-bottom: 10px;
-}
-.chart-box {
-  height: 270px;
-  width: 100%;
-}
-.income-cards {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-  padding-top: 12px;
-}
-.inc-item {
-  padding: 18px;
-  border-radius: 12px;
-  background: rgba(30, 41, 59, 0.7);
-  border: 1px solid rgba(56, 189, 248, 0.18);
-}
-.inc-label {
-  font-size: 13px;
-  color: #94a3b8;
-}
-.inc-today {
-  margin-top: 8px;
-  font-size: 22px;
-  font-weight: 700;
-  color: #34d399;
-}
-.inc-meta {
-  margin-top: 6px;
-  font-size: 12px;
-  color: #cbd5e1;
-}
+.bs-left { display: flex; align-items: center; gap: 10px; }
+.live-dot { width: 10px; height: 10px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 10px #22c55e; }
+.bs-title { font-size: 20px; font-weight: 700; letter-spacing: 0.04em; }
+.bs-center { font-size: 16px; font-weight: 600; color: #38bdf8; }
+.bs-right { display: flex; gap: 8px; }
+.bs-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-bottom: 18px; }
+.kpi-tile { padding: 16px 18px; border-radius: 14px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.16); }
+.kpi-label { font-size: 12.5px; color: #94a3b8; }
+.kpi-val { margin-top: 6px; font-size: 26px; font-weight: 800; }
+.kpi-sub { margin-top: 4px; font-size: 12px; color: #64748b; }
+.bs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.bs-panel { padding: 16px 18px; border-radius: 14px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.16); }
+.bs-panel--wide { grid-column: span 2; }
+.panel-title { font-size: 14px; font-weight: 600; color: #e2e8f0; margin-bottom: 10px; }
+.chart-box { height: 270px; width: 100%; }
+.income-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding-top: 12px; }
+.inc-item { padding: 18px; border-radius: 12px; background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(56, 189, 248, 0.18); }
+.inc-label { font-size: 13px; color: #94a3b8; }
+.inc-today { margin-top: 8px; font-size: 22px; font-weight: 700; color: #34d399; }
+.inc-meta { margin-top: 6px; font-size: 12px; color: #cbd5e1; }
 @media (max-width: 1100px) {
   .bs-kpis { grid-template-columns: repeat(2, 1fr); }
   .bs-grid { grid-template-columns: 1fr; }

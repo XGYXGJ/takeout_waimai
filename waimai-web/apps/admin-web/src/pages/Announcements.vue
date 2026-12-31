@@ -342,32 +342,8 @@ onMounted(load);
 </script>
 
 <style scoped>
-.top-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.title {
-  font-size: 15.5px;
-  font-weight: 700;
-  color: var(--app-text-primary);
-}
-
-.sub {
-  margin-left: 10px;
-  font-size: 12.5px;
-  color: var(--app-text-tertiary);
-}
-
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 14px;
-}
+.top-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.title { font-size: 15.5px; font-weight: 700; color: var(--app-text-primary); }
+.sub { margin-left: 10px; font-size: 12.5px; color: var(--app-text-tertiary); }
+.filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
 </style>

@@ -267,65 +267,16 @@ onMounted(load);
 </script>
 
 <style scoped>
-.top-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.top-tip {
-  font-size: 12px;
-  color: #909399;
-  white-space: nowrap;
-}
-
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 14px;
-}
-
-.rider-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
+.top-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.top-tip { font-size: 12px; color: #909399; white-space: nowrap; }
+.filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.rider-cell { display: flex; align-items: center; gap: 10px; }
 .mini-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #24b45a 0%, #169c47 100%);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, #24b45a 0%, #169c47 100%); color: #fff;
+  font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
-
-.rider-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-  line-height: 1.3;
-}
-
-.rider-sub {
-  font-size: 11.5px;
-  color: var(--app-text-tertiary);
-}
-
-.muted-text {
-  color: var(--app-text-tertiary);
-  font-size: 12.5px;
-}
-
-:deep(.clickable-row) {
-  cursor: pointer;
-}
+.rider-name { font-size: 14px; font-weight: 600; color: var(--app-text-primary); line-height: 1.3; }
+.rider-sub { font-size: 11.5px; color: var(--app-text-tertiary); }
+.muted-text { color: var(--app-text-tertiary); font-size: 12.5px; }
+:deep(.clickable-row) { cursor: pointer; }
 </style>

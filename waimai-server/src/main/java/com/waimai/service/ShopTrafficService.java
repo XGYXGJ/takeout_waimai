@@ -1,11 +1,13 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.waimai.common.cache.HotCache;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.*;
 import com.waimai.mapper.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -57,8 +59,11 @@ public class ShopTrafficService {
     private final BidLogMapper bidLogMapper;
     private final HallOfferMapper hallOfferMapper;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     private HallWinnerMapper hallWinnerMapper;
+
+    @Autowired(required = false)
+    private HotCache hotCache;
 
     /* ================= 1. 埋点采集 ================= */
 
@@ -155,11 +160,24 @@ public class ShopTrafficService {
         if (m == null) {
             throw new com.waimai.common.exception.BizException("未找到对应店铺信息");
         }
-        return buildOverview(m.getId(), m.getShopName(), normalizeDays(days), false);
+        int safeDays = normalizeDays(days);
+        if (hotCache != null) {
+            return hotCache.getOrLoad("traffic:m:" + m.getId() + ":" + safeDays, 15_000L,
+                    () -> buildOverview(m.getId(), m.getShopName(), safeDays, false));
+        }
+        return buildOverview(m.getId(), m.getShopName(), safeDays, false);
     }
 
     public Map<String, Object> adminOverview(Long merchantId, int days) {
         int safeDays = normalizeDays(days);
+        if (hotCache != null) {
+            String key = "traffic:admin:" + (merchantId == null ? "all" : merchantId) + ":" + safeDays;
+            return hotCache.getOrLoad(key, 15_000L, () -> loadAdminOverview(merchantId, safeDays));
+        }
+        return loadAdminOverview(merchantId, safeDays);
+    }
+
+    private Map<String, Object> loadAdminOverview(Long merchantId, int safeDays) {
         String shopName = null;
         if (merchantId != null) {
             Merchant m = merchantMapper.selectById(merchantId);
@@ -169,9 +187,9 @@ public class ShopTrafficService {
 
         // 管理端附带全平台商家列表（筛选下拉用）与店铺流量排行表
         List<Merchant> allMerchants = merchantMapper.selectList(new QueryWrapper<Merchant>()
-                .eq("audit_status", 1).orderByAsc("id"));
-        List<Map<String, Object>> options = new ArrayList<>();
-        Map<Long, String> nameMap = new HashMap<>();
+                .select("id", "shop_name").eq("audit_status", 1).orderByAsc("id"));
+        List<Map<String, Object>> options = new ArrayList<>(allMerchants.size());
+        Map<Long, String> nameMap = new HashMap<>(allMerchants.size());
         for (Merchant m : allMerchants) {
             nameMap.put(m.getId(), m.getShopName());
             Map<String, Object> opt = new LinkedHashMap<>();
@@ -517,7 +535,7 @@ public class ShopTrafficService {
         });
 
         if (merchantId == null && rows.size() > 20) {
-            return rows.subList(0, 20);
+            return new ArrayList<>(rows.subList(0, 20));
         }
         return rows;
     }

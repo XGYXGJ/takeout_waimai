@@ -69,123 +69,34 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.my-tickets {
-  min-height: 100vh;
-  background: var(--wm-bg-page);
-  padding-bottom: var(--wm-space-6);
-}
-
+.my-tickets { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: var(--wm-space-6); }
 .tickets {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  margin: var(--wm-space-3); padding: var(--wm-space-4); background: var(--wm-bg-card); border-radius: var(--wm-radius-lg);
   box-shadow: var(--wm-shadow-1);
 }
-
-.tickets-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wm-space-2);
-  margin-bottom: var(--wm-space-2);
-}
-
-.tickets-title {
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
-  color: var(--wm-text-1);
-}
-
-.tickets-count {
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-3);
-}
-
-/* 单条工单：用分隔线而不是嵌套卡片，避免卡片套卡片 */
-.t-card {
-  min-height: var(--wm-tap-min);
-  padding: var(--wm-space-3) 0;
-  border-top: 1px solid var(--wm-border);
-  cursor: pointer;
-}
-
-.t-card:first-of-type {
-  border-top: 0;
-}
-
-.t-card:active {
-  background: var(--wm-primary-50);
-}
-
-.t-head {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-2);
-}
-
-.t-type {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--wm-space-1);
-  font-size: var(--wm-font-md);
-  font-weight: 600;
-  color: var(--wm-text-1);
-}
-
-.t-type-text {
-  white-space: nowrap;
-}
-
-.t-amount {
-  margin-right: auto;
-  color: var(--wm-primary);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.t-reason {
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-md);
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-text-2);
-}
-
+.tickets-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wm-space-2); margin-bottom: var(--wm-space-2); }
+.tickets-title { font-size: var(--wm-font-lg); font-weight: 600; line-height: var(--wm-leading-tight); color: var(--wm-text-1); }
+.tickets-count { font-size: var(--wm-font-sm); color: var(--wm-text-3); }
+.t-card { min-height: var(--wm-tap-min); padding: var(--wm-space-3) 0; border-top: 1px solid var(--wm-border); cursor: pointer; }
+.t-card:first-of-type { border-top: 0; }
+.t-card:active { background: var(--wm-primary-50); }
+.t-head { display: flex; align-items: center; gap: var(--wm-space-2); }
+.t-type { display: inline-flex; align-items: center; gap: var(--wm-space-1); font-size: var(--wm-font-md); font-weight: 600; color: var(--wm-text-1); }
+.t-type-text { white-space: nowrap; }
+.t-amount { margin-right: auto; color: var(--wm-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.t-reason { margin-top: var(--wm-space-2); font-size: var(--wm-font-md); line-height: var(--wm-leading-normal); color: var(--wm-text-2); }
 .t-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-1);
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-sm);
+  display: flex; align-items: center; gap: var(--wm-space-1); margin-top: var(--wm-space-2); font-size: var(--wm-font-sm);
   color: var(--wm-text-4);
 }
-
 .t-reply {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--wm-space-1);
-  margin-top: var(--wm-space-2);
-  padding: var(--wm-space-2) var(--wm-space-3);
-  border-radius: var(--wm-radius-sm);
-  background: var(--wm-primary-50);
-  color: var(--wm-primary-dark);
-  font-size: var(--wm-font-sm);
-  line-height: var(--wm-leading-normal);
+  display: flex; align-items: flex-start; gap: var(--wm-space-1); margin-top: var(--wm-space-2);
+  padding: var(--wm-space-2) var(--wm-space-3); border-radius: var(--wm-radius-sm); background: var(--wm-primary-50);
+  color: var(--wm-primary-dark); font-size: var(--wm-font-sm); line-height: var(--wm-leading-normal);
 }
-
-.t-reply-icon {
-  margin-top: 2px;
-  flex-shrink: 0;
-}
-
+.t-reply-icon { margin-top: 2px; flex-shrink: 0; }
 .t-go {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--wm-space-1);
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-3);
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--wm-space-1); margin-top: var(--wm-space-2);
+  font-size: var(--wm-font-sm); color: var(--wm-text-3);
 }
 </style>

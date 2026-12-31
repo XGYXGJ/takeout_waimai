@@ -289,93 +289,28 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.dashboard-page {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-}
-
+.dashboard-page { display: flex; flex-direction: column; gap: 18px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1024px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
 .kpi-card {
-  background: var(--app-bg-surface);
-  border: 1px solid var(--app-separator);
-  border-radius: var(--app-radius-lg);
-  padding: 18px 20px;
-  box-shadow: var(--app-shadow-card);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  background: var(--app-bg-surface); border: 1px solid var(--app-separator); border-radius: var(--app-radius-lg);
+  padding: 18px 20px; box-shadow: var(--app-shadow-card); transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
-
-.kpi-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.045);
-}
-
+.kpi-card:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.045); }
 .dash-order-link {
-  padding: 0;
-  border: none;
-  background: transparent;
-  font-weight: 700;
-  font-size: 13px;
-  color: var(--app-accent);
-  cursor: pointer;
-  text-align: left;
+  padding: 0; border: none; background: transparent; font-weight: 700; font-size: 13px; color: var(--app-accent);
+  cursor: pointer; text-align: left;
 }
-
-.dash-order-link:hover {
-  text-decoration: underline;
-}
-
-.kpi-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.kpi-label {
-  color: var(--app-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.kpi-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
+.dash-order-link:hover { text-decoration: underline; }
+.kpi-top { display: flex; align-items: center; justify-content: space-between; }
+.kpi-label { color: var(--app-text-secondary); font-size: 13px; font-weight: 500; }
+.kpi-icon { width: 32px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; }
 .kpi-value {
-  font-size: 26px;
-  font-weight: 700;
-  color: var(--app-text-primary);
-  margin-top: 12px;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 26px; font-weight: 700; color: var(--app-text-primary); margin-top: 12px; letter-spacing: -0.02em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-
-.card-hd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.amount-text {
-  font-weight: 600;
-  color: var(--app-text-primary);
-}
+.card-hd { display: flex; align-items: center; justify-content: space-between; }
+.amount-text { font-weight: 600; color: var(--app-text-primary); }
 </style>

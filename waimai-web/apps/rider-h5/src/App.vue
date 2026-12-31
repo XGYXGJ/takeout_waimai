@@ -37,7 +37,7 @@
 
     <!-- 主内容区 -->
     <div class="rider-main">
-      <router-view />
+      <router-view :key="route.path" />
     </div>
 
     <RiderAnnouncementCenter v-if="isLoggedIn" ref="annCenterRef" />
@@ -249,225 +249,59 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.rider-shell {
-  min-height: 100vh;
-  background: var(--rider-bg-page);
-}
-
-.rider-main {
-  min-height: 100vh;
-}
-
-/* ==================== 手机窄屏底部悬浮液态玻璃胶囊 ==================== */
+.rider-shell { min-height: 100vh; background: var(--rider-bg-page); }
+.rider-main { min-height: 100vh; }
 .rider-bottom-dock {
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  bottom: calc(10px + env(safe-area-inset-bottom));
-  z-index: 100;
-  height: 62px;
-  padding: 5px 6px;
-  border-radius: 999px;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  align-items: center;
-  gap: 2px;
+  position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 100; height: 62px;
+  padding: 5px 6px; border-radius: 999px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center; gap: 2px;
 }
-
 .dock-item {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  text-decoration: none;
-  color: var(--rider-text-3);
+  position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; height: 100%;
+  text-decoration: none; color: var(--rider-text-3);
 }
-
 .dock-pill {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  width: 100%;
-  height: 50px;
-  border-radius: 999px;
-  transition: color 0.18s ease, transform 0.18s var(--rider-spring);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; height: 50px;
+  border-radius: 999px; transition: color 0.18s ease, transform 0.18s var(--rider-spring);
 }
-
-.dock-item.active .dock-pill {
-  background: transparent;
-  color: var(--rider-primary);
-}
-
-.dock-icon-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
+.dock-item.active .dock-pill { background: transparent; color: var(--rider-primary); }
+.dock-icon-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
 .dock-badge {
-  position: absolute;
-  top: -5px;
-  right: -11px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--rider-danger);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 16px;
-  text-align: center;
+  position: absolute; top: -5px; right: -11px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: var(--rider-danger); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
   box-shadow: 0 2px 6px rgba(255, 59, 48, 0.35);
 }
-
-.dock-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.1;
-}
-
-/* ==================== 宽屏（>=768px）72px 左侧悬浮液态玻璃轻侧栏 ==================== */
-.rider-side-rail {
-  display: none;
-}
-
+.dock-label { font-size: 10.5px; font-weight: 600; line-height: 1.1; }
+.rider-side-rail { display: none; }
 @media (min-width: 768px) {
-  .rider-bottom-dock {
-    display: none;
-  }
-
+  .rider-bottom-dock { display: none; }
   .rider-side-rail {
-    position: fixed;
-    top: 14px;
-    left: 14px;
-    bottom: 14px;
-    width: var(--rider-rail-w);
-    z-index: 95;
-    border-radius: 26px;
-    padding: 14px 8px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
+    position: fixed; top: 14px; left: 14px; bottom: 14px; width: var(--rider-rail-w); z-index: 95; border-radius: 26px;
+    padding: 14px 8px; display: flex; flex-direction: column; align-items: center; gap: 12px;
   }
-
-  .rail-brand {
-    cursor: pointer;
-    display: grid;
-    place-items: center;
-    padding-bottom: 4px;
-  }
-
-  .rail-logo {
-    display: inline-flex;
-    width: 38px;
-    height: 38px;
-    border-radius: 12px;
-    overflow: hidden;
-    box-shadow: 0 4px 12px rgba(36, 180, 90, 0.24);
-  }
-
-  .rail-nav {
-    position: relative;
-    flex: 1;
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    overflow-y: auto;
-  }
-
+  .rail-brand { cursor: pointer; display: grid; place-items: center; padding-bottom: 4px; }
+  .rail-logo { display: inline-flex; width: 38px; height: 38px; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(36, 180, 90, 0.24); }
+  .rail-nav { position: relative; flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; overflow-y: auto; }
   .rail-item {
-    position: relative;
-    z-index: 1;
-    width: 56px;
-    padding: 8px 4px;
-    border-radius: 16px;
-    text-decoration: none;
-    color: var(--rider-text-3);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
+    position: relative; z-index: 1; width: 56px; padding: 8px 4px; border-radius: 16px; text-decoration: none;
+    color: var(--rider-text-3); display: flex; flex-direction: column; align-items: center; gap: 3px;
     transition: background-color 0.2s var(--rider-spring), color 0.18s ease;
   }
-
-  .rail-item:hover:not(.active) {
-    background: var(--rider-bg-fill);
-    color: var(--rider-text-1);
-  }
-
-  .rail-item.active {
-    background: transparent;
-    color: var(--rider-primary);
-  }
-
-  .rail-icon-wrap {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
+  .rail-item:hover:not(.active) { background: var(--rider-bg-fill); color: var(--rider-text-1); }
+  .rail-item.active { background: transparent; color: var(--rider-primary); }
+  .rail-icon-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
   .rail-badge {
-    position: absolute;
-    top: -6px;
-    right: -10px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--rider-danger);
-    color: #fff;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 16px;
-    text-align: center;
+    position: absolute; top: -6px; right: -10px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+    background: var(--rider-danger); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
   }
-
-  .rail-label {
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1.1;
-  }
-
-  .rail-foot {
-    padding-top: 8px;
-    border-top: 1px solid var(--rider-hairline);
-    width: 100%;
-    display: flex;
-    justify-content: center;
-  }
-
+  .rail-label { font-size: 11px; font-weight: 600; line-height: 1.1; }
+  .rail-foot { padding-top: 8px; border-top: 1px solid var(--rider-hairline); width: 100%; display: flex; justify-content: center; }
   .rail-theme-btn {
-    width: 54px;
-    padding: 7px 4px;
-    border-radius: 16px;
-    border: 1px solid var(--rider-border);
-    background: var(--rider-bg-fill);
-    color: var(--rider-text-2);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    cursor: pointer;
+    width: 54px; padding: 7px 4px; border-radius: 16px; border: 1px solid var(--rider-border);
+    background: var(--rider-bg-fill); color: var(--rider-text-2); display: flex; flex-direction: column;
+    align-items: center; gap: 2px; cursor: pointer;
   }
-
-  .rail-theme-ico {
-    font-size: 15px;
-    line-height: 1;
-  }
-
-  .rail-theme-txt {
-    font-size: 10px;
-    font-weight: 600;
-  }
+  .rail-theme-ico { font-size: 15px; line-height: 1; }
+  .rail-theme-txt { font-size: 10px; font-weight: 600; }
 }
 </style>

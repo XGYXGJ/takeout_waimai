@@ -68,17 +68,21 @@ public class AiService {
             throw new com.waimai.common.exception.BizException("消息不能为空");
         }
 
-        // 配额：每用户每日 50 次（安全拆箱 + Redis 短暂抖动降级不阻断对话）
+        // 配额：每用户每日 50 次（安全拆箱 + Redis 短暂抖动/熔断降级不阻断对话）
         String quotaKey = "ai:quota:" + userId + ":" + LocalDate.now();
-        try {
-            Long usedVal = redis.opsForValue().increment(quotaKey);
-            long used = usedVal == null ? 0L : usedVal;
-            if (used == 1L) redis.expire(quotaKey, java.time.Duration.ofDays(1));
-            if (used > 50L) throw new com.waimai.common.exception.BizException("今日 AI 客服使用次数已达上限");
-        } catch (com.waimai.common.exception.BizException e) {
-            throw e;
-        } catch (Exception e) {
-            log.warn("ai quota check degraded (redis unavailable): {}", e.getMessage());
+        if (!com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            try {
+                Long usedVal = redis.opsForValue().increment(quotaKey);
+                com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+                long used = usedVal == null ? 0L : usedVal;
+                if (used == 1L) redis.expire(quotaKey, java.time.Duration.ofDays(1));
+                if (used > 50L) throw new com.waimai.common.exception.BizException("今日 AI 客服使用次数已达上限");
+            } catch (com.waimai.common.exception.BizException e) {
+                throw e;
+            } catch (Exception e) {
+                com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+                log.warn("ai quota check degraded (redis unavailable): {}", e.getMessage());
+            }
         }
 
         ChatSession session = findOrCreateSession(userId);
@@ -265,14 +269,18 @@ public class AiService {
             // 配额：每用户每日 50 次（与同步接口共用同一配额键）
             String quotaKey = "ai:quota:" + userId + ":" + LocalDate.now();
             long used = 1;
-            try {
-                Long inc = redis.opsForValue().increment(quotaKey);
-                if (inc != null) {
-                    used = inc;
-                    if (used == 1) redis.expire(quotaKey, java.time.Duration.ofDays(1));
+            if (!com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+                try {
+                    Long inc = redis.opsForValue().increment(quotaKey);
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+                    if (inc != null) {
+                        used = inc;
+                        if (used == 1) redis.expire(quotaKey, java.time.Duration.ofDays(1));
+                    }
+                } catch (Exception e) {
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+                    log.warn("[AI-SSE] 配额计数不可用，放行本次请求: {}", e.getMessage());
                 }
-            } catch (Exception e) {
-                log.warn("[AI-SSE] 配额计数不可用，放行本次请求: {}", e.getMessage());
             }
             if (used > 50) {
                 sendSse(emitter, closed, "error", Map.of("message", "今日 AI 客服使用次数已达上限"));
@@ -782,7 +790,10 @@ public class AiService {
         return "OTHER";
     }
 
-    /* ---------- 每日推荐（含 AI 推荐理由回填） ---------- */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.common.cache.HotCache hotCache;
+
+    /* ---------- 每日推荐（含 AI 推荐理由回填 + L1 60s 热点缓存） ---------- */
 
     @SuppressWarnings("unchecked")
     public Map<String, Object> dailyRecommend(Long userId, Double lng, Double lat) {
@@ -792,15 +803,26 @@ public class AiService {
         String cacheKey = userId != null
                 ? "ai:daily:" + userId + ":" + LocalDate.now() + ":" + timeSlot() + ":" + lngKey + ":" + latKey
                 : "ai:daily:anon:" + LocalDate.now() + ":" + timeSlot() + ":" + lngKey + ":" + latKey;
+        if (hotCache != null) {
+            Map<String, Object> l1Hit = hotCache.get(cacheKey);
+            if (l1Hit != null) return l1Hit;
+        }
         java.time.Duration cacheTtl = userId != null
                 ? java.time.Duration.ofHours(2)
                 : java.time.Duration.ofMinutes(10);
-        try {
-            String cached = redis.opsForValue().get(cacheKey);
-            if (cached != null) {
-                return objectMapper.readValue(cached, Map.class);
+        if (!com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            try {
+                String cached = redis.opsForValue().get(cacheKey);
+                com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+                if (cached != null) {
+                    Map<String, Object> res = objectMapper.readValue(cached, Map.class);
+                    if (hotCache != null && res != null) hotCache.put(cacheKey, res, 60_000L);
+                    return res;
+                }
+            } catch (Exception e) {
+                com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             }
-        } catch (Exception ignore) { }
+        }
 
         List<Map<String, Object>> candidates = recommendService.dailyRecommend(userId, lng, lat);
 
@@ -861,17 +883,30 @@ public class AiService {
         Map<String, Object> result = new HashMap<>();
         result.put("items", candidates);
         result.put("degraded", degraded);
-        try {
-            redis.opsForValue().set(cacheKey,
-                    objectMapper.writeValueAsString(result),
-                    cacheTtl);
-        } catch (Exception ignore) { }
+        if (hotCache != null) hotCache.put(cacheKey, result, 60_000L);
+        if (!com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            try {
+                redis.opsForValue().set(cacheKey,
+                        objectMapper.writeValueAsString(result),
+                        cacheTtl);
+                com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+            } catch (Exception e) {
+                com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+            }
+        }
         return result;
     }
 
     private Map<String, Double> topProfileTags(Long userId) {
-        if (userId == null) return Map.of();
-        Map<Object, Object> raw = redis.opsForHash().entries("user:profile:" + userId);
+        if (userId == null || com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return Map.of();
+        Map<Object, Object> raw;
+        try {
+            raw = redis.opsForHash().entries("user:profile:" + userId);
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+        } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+            return Map.of();
+        }
         if (raw == null || raw.isEmpty()) return Map.of();
         return raw.entrySet().stream()
                 .filter(e -> !String.valueOf(e.getKey()).startsWith("cat:"))
@@ -903,17 +938,22 @@ public class AiService {
             }
         }
         if (profile.isEmpty()) return;
-        String prefKey = "user:pref:" + userId;
-        redis.delete(prefKey);
-        redis.opsForHash().putAll(prefKey, profile);
-        redis.expire(prefKey, java.time.Duration.ofDays(30));
-
-        String key = "user:profile:" + userId;
-        redis.opsForHash().putAll(key, profile);
-        redis.expire(key, java.time.Duration.ofDays(7));
-
-        // 立即失效该用户的每日推荐缓存（使用非阻塞 SCAN 替代 redis.keys，避免大实例阻塞主线程）
+        if (hotCache != null) hotCache.evictPrefix("ai:daily:" + userId + ":");
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            log.info("冷启动画像初始化（Redis 离线跳过缓存写入） userId={} tags={}", userId, tags);
+            return;
+        }
         try {
+            String prefKey = "user:pref:" + userId;
+            redis.delete(prefKey);
+            redis.opsForHash().putAll(prefKey, profile);
+            redis.expire(prefKey, java.time.Duration.ofDays(30));
+
+            String key = "user:profile:" + userId;
+            redis.opsForHash().putAll(key, profile);
+            redis.expire(key, java.time.Duration.ofDays(7));
+
+            // 立即失效该用户的每日推荐缓存（使用非阻塞 SCAN 替代 redis.keys，避免大实例阻塞主线程）
             org.springframework.data.redis.core.ScanOptions opts =
                     org.springframework.data.redis.core.ScanOptions.scanOptions()
                             .match("ai:daily:" + userId + ":*")
@@ -928,7 +968,11 @@ public class AiService {
             if (!stale.isEmpty()) {
                 redis.delete(stale);
             }
-        } catch (Exception ignored) { }
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+        } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+            log.warn("冷启动画像写入 Redis 降级跳过 userId={}: {}", userId, e.getMessage());
+        }
         log.info("冷启动画像初始化 userId={} tags={}", userId, tags);
     }
 
@@ -1004,13 +1048,20 @@ public class AiService {
         List<Dish> dishes = dishMapper.selectList(
                 new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Dish>()
                         .eq("merchant_id", merchantId).eq("status", 1));
-        List<Map<String, Object>> result = new ArrayList<>();
+        if (dishes == null || dishes.isEmpty()) return Map.of("items", List.of());
+
+        List<Long> dishIds = dishes.stream().map(Dish::getId).filter(Objects::nonNull).toList();
+        List<DishSalesDaily> allSales = dishIds.isEmpty() ? List.of() : dishSalesDailyMapper.selectList(
+                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<DishSalesDaily>()
+                        .in("dish_id", dishIds)
+                        .ge("stat_date", LocalDate.now().minusDays(28))
+                        .orderByAsc("stat_date"));
+        Map<Long, List<DishSalesDaily>> salesByDish =
+                com.waimai.common.util.BatchLoaders.groupBy(allSales, DishSalesDaily::getDishId);
+
+        List<Map<String, Object>> result = new ArrayList<>(dishes.size());
         for (Dish d : dishes) {
-            List<DishSalesDaily> sales = dishSalesDailyMapper.selectList(
-                    new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<DishSalesDaily>()
-                            .eq("dish_id", d.getId())
-                            .ge("stat_date", LocalDate.now().minusDays(28))
-                            .orderByAsc("stat_date"));
+            List<DishSalesDaily> sales = salesByDish.getOrDefault(d.getId(), List.of());
             int forecast = simpleForecast(sales);
             Map<String, Object> m = new HashMap<>();
             m.put("dishId", d.getId());

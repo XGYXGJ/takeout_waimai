@@ -74,6 +74,20 @@ public class OrderService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private WalletService walletService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.common.cache.HotCache hotCache;
+
+    private void evictOrderCaches(Long merchantId, boolean includeDetailAndListings) {
+        if (hotCache == null) return;
+        if (merchantId != null) {
+            hotCache.evictAfterCommit("merchant:dash:" + merchantId);
+            if (includeDetailAndListings) {
+                hotCache.evictAfterCommit("merchant:detail:" + merchantId);
+                hotCache.evictPrefixAfterCommit("merchant:home:", "merchant:list:");
+            }
+        }
+        hotCache.evictPrefixAfterCommit("admin:dashboard", "admin:income:", "admin:riders:");
+    }
 
     /* ================= 下单 ================= */
 
@@ -86,10 +100,16 @@ public class OrderService {
     public Map<String, Object> preview(Long userId, Long merchantId, Long addressId) {
         List<Map<String, Object>> items = itemsOfCart(userId, merchantId);
         Merchant m = requireMerchant(merchantId);
-        // 补上库存/上架状态：购物车里的菜可能已经下架或库存不足，
-        // 确认订单页需要据此禁用 stepper、提前提示，而不是等下单才报错。
+        // 批量补上库存/上架状态（消除逐菜品 N+1，兼容单测仅 stub selectById 的回退）
+        Set<Long> dishIds = new HashSet<>();
         for (Map<String, Object> it : items) {
-            Dish d = dishMapper.selectById(((Number) it.get("dishId")).longValue());
+            if (it.get("dishId") instanceof Number n) dishIds.add(n.longValue());
+        }
+        Map<Long, Dish> dishMap = com.waimai.common.util.BatchLoaders.mapById(dishMapper, dishIds, Dish::getId);
+        for (Map<String, Object> it : items) {
+            long did = ((Number) it.get("dishId")).longValue();
+            Dish d = dishMap.get(did);
+            if (d == null && dishMap.isEmpty()) d = dishMapper.selectById(did);
             if (d != null) {
                 it.put("stock", d.getStock());
                 it.put("dishStatus", d.getStatus());
@@ -209,12 +229,14 @@ public class OrderService {
     }
 
     private boolean tryIdemLock(Long userId, String token) {
-        if (token == null) return true;
+        if (token == null || com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return true;
         try {
             Boolean ok = redis.opsForValue().setIfAbsent("order:idem:" + userId + ":" + token,
                     "1", Duration.ofSeconds(IDEM_TTL_SECONDS));
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
             return Boolean.TRUE.equals(ok);
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             // Redis 不可用不能连累下单：降级为「只靠 DB 唯一索引」兜底
             log.warn("idem lock unavailable, degrade to unique index: {}", e.getMessage());
             return true;
@@ -222,11 +244,12 @@ public class OrderService {
     }
 
     private void releaseIdemLock(Long userId, String token) {
-        if (token == null) return;
+        if (token == null || com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return;
         try {
             redis.delete("order:idem:" + userId + ":" + token);
-        } catch (Exception ignored) {
-            // 释放失败无所谓：TTL 到期会自动清理
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+        } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
         }
     }
 
@@ -290,15 +313,16 @@ public class OrderService {
             dishNames.putIfAbsent(did, String.valueOf(item.get("dishName")));
         }
         List<Long> deducted = new ArrayList<>();
+        List<Long> redisDeducted = new ArrayList<>();
         boolean txSyncActive = TransactionSynchronizationManager.isSynchronizationActive();
         if (txSyncActive) {
-            // 关键：统一收口到 afterCompletion，仅在事务未提交（包含方法内异常与 COMMIT 阶段失败）时
-            // 回补 Redis 缓存库存（MySQL 库存由事务自动回滚，绝不再加 DB，且彻底杜绝 catch + 回调重复回补）
+            // 关键：统一收口到 afterCompletion，仅对实际在 Redis 执行过 DECRBY 的菜品回补 Redis 库存
+            // （DB 降级扣库走数据库事务自动回滚，绝不误加 Redis 导致库存虚增）
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCompletion(int status) {
-                    if (status != STATUS_COMMITTED && !deducted.isEmpty()) {
-                        for (Long d : deducted) {
+                    if (status != STATUS_COMMITTED && !redisDeducted.isEmpty()) {
+                        for (Long d : redisDeducted) {
                             restoreRedisStockOnly(d, dishTotalQty.getOrDefault(d, 0));
                         }
                     }
@@ -309,7 +333,7 @@ public class OrderService {
             long dishId = entry.getKey();
             int qty = entry.getValue();
             long r = deductStock(dishId, qty);
-            if (r != 0) {
+            if (r < 0) {
                 if (!txSyncActive) {
                     for (Long d : deducted) {
                         restoreStock(d, dishTotalQty.getOrDefault(d, 0));
@@ -319,6 +343,9 @@ public class OrderService {
                         "「" + dishNames.getOrDefault(dishId, "菜品") + "」库存不足");
             }
             deducted.add(dishId);
+            if (r == 0L) {
+                redisDeducted.add(dishId);
+            }
         }
 
         if (txSyncActive) {
@@ -417,17 +444,22 @@ public class OrderService {
             couponService.useCoupon(req.getUserCouponId(), order.getId());
         }
 
-        // ---- 事务提交后发 MQ 延迟消息 + 清空购物车（避免事务回滚发出脏消息或误清购物车） ----
+        // ---- 事务提交后发 MQ 延迟消息 + 清空购物车 + 清理店铺详情/看板缓存 ----
+        evictOrderCaches(m.getId(), true);
         final Long committedOrderId = order.getId();
         final Long committedMerchantId = m.getId();
         Runnable postCommitAction = () -> {
-            // MQ 抖动或未就绪时不能影响已提交订单：发不出去只告警，
+            // MQ 抖动或未就绪时不能阻塞下单线程：熔断期间直接跳过，
             // 兜底由 ScheduleJobs#cancelTimeoutOrders 每分钟扫描一次完成（不依赖 MQ）。
-            try {
-                rabbitTemplate.convertAndSend(RabbitMQConfig.DELAY_EXCHANGE,
-                        RabbitMQConfig.DELAY_ROUTING_KEY, String.valueOf(committedOrderId));
-            } catch (Exception e) {
-                log.error("[MQ] 订单 {} 延迟消息发送失败，改由定时任务兜底自动取消：{}", committedOrderId, e.getMessage());
+            if (rabbitTemplate != null && !com.waimai.common.cache.HotCache.MqCircuit.isOpen()) {
+                try {
+                    rabbitTemplate.convertAndSend(RabbitMQConfig.DELAY_EXCHANGE,
+                            RabbitMQConfig.DELAY_ROUTING_KEY, String.valueOf(committedOrderId));
+                    com.waimai.common.cache.HotCache.MqCircuit.recordSuccess();
+                } catch (Exception e) {
+                    com.waimai.common.cache.HotCache.MqCircuit.recordFailure(e);
+                    log.warn("[MQ] 订单 {} 延迟消息发送失败，改由定时任务兜底自动取消：{}", committedOrderId, e.getMessage());
+                }
             }
             try {
                 cartService.clearMerchant(userId, committedMerchantId);
@@ -509,6 +541,7 @@ public class OrderService {
             notificationService.notify(merchantUserId, "ORDER_STATUS", "新订单",
                     "您有一笔新订单 " + order.getOrderNo() + "，实付 " + order.getPayAmount() + " 元");
         }
+        evictOrderCaches(order.getMerchantId(), false);
         runAfterCommit(() -> {
             if (merchantUserId != null) {
                 wsPusher.pushNewOrder(merchantUserId, orderId, order.getOrderNo(), payAmt);
@@ -551,6 +584,7 @@ public class OrderService {
             notificationService.notify(merchantUserId, "ORDER_STATUS", "订单取消",
                     "订单 " + order.getOrderNo() + " 已被用户取消");
         }
+        evictOrderCaches(order.getMerchantId(), true);
         runAfterCommit(() -> {
             wsPusher.unwatchOrder(orderId);
             wsPusher.pushOrderStatus(userId, orderId, order.getOrderNo(), from, toStatus);
@@ -630,6 +664,7 @@ public class OrderService {
         Long finalRiderUid = notifyRiderUserId;
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已退款",
                 "您的订单 " + order.getOrderNo() + " 已完成退款（实付 ¥" + order.getPayAmount() + "），将原路退回");
+        evictOrderCaches(order.getMerchantId(), !"DELIVERED".equals(from));
         runAfterCommit(() -> {
             wsPusher.unwatchOrder(orderId);
             if (finalRiderUid != null) {
@@ -664,6 +699,7 @@ public class OrderService {
         Long timeoutMerchantUserId = timeoutMerchant == null ? null : timeoutMerchant.getUserId();
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已取消",
                 "订单 " + order.getOrderNo() + " 超时未支付已自动取消");
+        evictOrderCaches(order.getMerchantId(), true);
         runAfterCommit(() -> {
             wsPusher.unwatchOrder(orderId);
             wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PENDING_PAYMENT", "CANCELLED");
@@ -709,6 +745,7 @@ public class OrderService {
             notificationService.notify(acceptTimeoutMerchantUid, "ORDER_STATUS", "订单超时未接单已取消",
                     "订单 " + order.getOrderNo() + " 超过 " + acceptTimeoutMinutes + " 分钟未接单，系统已自动取消并退款");
         }
+        evictOrderCaches(order.getMerchantId(), true);
         runAfterCommit(() -> {
             wsPusher.unwatchOrder(orderId);
             wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
@@ -765,6 +802,7 @@ public class OrderService {
         ordersMapper.updateById(upd);
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "商家已接单",
                 "订单 " + order.getOrderNo() + " 商家已接单，正在备餐");
+        evictOrderCaches(order.getMerchantId(), false);
         runAfterCommit(() -> {
             wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "ACCEPTED");
             wsPusher.pushOrderStatus(merchantUserId, orderId, order.getOrderNo(), "PAID", "ACCEPTED");
@@ -782,6 +820,7 @@ public class OrderService {
         rollback(order);
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已退款",
                 "很抱歉，订单 " + order.getOrderNo() + " 商家已拒单，支付金额将自动退回");
+        evictOrderCaches(order.getMerchantId(), true);
         runAfterCommit(() -> {
             wsPusher.unwatchOrder(orderId);
             wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
@@ -802,6 +841,7 @@ public class OrderService {
             if (rider != null) riderUid = rider.getUserId();
         }
         Long finalRiderUid = riderUid;
+        evictOrderCaches(order.getMerchantId(), false);
         runAfterCommit(() -> {
             wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "ACCEPTED", "WAITING_PICKUP");
             wsPusher.pushOrderStatus(merchantUserId, orderId, order.getOrderNo(), "ACCEPTED", "WAITING_PICKUP");
@@ -1055,6 +1095,7 @@ public class OrderService {
         Long deliverMerchantUid = resolveMerchantUserId(order.getMerchantId());
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已送达",
                 "订单 " + order.getOrderNo() + " 已送达，欢迎评价");
+        evictOrderCaches(order.getMerchantId(), true);
         runAfterCommit(() -> {
             wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "DELIVERING", "DELIVERED");
             if (deliverMerchantUid != null) {
@@ -1103,15 +1144,36 @@ public class OrderService {
             "end " +
             "return -1", Long.class);
 
+    /**
+     * 扣减库存：返回 0 表示 Redis+DB 均已扣减；返回 1 表示 Redis 离线已降级仅扣 DB；返回 -1 表示库存不足。
+     */
     private long deductStock(long dishId, int qty) {
         String key = "dish:stock:" + dishId;
-        Long r = redis.execute(STOCK_SCRIPT, List.of(key), String.valueOf(qty));
-        if (r != null && r == -2) {
-            Dish d = dishMapper.selectById(dishId);
-            if (d == null) return -1;
-            // 用 setIfAbsent 避免并发冷加载时后到请求覆盖先到请求扣减后的库存
-            redis.opsForValue().setIfAbsent(key, String.valueOf(d.getStock()));
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            return deductStockDbOnly(dishId, qty);
+        }
+        Long r;
+        try {
+            // 若该菜品在 Redis 离线期间发生过 DB 库存变动，先清掉可能滞留的旧库存键令其从 DB 权威重载
+            if (com.waimai.common.cache.HotCache.consumeStockDirty(dishId)) {
+                redis.delete(key);
+            }
             r = redis.execute(STOCK_SCRIPT, List.of(key), String.valueOf(qty));
+            if (r != null && r == -2) {
+                Dish d = dishMapper.selectById(dishId);
+                if (d == null) return -1;
+                // 用 setIfAbsent + 30 分钟 TTL 避免并发冷加载覆盖与长期滞留
+                redis.opsForValue().setIfAbsent(key, String.valueOf(d.getStock()), Duration.ofMinutes(30));
+                r = redis.execute(STOCK_SCRIPT, List.of(key), String.valueOf(qty));
+            }
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+        } catch (Exception e) {
+            if (com.waimai.common.cache.HotCache.RedisCircuit.isConnectionFailure(e)) {
+                com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+                log.warn("[Stock] Redis 不可用，降级为 MySQL 原子 CAS 扣库存 dishId={} qty={}", dishId, qty);
+                return deductStockDbOnly(dishId, qty);
+            }
+            throw e;
         }
         if (r != null && r == 0) {
             // 标记该菜品处于活跃扣库存事务中，防止定时库存对账在提交前把 Redis 覆写回旧高值
@@ -1126,7 +1188,9 @@ public class OrderService {
                     .ge("stock", qty));
             if (affected == 0) {
                 // DB 库存已不足（Redis 与 DB 出现偏差），回补 Redis 并返回失败
-                redis.execute(RESTORE_STOCK_SCRIPT, List.of(key), String.valueOf(qty));
+                try {
+                    redis.execute(RESTORE_STOCK_SCRIPT, List.of(key), String.valueOf(qty));
+                } catch (Exception ignored) { }
                 log.warn("[Stock] DB stock insufficient after Redis deduct, dishId={}, qty={}", dishId, qty);
                 return -1;
             }
@@ -1134,8 +1198,22 @@ public class OrderService {
         return r == null ? -1 : r;
     }
 
+    /** Redis 离线时的权威降级：直接走 MySQL 原子条件更新 WHERE stock >= qty，绝不超卖；返回 1 表示仅扣 DB */
+    private long deductStockDbOnly(long dishId, int qty) {
+        int affected = dishMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
+                        .setSql("stock = stock - " + qty)
+                        .eq("id", dishId)
+                        .ge("stock", qty));
+        if (affected > 0) {
+            com.waimai.common.cache.HotCache.markStockDirty(dishId);
+            return 1L;
+        }
+        return -1L;
+    }
+
     public void restoreStock(long dishId, int qty) {
-        // 先回补 DB，再在事务提交后增量回补 Redis（避免取消/退款事务异常回滚后 Redis 凭空虚增库存）
+        // 先回补 DB，再在事务提交后同步 Redis（若离线期扣过库则删键令其从 DB 重载，避免虚增库存）
         dishMapper.update(null,
             new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
                 .setSql("stock = stock + " + qty)
@@ -1143,12 +1221,25 @@ public class OrderService {
         runAfterCommit(() -> restoreRedisStockOnly(dishId, qty));
     }
 
-    /** 仅回补 Redis 缓存库存（用于事务回滚回调：MySQL 库存已由数据库事务自动回滚，绝不重复加 DB） */
+    /** 仅回补 Redis 缓存库存（用于事务回滚/撤单回调：MySQL 库存已由数据库处理，绝不重复加 DB） */
     private void restoreRedisStockOnly(long dishId, int qty) {
         if (qty <= 0) return;
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            com.waimai.common.cache.HotCache.markStockDirty(dishId);
+            return;
+        }
+        String key = "dish:stock:" + dishId;
         try {
-            redis.execute(RESTORE_STOCK_SCRIPT, List.of("dish:stock:" + dishId), String.valueOf(qty));
+            if (com.waimai.common.cache.HotCache.consumeStockDirty(dishId)) {
+                // 离线期间 DB 已变动过，直接删除旧 Redis 键让下次下单懒加载 DB 最新值，杜绝 INCRBY 虚增
+                redis.delete(key);
+            } else {
+                redis.execute(RESTORE_STOCK_SCRIPT, List.of(key), String.valueOf(qty));
+            }
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+            com.waimai.common.cache.HotCache.markStockDirty(dishId);
             log.warn("[Stock] 事务回滚回补 Redis 库存失败 dishId={} qty={} err={}", dishId, qty, e.getMessage());
         }
     }
@@ -1332,16 +1423,11 @@ public class OrderService {
             return Map.of("records", records, "total", p.getTotal(), "pages", p.getPages());
         }
 
-        // 批量取商家名，避免 N+1（订单列表页要显示店铺名）
-        Map<Long, String> shopNames = new HashMap<>();
-        Map<Long, Merchant> merchantMap = new HashMap<>();
+        // 批量取商家，避免 N+1（订单列表页要显示店铺名）
         Set<Long> merchantIds = new HashSet<>();
         for (Orders o : rows) if (o.getMerchantId() != null) merchantIds.add(o.getMerchantId());
-        if (!merchantIds.isEmpty()) {
-            for (Merchant m : merchantMapper.selectBatchIds(merchantIds)) {
-                merchantMap.put(m.getId(), m);
-            }
-        }
+        Map<Long, Merchant> merchantMap = com.waimai.common.util.BatchLoaders.mapById(
+                merchantMapper, merchantIds, Merchant::getId);
 
         // 一次性把订单商品捞出来（按 orderId 分组），同时批量补充菜品实拍图供用户端订单卡片展示
         Set<Long> orderIds = new HashSet<>();
@@ -1365,9 +1451,9 @@ public class OrderService {
             }
         }
 
-        // 批量判断「是否已评价」：否则已完成的订单在列表里会一直显示「评价」按钮
+        // 批量判断「是否已评价」：仅投影 order_id 一列，减少回表数据传输
         Set<Long> reviewed = new HashSet<>();
-        for (Review r : reviewMapper.selectList(new QueryWrapper<Review>().in("order_id", orderIds))) {
+        for (Review r : reviewMapper.selectList(new QueryWrapper<Review>().select("order_id").in("order_id", orderIds))) {
             reviewed.add(r.getOrderId());
         }
 

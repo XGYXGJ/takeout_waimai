@@ -47,11 +47,23 @@ public class TokenBlacklistService {
         String hash = sha256(token);
         if (localBlacklist.size() >= LOCAL_CACHE_MAX_SIZE) {
             localBlacklist.entrySet().removeIf(e -> e.getValue() <= now);
+            // 若未过期条目仍超上限，仅保留新插入并避免无界增长（逐出约 1/4 最早到期条目）
+            if (localBlacklist.size() >= LOCAL_CACHE_MAX_SIZE) {
+                localBlacklist.entrySet().stream()
+                        .sorted(java.util.Map.Entry.comparingByValue())
+                        .limit(LOCAL_CACHE_MAX_SIZE / 4)
+                        .map(java.util.Map.Entry::getKey)
+                        .toList()
+                        .forEach(localBlacklist::remove);
+            }
         }
         localBlacklist.put(hash, now + ttlMs);
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return;
         try {
             redis.opsForValue().set(PREFIX_BL + hash, "1", Duration.ofMillis(ttlMs));
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("写入 Redis Token 黑名单失败（已写入本机兜底）: {}", e.getMessage());
         }
     }
@@ -66,9 +78,15 @@ public class TokenBlacklistService {
             }
             localBlacklist.remove(hash, localExp);
         }
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            return failClosedOnRedisError;
+        }
         try {
-            return Boolean.TRUE.equals(redis.hasKey(PREFIX_BL + hash));
+            boolean hit = Boolean.TRUE.equals(redis.hasKey(PREFIX_BL + hash));
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+            return hit;
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("查询 Redis Token 黑名单异常（failClosed={}）: {}", failClosedOnRedisError, e.getMessage());
             return failClosedOnRedisError;
         }
@@ -78,14 +96,17 @@ public class TokenBlacklistService {
     public void revokeUserBeforeNow(Long userId) {
         if (userId == null) return;
         long ts = System.currentTimeMillis();
-        localRevokedAt.merge(userId, ts, Math::max);
+        putLocalRevoked(userId, ts);
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return;
         try {
             redis.opsForValue().set(
                     PREFIX_PWD_AT + userId,
                     String.valueOf(ts),
                     PWD_RECORD_TTL
             );
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("记录密码变更时间失败（已写入本机兜底）: {}", e.getMessage());
         }
     }
@@ -94,14 +115,17 @@ public class TokenBlacklistService {
     public void revokeUserImmediately(Long userId) {
         if (userId == null) return;
         long ts = System.currentTimeMillis() + 2000L;
-        localRevokedAt.merge(userId, ts, Math::max);
+        putLocalRevoked(userId, ts);
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return;
         try {
             redis.opsForValue().set(
                     PREFIX_PWD_AT + userId,
                     String.valueOf(ts),
                     PWD_RECORD_TTL
             );
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("记录账号封禁吊销时间失败（已写入本机兜底）: {}", e.getMessage());
         }
     }
@@ -113,16 +137,37 @@ public class TokenBlacklistService {
         if (localTs != null && issuedAt.getTime() + 1000L < localTs) {
             return true;
         }
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            return failClosedOnRedisError;
+        }
         try {
             String val = redis.opsForValue().get(PREFIX_PWD_AT + userId);
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
             if (val == null || val.isBlank()) return false;
             long changedAt = Long.parseLong(val);
             // 留 1000ms 容错避免同秒签发误判
             return issuedAt.getTime() + 1000L < changedAt;
         } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
             log.warn("查询 Redis 吊销时间戳异常（failClosed={}）: {}", failClosedOnRedisError, e.getMessage());
             return failClosedOnRedisError;
         }
+    }
+
+    private void putLocalRevoked(Long userId, long ts) {
+        if (localRevokedAt.size() >= LOCAL_CACHE_MAX_SIZE) {
+            long cutoff = System.currentTimeMillis() - PWD_RECORD_TTL.toMillis();
+            localRevokedAt.entrySet().removeIf(e -> e.getValue() < cutoff);
+            if (localRevokedAt.size() >= LOCAL_CACHE_MAX_SIZE) {
+                localRevokedAt.entrySet().stream()
+                        .sorted(java.util.Map.Entry.comparingByValue())
+                        .limit(LOCAL_CACHE_MAX_SIZE / 4)
+                        .map(java.util.Map.Entry::getKey)
+                        .toList()
+                        .forEach(localRevokedAt::remove);
+            }
+        }
+        localRevokedAt.merge(userId, ts, Math::max);
     }
 
     private String sha256(String raw) {

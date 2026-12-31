@@ -326,195 +326,53 @@ onMounted(load);
 </script>
 
 <style scoped>
-.rv-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.rv-head-left,
-.rv-head-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.rv-title {
-  font-weight: 600;
-  margin-right: 4px;
-}
-.rv-hint {
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-}
-.rv-user-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.rv-user-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-}
-.rv-user-phone {
-  font-size: 11.5px;
-  color: var(--app-text-tertiary);
-}
-.rv-star {
-  font-weight: 600;
-  color: #ff9500;
-}
-.rv-imgs {
-  display: flex;
-  gap: 4px;
-}
-.rv-thumb {
-  width: 34px;
-  height: 34px;
-  border-radius: 6px;
-}
-.rv-muted {
-  color: var(--app-text-tertiary);
-  font-size: 12px;
-}
-.rv-row-ops {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* ---------- 展开后的评价详情卡片 ---------- */
+.rv-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rv-head-left, .rv-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rv-title { font-weight: 600; margin-right: 4px; }
+.rv-hint { font-size: 12px; color: var(--app-text-tertiary); }
+.rv-user-cell { display: flex; flex-direction: column; gap: 2px; }
+.rv-user-name { font-size: 13px; font-weight: 600; color: var(--app-text-primary); }
+.rv-user-phone { font-size: 11.5px; color: var(--app-text-tertiary); }
+.rv-star { font-weight: 600; color: #ff9500; }
+.rv-imgs { display: flex; gap: 4px; }
+.rv-thumb { width: 34px; height: 34px; border-radius: 6px; }
+.rv-muted { color: var(--app-text-tertiary); font-size: 12px; }
+.rv-row-ops { display: inline-flex; align-items: center; gap: 6px; }
 .rv-detail-card {
-  margin: 6px 14px 10px 44px;
-  padding: 16px 18px;
-  border-radius: 12px;
-  background: var(--app-bg-subtle);
-  border: 1px solid var(--app-separator);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  margin: 6px 14px 10px 44px; padding: 16px 18px; border-radius: 12px; background: var(--app-bg-subtle);
+  border: 1px solid var(--app-separator); display: flex; flex-direction: column; gap: 12px;
 }
 .rdc-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding-bottom: 12px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding-bottom: 12px;
   border-bottom: 1px solid var(--app-separator);
 }
-.rdc-user {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
+.rdc-user { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .rdc-avatar {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  overflow: hidden;
-  background: var(--app-accent-soft);
-  color: var(--app-accent);
-  font-size: 15px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
+  width: 42px; height: 42px; border-radius: 50%; overflow: hidden; background: var(--app-accent-soft);
+  color: var(--app-accent); font-size: 15px; font-weight: 700; display: grid; place-items: center; flex-shrink: 0;
   border: 1px solid var(--app-separator);
 }
-.rdc-avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.rdc-user-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.rdc-user-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.rdc-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--app-text-primary);
-}
-.rdc-phone {
-  font-size: 12.5px;
-  color: var(--app-text-secondary);
-}
-.rdc-meta-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-}
-.rdc-score {
-  font-weight: 700;
-  color: #ff9500;
-}
-.rdc-dot {
-  opacity: 0.6;
-}
-.rdc-actions {
-  flex-shrink: 0;
-}
-.rdc-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.rdc-section-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--app-text-tertiary);
-}
-.rdc-content {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: var(--app-text-primary);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.rdc-gallery {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.rdc-img {
-  width: 78px;
-  height: 78px;
-  border-radius: 8px;
-  border: 1px solid var(--app-separator);
-}
+.rdc-avatar-img { width: 100%; height: 100%; object-fit: cover; }
+.rdc-user-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rdc-user-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rdc-name { font-size: 14px; font-weight: 700; color: var(--app-text-primary); }
+.rdc-phone { font-size: 12.5px; color: var(--app-text-secondary); }
+.rdc-meta-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--app-text-tertiary); }
+.rdc-score { font-weight: 700; color: #ff9500; }
+.rdc-dot { opacity: 0.6; }
+.rdc-actions { flex-shrink: 0; }
+.rdc-body { display: flex; flex-direction: column; gap: 10px; }
+.rdc-section-label { font-size: 12px; font-weight: 600; color: var(--app-text-tertiary); }
+.rdc-content { margin: 0; font-size: 13.5px; line-height: 1.65; color: var(--app-text-primary); white-space: pre-wrap; word-break: break-word; }
+.rdc-gallery { display: flex; flex-wrap: wrap; gap: 8px; }
+.rdc-img { width: 78px; height: 78px; border-radius: 8px; border: 1px solid var(--app-separator); }
 .rdc-reply-box {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--app-bg-surface);
-  border: 1px solid var(--app-separator);
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--app-text-secondary);
+  padding: 10px 12px; border-radius: 10px; background: var(--app-bg-surface); border: 1px solid var(--app-separator);
+  font-size: 13px; line-height: 1.55; color: var(--app-text-secondary);
 }
-.rdc-reply-label {
-  font-weight: 600;
-  color: var(--app-accent);
-}
+.rdc-reply-label { font-weight: 600; color: var(--app-accent); }
 </style>
 
 <style>
-.el-table .rv-clickable-row {
-  cursor: pointer;
-}
+.el-table .rv-clickable-row { cursor: pointer; }
 </style>

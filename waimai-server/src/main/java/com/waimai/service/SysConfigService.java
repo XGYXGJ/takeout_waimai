@@ -83,6 +83,9 @@ public class SysConfigService {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.common.cache.HotCache hotCache;
+
     public void set(String key, String value) {
         SysConfig c = new SysConfig();
         c.setConfigKey(key);
@@ -94,6 +97,9 @@ public class SysConfigService {
             mapper.updateById(c);
         }
         cache.put(key, value == null ? "" : value);
+        if (hotCache != null) {
+            hotCache.evictPrefixAfterCommit("merchant:", "admin:", "hall:");
+        }
     }
 
     public List<SysConfig> listAll() {

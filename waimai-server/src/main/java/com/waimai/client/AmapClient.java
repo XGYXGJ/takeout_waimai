@@ -2,15 +2,18 @@ package com.waimai.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.waimai.common.cache.HotCache;
 import com.waimai.service.SysConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 高德 Web 服务客户端：地理编码 + 骑行路径规划。
@@ -30,12 +33,20 @@ public class AmapClient {
     private final SysConfigService sysConfigService;
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private HotCache hotCache;
+
     /**
-     * 地理编码：地址字符串 → [lng, lat]。
+     * 地理编码：地址字符串 → [lng, lat]（10 分钟 L1 缓存，避免重复外网往返）。
      *
      * @return double[]{lng, lat}，失败返回 null
      */
     public double[] geocode(String address) {
+        if (address == null || address.isBlank()) return null;
+        if (hotCache != null) {
+            double[] cached = hotCache.get("amap:geo:" + address.trim());
+            if (cached != null) return cached;
+        }
         String key = webKey();
         if (key == null) return null;
         try {
@@ -53,7 +64,9 @@ public class AmapClient {
             JsonNode geo = root.path("geocodes").get(0);
             if (geo == null) return null;
             String[] parts = geo.path("location").asText().split(",");
-            return new double[]{Double.parseDouble(parts[0]), Double.parseDouble(parts[1])};
+            double[] res = new double[]{Double.parseDouble(parts[0]), Double.parseDouble(parts[1])};
+            if (hotCache != null) hotCache.put("amap:geo:" + address.trim(), res, 600_000L);
+            return res;
         } catch (Exception e) {
             log.warn("[Amap] geocode 异常 address={}: {}", address, e.getMessage());
             return null;
@@ -80,8 +93,13 @@ public class AmapClient {
         return plan == null ? List.of() : plan.points();
     }
 
-    /** 骑行路径规划详情（包含总里程与预计用时），失败返回 null */
+    /** 骑行路径规划详情（包含总里程与预计用时，5 分钟 L1 缓存），失败返回 null */
     public BikingPlan bikingRouteDetail(double fromLng, double fromLat, double toLng, double toLat) {
+        String cacheKey = String.format(Locale.ROOT, "amap:bike:%.4f,%.4f->%.4f,%.4f", fromLng, fromLat, toLng, toLat);
+        if (hotCache != null) {
+            BikingPlan cached = hotCache.get(cacheKey);
+            if (cached != null) return cached;
+        }
         String key = webKey();
         if (key == null) return null;
         try {
@@ -116,7 +134,9 @@ public class AmapClient {
                 }
             }
             if (points.isEmpty()) return null;
-            return new BikingPlan(points, distance, duration);
+            BikingPlan plan = new BikingPlan(points, distance, duration);
+            if (hotCache != null) hotCache.put(cacheKey, plan, 300_000L);
+            return plan;
         } catch (Exception e) {
             log.warn("[Amap] bikingRoute 异常 from={},{} to={},{}: {}", fromLng, fromLat, toLng, toLat, e.getMessage());
             return null;

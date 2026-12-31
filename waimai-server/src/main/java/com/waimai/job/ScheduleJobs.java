@@ -85,17 +85,19 @@ public class ScheduleJobs {
         String lockKey = "waimai:job:lock:" + jobName;
         String token = UUID.randomUUID().toString();
         boolean acquired = false;
-        try {
-            if (redis != null && redis.opsForValue() != null) {
+        if (redis != null && redis.opsForValue() != null && !com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            try {
                 Boolean ok = redis.opsForValue().setIfAbsent(lockKey, token, Duration.ofSeconds(Math.max(10L, ttlSeconds)));
+                com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
                 if (Boolean.FALSE.equals(ok)) {
                     log.debug("[job] {} 正在由其他实例执行，跳过本轮", jobName);
                     return;
                 }
                 acquired = Boolean.TRUE.equals(ok);
+            } catch (Exception e) {
+                com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+                log.warn("[job] {} 获取分布式锁失败（降级执行）：{}", jobName, e.getMessage());
             }
-        } catch (Exception e) {
-            log.warn("[job] {} 获取分布式锁失败（降级执行）：{}", jobName, e.getMessage());
         }
         try {
             task.run();
@@ -201,7 +203,16 @@ public class ScheduleJobs {
                     s.setStatDate(yesterday);
                     s.setQuantity(qty);
                     s.setAmount(amt);
-                    dishSalesDailyMapper.insert(s);
+                    try {
+                        dishSalesDailyMapper.insert(s);
+                    } catch (org.springframework.dao.DuplicateKeyException dup) {
+                        dishSalesDailyMapper.update(null,
+                                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<DishSalesDaily>()
+                                        .eq("dish_id", e.getKey())
+                                        .eq("stat_date", yesterday)
+                                        .set("quantity", qty)
+                                        .set("amount", amt));
+                    }
                 }
             }
             log.info("[job] daily sales aggregate done, dishes={}", agg.size());
@@ -251,17 +262,19 @@ public class ScheduleJobs {
         String lockKey = "waimai:job:lock:" + jobName;
         String token = UUID.randomUUID().toString();
         boolean acquired = false;
-        try {
-            if (redis != null && redis.opsForValue() != null) {
+        if (redis != null && redis.opsForValue() != null && !com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            try {
                 Boolean ok = redis.opsForValue().setIfAbsent(lockKey, token, Duration.ofSeconds(Math.max(10L, ttlSeconds)));
+                com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
                 if (Boolean.FALSE.equals(ok)) {
                     log.debug("[job] {} 正在由其他实例执行，跳过本轮", jobName);
                     return false;
                 }
                 acquired = Boolean.TRUE.equals(ok);
+            } catch (Exception e) {
+                com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+                log.warn("[job] {} 获取分布式锁失败（降级执行）：{}", jobName, e.getMessage());
             }
-        } catch (Exception e) {
-            log.warn("[job] {} 获取分布式锁失败（降级执行）：{}", jobName, e.getMessage());
         }
         try {
             task.run();
@@ -411,6 +424,9 @@ public class ScheduleJobs {
                     cnt++;
                 }
             }
+            if ((expiredTemplates > 0 || cnt > 0) && hotCache != null) {
+                hotCache.evictPrefixAfterCommit("coupon:", "merchant:");
+            }
             log.info("[job] expire coupons done, templates={}, userCoupons={}", expiredTemplates, cnt);
         });
     }
@@ -471,8 +487,12 @@ public class ScheduleJobs {
 
     /* ---------- 库存 Redis/DB 对账（每5分钟） ---------- */
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.waimai.common.cache.HotCache hotCache;
+
     @Scheduled(cron = "0 */5 * * * ?", zone = "Asia/Shanghai")
     public void reconcileStock() {
+        if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return;
         runWithLock("reconcile_stock", 240, () -> {
             List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>().eq("status", 1).select("id"));
             int fixed = 0;
@@ -496,10 +516,12 @@ public class ScheduleJobs {
                     String valAgain = redis.opsForValue().get(key);
                     if (!val.equals(valAgain)) continue;
                     if (redisStock == null || redisStock != dbStock) {
-                        redis.opsForValue().set(key, String.valueOf(dbStock));
+                        redis.opsForValue().set(key, String.valueOf(dbStock), java.time.Duration.ofMinutes(30));
                         fixed++;
                     }
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
                 } catch (Exception e) {
+                    com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
                     log.warn("[job] stock reconcile skipped (redis unavailable): {}", e.getMessage());
                     return;
                 }

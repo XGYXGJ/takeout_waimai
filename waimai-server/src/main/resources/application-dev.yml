@@ -20,4 +20,5 @@ spring:
 
 logging:
   level:
-    com.waimai.mapper: debug
+    # 关闭高开销同步逐行 SQL 结果刷屏日志（排查 SQL 时可临时改回 debug）
+    com.waimai.mapper: warn

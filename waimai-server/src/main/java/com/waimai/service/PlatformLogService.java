@@ -1,6 +1,7 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.waimai.common.cache.HotCache;
 import com.waimai.entity.*;
 import com.waimai.mapper.*;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +41,9 @@ public class PlatformLogService {
 
     @Autowired(required = false)
     private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    private HotCache hotCache;
 
     private volatile boolean backfilled = false;
 
@@ -141,8 +145,12 @@ public class PlatformLogService {
         List<PlatformLog> records = platformLogMapper.selectList(
                 qw.last("limit " + offset + "," + s));
 
-        // 单条条件聚合 SQL 一次拿齐总数、今日数、失败数与五角色统计（替代 8 次独立 COUNT(*)）
-        Map<String, Object> agg = platformLogMapper.selectOverviewStats(LocalDate.now().atStartOfDay());
+        // 单条条件聚合 SQL 一次拿齐总数、今日数、失败数与五角色统计（10s L1 缓存，避免高频翻页反复全表扫描）
+        LocalDateTime dayStart = LocalDate.now().atStartOfDay();
+        Map<String, Object> agg = hotCache != null
+                ? hotCache.getOrLoad("plog:overview:" + LocalDate.now(), 10_000L,
+                        () -> platformLogMapper.selectOverviewStats(dayStart))
+                : platformLogMapper.selectOverviewStats(dayStart);
         long totalAll = readStatLong(agg, "totalAll");
         long todayCount = readStatLong(agg, "todayCount");
         long failCount = readStatLong(agg, "failCount");

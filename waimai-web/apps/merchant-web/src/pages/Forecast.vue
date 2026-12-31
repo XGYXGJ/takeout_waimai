@@ -90,7 +90,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import * as echarts from 'echarts';
+import { echarts, type ECharts } from '@waimai/shared/src/echarts';
 import { ElMessage } from 'element-plus';
 import { subscribeTheme } from '@waimai/shared';
 import { apiForecast } from '@/api';
@@ -106,8 +106,8 @@ const keyword = ref('');
 const activeDishId = ref<number | null>(null);
 const mainChartRef = ref<HTMLElement | null>(null);
 const sparkRefs = new Map<number, HTMLElement>();
-const sparkCharts = new Map<number, echarts.ECharts>();
-let mainChart: echarts.ECharts | null = null;
+const sparkCharts = new Map<number, ECharts>();
+let mainChart: ECharts | null = null;
 
 const filteredItems = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
@@ -144,10 +144,13 @@ function selectDish(row: any) {
   renderMainChart();
 }
 
+let unmounted = false;
+
 function renderMainChart() {
   nextTick(() => {
+    if (unmounted) return;
     const item = activeItem.value;
-    if (!item || !mainChartRef.value) return;
+    if (!item || !mainChartRef.value || !mainChartRef.value.isConnected) return;
     if (!mainChart) {
       mainChart = echarts.init(mainChartRef.value);
     }
@@ -224,6 +227,7 @@ function renderMainChart() {
 
 function renderSparklines() {
   nextTick(() => {
+    if (unmounted) return;
     // 先释放已卸载旧 DOM 上残留的 ECharts 实例，避免筛选后切回列表时迷你图变空白
     sparkCharts.forEach((c) => {
       try { c.dispose(); } catch {}
@@ -269,119 +273,55 @@ function onResize() {
 }
 
 onMounted(async () => {
+  unmounted = false;
   window.addEventListener('resize', onResize);
   unsubTheme = subscribeTheme(() => {
-    renderMainChart();
+    if (!unmounted) renderMainChart();
   });
   loading.value = true;
   try {
     const data: any = await apiForecast();
+    if (unmounted) return;
     items.value = data.items || [];
     if (items.value.length) activeDishId.value = items.value[0].dishId;
     renderMainChart();
     renderSparklines();
   } catch (e: any) {
-    ElMessage.error(e?.message || '销量预测数据加载失败');
+    if (!unmounted) ElMessage.error(e?.message || '销量预测数据加载失败');
   } finally {
-    loading.value = false;
+    if (!unmounted) loading.value = false;
   }
 });
 
 onUnmounted(() => {
+  unmounted = true;
   window.removeEventListener('resize', onResize);
   unsubTheme?.();
   mainChart?.dispose();
+  mainChart = null;
   sparkCharts.forEach((c) => c.dispose());
+  sparkCharts.clear();
 });
 </script>
 
 <style scoped>
-.forecast-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.kpi-row {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-}
-
+.forecast-page { display: flex; flex-direction: column; gap: 16px; }
+.kpi-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .kpi-card {
-  background: var(--app-bg-surface);
-  border: 1px solid var(--app-separator);
-  border-radius: var(--app-radius-lg);
-  padding: 16px 18px;
-  box-shadow: var(--app-shadow-card);
+  background: var(--app-bg-surface); border: 1px solid var(--app-separator); border-radius: var(--app-radius-lg);
+  padding: 16px 18px; box-shadow: var(--app-shadow-card);
 }
-
-.kpi-label {
-  font-size: 12.5px;
-  color: var(--app-text-secondary);
-}
-
-.kpi-value {
-  margin: 6px 0 4px;
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--app-text-primary);
-}
-
-.kpi-value.accent {
-  color: #ff6b2c;
-}
-
-.kpi-value.model-tag {
-  font-size: 20px;
-  color: #007aff;
-}
-
-.kpi-hint {
-  font-size: 11.5px;
-  color: var(--app-text-tertiary);
-}
-
-.chart-head,
-.table-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.chart-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-}
-
-.chart-sub {
-  margin-left: 10px;
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-}
-
-.chart-pills {
-  display: flex;
-  gap: 8px;
-}
-
-.main-chart {
-  width: 100%;
-  height: 260px;
-}
-
-.forecast-num {
-  color: #ff6b2c;
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-:deep(.clickable-row) {
-  cursor: pointer;
-}
+.kpi-label { font-size: 12.5px; color: var(--app-text-secondary); }
+.kpi-value { margin: 6px 0 4px; font-size: 24px; font-weight: 700; color: var(--app-text-primary); }
+.kpi-value.accent { color: #ff6b2c; }
+.kpi-value.model-tag { font-size: 20px; color: #007aff; }
+.kpi-hint { font-size: 11.5px; color: var(--app-text-tertiary); }
+.chart-head, .table-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.chart-title { font-size: 15px; font-weight: 600; color: var(--app-text-primary); }
+.chart-sub { margin-left: 10px; font-size: 12px; color: var(--app-text-tertiary); }
+.chart-pills { display: flex; gap: 8px; }
+.main-chart { width: 100%; height: 260px; }
+.forecast-num { color: #ff6b2c; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+:deep(.clickable-row) { cursor: pointer; }
 </style>

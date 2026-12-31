@@ -200,37 +200,13 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.hd {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
+.hd { display: flex; justify-content: space-between; align-items: center; }
 .stat {
-  text-align: left;
-  padding: 16px 18px;
-  background: var(--app-bg-subtle);
-  border: 1px solid var(--app-separator);
+  text-align: left; padding: 16px 18px; background: var(--app-bg-subtle); border: 1px solid var(--app-separator);
   border-radius: var(--app-radius-md);
 }
-.stat-label {
-  color: var(--app-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-.stat-value {
-  font-size: 26px;
-  font-weight: 700;
-  margin: 8px 0 4px;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-.stat-sub {
-  color: var(--app-text-tertiary);
-  font-size: 12px;
-}
-.money-red {
-  color: #ff3b30;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
+.stat-label { color: var(--app-text-secondary); font-size: 13px; font-weight: 500; }
+.stat-value { font-size: 26px; font-weight: 700; margin: 8px 0 4px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.stat-sub { color: var(--app-text-tertiary); font-size: 12px; }
+.money-red { color: #ff3b30; font-weight: 600; font-variant-numeric: tabular-nums; }
 </style>

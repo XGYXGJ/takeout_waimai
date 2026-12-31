@@ -259,21 +259,33 @@ public class RecommendService {
             scoreByDish.merge(b.getDishId(), baseWeight * (0.5 + 0.5 * decay), Double::sum);
         }
 
-        scoreByDish.entrySet().stream()
+        List<Map.Entry<Long, Double>> topRecent = scoreByDish.entrySet().stream()
                 .sorted((a, b) -> Double.compare(b.getValue(), a.getValue()))
                 .limit(20)
-                .forEach(e -> {
-                    Dish d = dishMapper.selectById(e.getKey());
-                    if (d != null && Integer.valueOf(1).equals(d.getStatus())
-                            && nearIds.contains(d.getMerchantId())) {
-                        putPool(pool, d, "RECENT", e.getValue());
-                    }
-                });
+                .toList();
+        if (!topRecent.isEmpty()) {
+            Map<Long, Dish> dishMap = com.waimai.common.util.BatchLoaders.mapById(
+                    dishMapper, topRecent.stream().map(Map.Entry::getKey).toList(), Dish::getId);
+            for (Map.Entry<Long, Double> e : topRecent) {
+                Dish d = dishMap.get(e.getKey());
+                if (d != null && Integer.valueOf(1).equals(d.getStatus())
+                        && nearIds.contains(d.getMerchantId())) {
+                    putPool(pool, d, "RECENT", e.getValue());
+                }
+            }
+        }
     }
 
     private void recallUserCf(Map<Long, ScoredDish> pool, Long userId, Set<Long> nearIds) {
-        if (nearIds.isEmpty()) return;
-        List<String> recs = redis.opsForList().range("user:cf:" + userId, 0, 29);
+        if (nearIds.isEmpty() || redis == null || com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return;
+        List<String> recs;
+        try {
+            recs = redis.opsForList().range("user:cf:" + userId, 0, 29);
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+        } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+            return;
+        }
         if (recs == null || recs.isEmpty()) return;
         Map<Long, Double> scoreById = new LinkedHashMap<>();
         for (String s : recs) {
@@ -300,8 +312,15 @@ public class RecommendService {
     }
 
     private void recallTag(Map<Long, ScoredDish> pool, Long userId, Set<Long> nearIds) {
-        if (nearIds.isEmpty()) return;
-        Map<Object, Object> profile = redis.opsForHash().entries("user:profile:" + userId);
+        if (nearIds.isEmpty() || redis == null || com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) return;
+        Map<Object, Object> profile;
+        try {
+            profile = redis.opsForHash().entries("user:profile:" + userId);
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
+        } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+            return;
+        }
         if (profile == null || profile.isEmpty()) return;
         profile.entrySet().stream()
                 .map(e -> Map.entry(String.valueOf(e.getKey()), parseDoubleSafe(e.getValue(), Double.NaN)))
@@ -330,24 +349,26 @@ public class RecommendService {
         }
     }
 
-    /** GEO 路按「距离由近到远」优先召回附近门店菜品，与 HOT 路（按销量优先）差异化分工 */
+    /** GEO 路按「距离由近到远」批量召回附近门店菜品（8 次循环查库合并为 1 次 IN 查询） */
     private void recallGeo(Map<Long, ScoredDish> pool, Map<Long, Double> nearDistMap) {
         if (nearDistMap == null || nearDistMap.isEmpty()) return;
         List<Map.Entry<Long, Double>> closest = nearDistMap.entrySet().stream()
                 .sorted(Map.Entry.comparingByValue())
                 .limit(8)
                 .collect(Collectors.toList());
+        List<Long> topMerchantIds = closest.stream().map(Map.Entry::getKey).toList();
+        List<Dish> allDishes = dishMapper.selectList(new QueryWrapper<Dish>()
+                .eq("status", 1)
+                .in("merchant_id", topMerchantIds)
+                .orderByDesc("monthly_sales"));
+        Map<Long, List<Dish>> byMerchant = com.waimai.common.util.BatchLoaders.groupBy(allDishes, Dish::getMerchantId);
         for (Map.Entry<Long, Double> entry : closest) {
-            Long merchantId = entry.getKey();
             double distKm = entry.getValue() == null ? 0.0 : entry.getValue();
             double geoScore = 1.0 / (1.0 + Math.max(0.0, distKm));
-            List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>()
-                    .eq("status", 1)
-                    .eq("merchant_id", merchantId)
-                    .orderByDesc("monthly_sales")
-                    .last("limit 3"));
-            for (Dish d : dishes) {
-                putPool(pool, d, "GEO", geoScore);
+            List<Dish> dishes = byMerchant.getOrDefault(entry.getKey(), List.of());
+            int cap = Math.min(3, dishes.size());
+            for (int i = 0; i < cap; i++) {
+                putPool(pool, dishes.get(i), "GEO", geoScore);
             }
         }
     }
@@ -468,11 +489,13 @@ public class RecommendService {
         return result;
     }
 
-    /** 使用 Redis Pipeline 一次网络往返批量读取所有候选菜品的 CTR，消除 N 次 hgetall */
+    /** 使用 Redis Pipeline 一次网络往返批量读取所有候选菜品的 CTR，消除 N 次 hgetall；Redis 离线时直接短路不阻塞 */
     @SuppressWarnings("unchecked")
     private Map<Long, Double> batchReadCtr(List<Long> dishIds) {
         Map<Long, Double> result = new HashMap<>();
-        if (dishIds == null || dishIds.isEmpty()) return result;
+        if (dishIds == null || dishIds.isEmpty() || redis == null || com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+            return result;
+        }
         try {
             List<Object> piped = redis.executePipelined((org.springframework.data.redis.core.RedisCallback<Object>) conn -> {
                 for (Long did : dishIds) {
@@ -480,6 +503,7 @@ public class RecommendService {
                 }
                 return null;
             });
+            com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
             if (piped != null && piped.size() == dishIds.size()) {
                 for (int i = 0; i < dishIds.size(); i++) {
                     Object obj = piped.get(i);
@@ -490,17 +514,27 @@ public class RecommendService {
                 }
                 return result;
             }
-        } catch (Exception ignore) {
-            // Pipeline 不可用时降级回逐条读
+        } catch (Exception e) {
+            com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+            if (com.waimai.common.cache.HotCache.RedisCircuit.isConnectionFailure(e)
+                    || com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) {
+                return result;
+            }
+            // 仅在非连接异常（如单测 mock 不支持 pipeline）时降级回逐条读
         }
         for (Long did : dishIds) {
+            if (com.waimai.common.cache.HotCache.RedisCircuit.isOpen()) break;
             try {
                 Map<Object, Object> h = redis.opsForHash().entries("dish:ctr:" + did);
+                com.waimai.common.cache.HotCache.RedisCircuit.recordSuccess();
                 if (h == null || h.isEmpty()) continue;
                 double clicks = parseDoubleSafe(h.get("click"), 0.0);
                 double exposes = parseDoubleSafe(h.get("expose"), 0.0);
                 if (exposes > 0) result.put(did, clicks / exposes);
-            } catch (Exception ignore) { }
+            } catch (Exception e) {
+                com.waimai.common.cache.HotCache.RedisCircuit.recordFailure(e);
+                if (com.waimai.common.cache.HotCache.RedisCircuit.isConnectionFailure(e)) break;
+            }
         }
         return result;
     }

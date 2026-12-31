@@ -325,71 +325,40 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import * as echarts from 'echarts';
 import { ElMessage } from 'element-plus';
-import { subscribeTheme } from '@waimai/shared';
+import { useTrafficPanel } from '@waimai/shared/src/useTrafficPanel';
 import { apiTrafficOverview } from '@/api';
 
 const route = useRoute();
 const router = useRouter();
-const days = ref(7);
 const initialMid = route.query.merchantId ? Number(route.query.merchantId) : undefined;
 const selectedMerchantId = ref<number | undefined>(
   initialMid && Number.isFinite(initialMid) ? initialMid : undefined
 );
-const loading = ref(false);
-const overview = ref<any>({});
-const trendRef = ref<HTMLElement | null>(null);
-let chart: echarts.ECharts | null = null;
-let unsubTheme: (() => void) | null = null;
-
 const FUNNEL_COLORS = ['#007aff', '#5856d6', '#ff9500', '#28a745'];
-const SOURCE_COLORS: Record<string, string> = {
-  HOME_HALL: '#007aff',
-  STAR_HALL: '#ff6a00',
-  SEARCH: '#28a745',
-  SEARCH_AD: '#ff9500',
-  RECOMMEND: '#af52de',
-  AI_CHAT: '#5856d6',
-  DIRECT: '#8e8e93',
-};
 
-const summary = computed(() => overview.value?.summary || {});
-const funnel = computed<any[]>(() => overview.value?.funnel || []);
-const channels = computed<any[]>(() => overview.value?.channels || []);
-const dishes = computed<any[]>(() => overview.value?.dishes || []);
-const bidRoi = computed(() => overview.value?.bidRoi || {});
+const {
+  days, loading, overview, trendRef, summary, funnel, channels, dishes, bidRoi,
+  sourceColor, fmtInt, money, fmtPct, funnelWidth, load,
+} = useTrafficPanel({
+  fetchOverview: (d) => apiTrafficOverview(d, selectedMerchantId.value),
+  onError: (msg) => ElMessage.error(msg),
+  palette: {
+    impressions: '#007aff',
+    impressionsAreaStart: 'rgba(0, 122, 255, 0.2)',
+    impressionsAreaEnd: 'rgba(0, 122, 255, 0.0)',
+    enters: '#5856d6',
+    orders: '#28a745',
+  },
+});
+
 const merchantOptions = computed<any[]>(() => overview.value?.merchantOptions || []);
 const merchantRanking = computed<any[]>(() => overview.value?.merchantRanking || []);
 
-function sourceColor(src: string) {
-  return SOURCE_COLORS[src] || '#8e8e93';
-}
-
-function fmtInt(v: any) {
-  return Number(v || 0).toLocaleString();
-}
-
-function money(v: any) {
-  return Number(v || 0).toFixed(2);
-}
-
-function fmtPct(v: any) {
-  return `${Number(v || 0).toFixed(1)}%`;
-}
-
-function funnelWidth(uv: number, idx: number) {
-  const base = Math.max(
-    ...funnel.value.map((item) => Number(item?.uv || 0)),
-    1
-  );
-  if (uv <= 0) return idx === 0 ? 4 : 0;
-  return Math.max(6, Math.min(100, Math.round((uv / base) * 100)));
-}
-
-function onMerchantChange(val: number | undefined) {
+function syncMerchant(val: number | undefined) {
+  selectedMerchantId.value = val;
   const nextQuery = { ...route.query };
   if (val != null) nextQuery.merchantId = String(val);
   else delete nextQuery.merchantId;
@@ -397,113 +366,9 @@ function onMerchantChange(val: number | undefined) {
   load();
 }
 
-function selectShop(id: number) {
-  selectedMerchantId.value = id;
-  router.replace({ query: { ...route.query, merchantId: String(id) } });
-  load();
-}
-
-function clearShop() {
-  selectedMerchantId.value = undefined;
-  const nextQuery = { ...route.query };
-  delete nextQuery.merchantId;
-  router.replace({ query: nextQuery });
-  load();
-}
-
-function renderChart() {
-  if (!trendRef.value) return;
-  if (chart) chart.dispose();
-  chart = echarts.init(trendRef.value);
-  const trend: any[] = overview.value?.trend || [];
-  const labels = trend.map((t) => t.label);
-  const isDark =
-    typeof document !== 'undefined' &&
-    (document.documentElement.getAttribute('data-theme') === 'dark' ||
-      document.documentElement.classList.contains('dark'));
-  const axisLabelColor = isDark ? '#a1a1aa' : '#6e6e73';
-  const yLabelColor = isDark ? 'rgba(161, 161, 170, 0.82)' : '#8e8e93';
-  const axisLineColor = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(60, 60, 67, 0.14)';
-  const splitLineColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(60, 60, 67, 0.08)';
-  chart.setOption({
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: isDark ? 'rgba(28, 28, 30, 0.94)' : 'rgba(255, 255, 255, 0.94)',
-      borderColor: axisLineColor,
-      textStyle: { color: isDark ? '#f5f5f7' : '#1d1d1f', fontSize: 13 },
-    },
-    legend: {
-      top: 0,
-      right: 4,
-      textStyle: { color: axisLabelColor, fontSize: 12 },
-    },
-    grid: { top: 34, right: 16, bottom: 26, left: 40 },
-    xAxis: {
-      type: 'category',
-      data: labels,
-      axisLine: { lineStyle: { color: axisLineColor } },
-      axisLabel: { color: axisLabelColor, fontSize: 12 },
-    },
-    yAxis: {
-      type: 'value',
-      minInterval: 1,
-      splitLine: { lineStyle: { color: splitLineColor, type: 'dashed' } },
-      axisLabel: { color: yLabelColor, fontSize: 12 },
-    },
-    series: [
-      {
-        name: '店外曝光',
-        type: 'line',
-        smooth: true,
-        symbolSize: 6,
-        data: trend.map((t) => t.impressions),
-        lineStyle: { color: '#007aff', width: 2.2 },
-        itemStyle: { color: '#007aff' },
-        areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(0, 122, 255, 0.2)' },
-            { offset: 1, color: 'rgba(0, 122, 255, 0.0)' },
-          ]),
-        },
-      },
-      {
-        name: '进店浏览',
-        type: 'line',
-        smooth: true,
-        symbolSize: 6,
-        data: trend.map((t) => t.enters),
-        lineStyle: { color: '#5856d6', width: 2.2 },
-        itemStyle: { color: '#5856d6' },
-      },
-      {
-        name: '有效订单',
-        type: 'line',
-        smooth: true,
-        symbolSize: 6,
-        data: trend.map((t) => t.orders),
-        lineStyle: { color: '#28a745', width: 2.4 },
-        itemStyle: { color: '#28a745' },
-      },
-    ],
-  });
-}
-
-function onResize() {
-  chart?.resize();
-}
-
-async function load() {
-  loading.value = true;
-  try {
-    overview.value = (await apiTrafficOverview(days.value, selectedMerchantId.value)) || {};
-    await nextTick();
-    renderChart();
-  } catch (e: any) {
-    ElMessage.error(e?.message || '流量数据加载失败');
-  } finally {
-    loading.value = false;
-  }
-}
+const onMerchantChange = (val: number | undefined) => syncMerchant(val);
+const selectShop = (id: number) => syncMerchant(id);
+const clearShop = () => syncMerchant(undefined);
 
 watch(
   () => route.query.merchantId,
@@ -516,225 +381,8 @@ watch(
     }
   },
 );
-
-onMounted(() => {
-  load();
-  window.addEventListener('resize', onResize);
-  unsubTheme = subscribeTheme(() => {
-    renderChart();
-  });
-});
-
-onUnmounted(() => {
-  unsubTheme?.();
-  unsubTheme = null;
-  window.removeEventListener('resize', onResize);
-  chart?.dispose();
-  chart = null;
-});
 </script>
 
 <style scoped>
-.traffic-page {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.toolbar-left,
-.toolbar-right {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.date-range {
-  font-size: 12.5px;
-  color: var(--app-text-tertiary);
-}
-
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 14px;
-}
-
-@media (max-width: 1280px) {
-  .kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 768px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.kpi-card {
-  background: var(--app-bg-surface);
-  border: 1px solid var(--app-separator);
-  border-radius: var(--app-radius-lg);
-  padding: 16px 18px;
-  box-shadow: var(--app-shadow-card);
-}
-
-.kpi-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.kpi-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--app-text-secondary);
-}
-
-.kpi-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.kpi-value {
-  margin-top: 10px;
-  font-size: 25px;
-  font-weight: 700;
-  color: var(--app-text-primary);
-  letter-spacing: -0.02em;
-}
-
-.kpi-sub {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-}
-
-.kpi-sub b {
-  color: var(--app-text-primary);
-}
-
-.card-hd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.hd-tip {
-  font-size: 12.5px;
-  font-weight: 400;
-  color: var(--app-text-tertiary);
-}
-
-.funnel-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.funnel-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.funnel-name {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-}
-
-.funnel-nums {
-  font-size: 13px;
-  color: var(--app-text-primary);
-}
-
-.funnel-pv {
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-}
-
-.funnel-track {
-  height: 10px;
-  border-radius: 999px;
-  background: var(--app-bg-subtle);
-  overflow: hidden;
-}
-
-.funnel-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.5s ease;
-}
-
-.funnel-rate {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-}
-
-.funnel-rate b {
-  color: var(--app-text-primary);
-}
-
-.source-cell {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.source-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.source-name {
-  font-weight: 500;
-  color: var(--app-text-primary);
-}
-
-.bar-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.mini-track {
-  flex: 1;
-  height: 8px;
-  background: var(--app-bg-subtle);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.mini-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.4s ease;
-}
-
-.bar-num {
-  min-width: 44px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--app-text-primary);
-  text-align: right;
-}
+@import '@waimai/shared/src/styles/traffic-panel.css';
 </style>
