@@ -276,10 +276,15 @@ function injectRuntimeStyles() {
       -webkit-backdrop-filter: blur(16px) url(#wm-lg-circle) saturate(175%) brightness(1.06) !important;
     }
 
-    /* 导航选中水滴：轻柔微透镜，不抢图标与文字 */
+    /* 导航选中磨砂透镜：由 droplet.ts 自行管理高透磨砂与 45° 多段折射描边，避免椭圆位移图拉伸变形 */
     html.wm-lg-svg .wm-droplet-main {
-      backdrop-filter: blur(10px) url(#wm-lg-droplet) saturate(170%) !important;
-      -webkit-backdrop-filter: blur(10px) url(#wm-lg-droplet) saturate(170%) !important;
+      backdrop-filter: blur(14px) saturate(185%) brightness(1.02);
+      -webkit-backdrop-filter: blur(14px) saturate(185%) brightness(1.02);
+    }
+    html.wm-lg-svg[data-theme="dark"] .wm-droplet-main,
+    html.wm-lg-svg.dark .wm-droplet-main {
+      backdrop-filter: blur(16px) saturate(185%) brightness(1.06);
+      -webkit-backdrop-filter: blur(16px) saturate(185%) brightness(1.06);
     }
   `;
   document.head.appendChild(style);
@@ -308,11 +313,10 @@ export function installLiquidGlass(options: LiquidGlassInitOptions = {}): void {
       return;
     }
     try {
-      // 4 种克制光学预设：极窄斜角 + 低位移幅值（4.5~6.5px），无彩虹畸变
+      // 3 种克制光学预设：极窄斜角 + 低位移幅值（4.5~6.0px），无彩虹畸变
       const pillMaps = generateOpticalMaps(260, 64, 32, 11, 1.42);
       const panelMaps = generateOpticalMaps(240, 240, 24, 12, 1.38);
       const circleMaps = generateOpticalMaps(96, 96, 48, 12, 1.44);
-      const dropletMaps = generateOpticalMaps(160, 56, 28, 12, 1.45);
 
       if (!pillMaps.displacementUrl || !panelMaps.displacementUrl) {
         return;
@@ -328,7 +332,6 @@ export function installLiquidGlass(options: LiquidGlassInitOptions = {}): void {
             ${buildCleanFilterMarkup('wm-lg-pill', pillMaps.displacementUrl, pillMaps.specularUrl, 6.0, 0.24)}
             ${buildCleanFilterMarkup('wm-lg-panel', panelMaps.displacementUrl, panelMaps.specularUrl, 4.5, 0.16)}
             ${buildCleanFilterMarkup('wm-lg-circle', circleMaps.displacementUrl, circleMaps.specularUrl, 5.5, 0.26)}
-            ${buildCleanFilterMarkup('wm-lg-droplet', dropletMaps.displacementUrl, dropletMaps.specularUrl, 6.5, 0.22)}
           </defs>
         </svg>
       `;

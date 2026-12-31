@@ -118,11 +118,10 @@ function mountDroplets(animate = false) {
   if (bottomDockRef.value && !dockDroplet) {
     dockDroplet = createLiquidDropletController({
       container: bottomDockRef.value,
-      activeSelector: '.dock-item.active',
+      activeSelector: '.dock-item.active .dock-pill',
       axis: 'x',
       accent: 'var(--rider-primary)',
       radius: '999px',
-      inset: { x: 2, y: 1 },
     });
   }
   railDroplet?.sync(animate);
@@ -281,7 +280,7 @@ onUnmounted(() => {
   }
   .rail-brand { cursor: pointer; display: grid; place-items: center; padding-bottom: 4px; }
   .rail-logo { display: inline-flex; width: 38px; height: 38px; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(36, 180, 90, 0.24); }
-  .rail-nav { position: relative; flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; overflow-y: auto; }
+  .rail-nav { position: relative; flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 2px 0; overflow-y: auto; overflow-x: hidden; }
   .rail-item {
     position: relative; z-index: 1; width: 56px; padding: 8px 4px; border-radius: 16px; text-decoration: none;
     color: var(--rider-text-3); display: flex; flex-direction: column; align-items: center; gap: 3px;

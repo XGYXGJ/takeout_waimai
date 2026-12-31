@@ -10,8 +10,8 @@
       </div>
 
       <div ref="navScrollRef" class="nav-scroll">
-        <div class="nav-group-label">日常经营</div>
         <el-menu :default-active="activeMenuPath" class="apple-menu" router>
+          <div class="nav-group-label">日常经营</div>
           <el-menu-item index="/"><el-icon><HomeFilled /></el-icon><span>工作台</span></el-menu-item>
           <el-menu-item index="/orders">
             <el-icon><List /></el-icon>
@@ -21,19 +21,15 @@
           <el-menu-item index="/dishes"><el-icon><Food /></el-icon><span>菜品管理</span></el-menu-item>
           <el-menu-item index="/wallet"><el-icon><Wallet /></el-icon><span>我的钱包</span></el-menu-item>
           <el-menu-item index="/shop"><el-icon><Shop /></el-icon><span>店铺设置</span></el-menu-item>
-        </el-menu>
 
-        <div class="nav-group-label">营销与增长</div>
-        <el-menu :default-active="activeMenuPath" class="apple-menu" router>
+          <div class="nav-group-label">营销与增长</div>
           <el-menu-item index="/traffic"><el-icon><PieChart /></el-icon><span>流量分析</span></el-menu-item>
           <el-menu-item index="/coupons"><el-icon><Ticket /></el-icon><span>优惠券</span></el-menu-item>
           <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon><span>竞价投放</span></el-menu-item>
           <el-menu-item index="/hall"><el-icon><Trophy /></el-icon><span>本周当选</span></el-menu-item>
           <el-menu-item index="/forecast"><el-icon><DataAnalysis /></el-icon><span>销量预测</span></el-menu-item>
-        </el-menu>
 
-        <div class="nav-group-label">顾客服务</div>
-        <el-menu :default-active="activeMenuPath" class="apple-menu" router>
+          <div class="nav-group-label">顾客服务</div>
           <el-menu-item index="/reviews"><el-icon><ChatDotRound /></el-icon><span>评价管理</span></el-menu-item>
           <el-menu-item index="/im">
             <el-icon><ChatLineRound /></el-icon>
@@ -685,14 +681,14 @@ onUnmounted(() => {
 }
 .brand-title { font-size: 15px; font-weight: 700; color: var(--app-text-primary); letter-spacing: -0.02em; line-height: 1.2; }
 .brand-sub { font-size: 11px; color: var(--app-text-tertiary); margin-top: 2px; letter-spacing: 0.01em; }
-.nav-scroll { position: relative; flex: 1; overflow-y: auto; padding: 4px 10px 18px; }
+.nav-scroll { position: relative; flex: 1; overflow-y: auto; overflow-x: hidden; padding: 4px 10px 18px; }
 .nav-group-label {
   position: relative; z-index: 1; font-size: 11px; font-weight: 600; color: var(--app-text-tertiary);
   padding: 12px 12px 5px; letter-spacing: 0.02em;
 }
 .apple-menu { position: relative; z-index: 1; border-right: none !important; background: transparent !important; }
 .apple-menu :deep(.el-menu-item) {
-  height: 38px; line-height: 38px; border-radius: 10px; margin-bottom: 2px; padding: 0 12px !important;
+  height: 38px; line-height: 38px; border-radius: 12px; margin-bottom: 2px; padding: 0 12px !important;
   color: var(--app-text-secondary); font-size: 13.5px; font-weight: 500;
   transition: background-color 0.16s ease, color 0.16s ease;
 }

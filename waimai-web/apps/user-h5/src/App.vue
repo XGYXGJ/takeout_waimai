@@ -389,7 +389,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.app-shell { min-height: 100vh; background: var(--wm-bg-page); position: relative; }
+.app-shell { min-height: 100vh; background: var(--wm-bg-page); position: relative; overflow-x: clip; }
 .app-main { min-height: 100vh; }
 .desktop-sidebar, .wide-cart-fab { display: none; }
 .floating-tabbar {
@@ -418,9 +418,9 @@ onUnmounted(() => {
   .sidebar-logo { flex-shrink: 0; display: inline-flex; filter: drop-shadow(0 4px 10px rgba(255, 59, 48, 0.22)); }
   .sidebar-title { font-size: 15px; font-weight: 800; color: var(--wm-text-1); letter-spacing: -0.02em; }
   .sidebar-sub { font-size: 10px; color: var(--wm-text-4); margin-top: 1px; }
-  .sidebar-nav { position: relative; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .sidebar-nav { position: relative; display: flex; flex-direction: column; gap: 6px; flex: 1; padding: 2px 0; overflow-y: auto; overflow-x: hidden; }
   .sidebar-item {
-    position: relative; z-index: 1; border: none; background: transparent; color: var(--wm-text-2); border-radius: 16px;
+    position: relative; z-index: 1; width: 100%; border: none; background: transparent; color: var(--wm-text-2); border-radius: 16px;
     padding: 11px 12px; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; cursor: pointer;
     text-align: left;
   }

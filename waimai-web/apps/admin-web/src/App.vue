@@ -10,26 +10,22 @@
       </div>
 
       <div ref="navScrollRef" class="nav-scroll">
-        <div class="nav-group-label">运营概览</div>
-        <el-menu :default-active="route.path" class="apple-menu" router>
+        <el-menu :default-active="activeMenu" class="apple-menu" router>
+          <div class="nav-group-label">运营概览</div>
           <el-menu-item index="/"><el-icon><Odometer /></el-icon><span>数据大屏</span></el-menu-item>
           <el-menu-item index="/traffic"><el-icon><PieChart /></el-icon><span>店铺流量</span></el-menu-item>
           <el-menu-item index="/orders"><el-icon><List /></el-icon><span>订单管理</span></el-menu-item>
           <el-menu-item index="/income"><el-icon><Money /></el-icon><span>收入结算</span></el-menu-item>
-        </el-menu>
 
-        <div class="nav-group-label">生态治理</div>
-        <el-menu :default-active="activeMenu" class="apple-menu" router>
+          <div class="nav-group-label">生态治理</div>
           <el-menu-item index="/merchants"><el-icon><Shop /></el-icon><span>商户管理</span></el-menu-item>
           <el-menu-item index="/users"><el-icon><User /></el-icon><span>用户管理</span></el-menu-item>
           <el-menu-item index="/riders"><el-icon><Van /></el-icon><span>骑手管理</span></el-menu-item>
           <el-menu-item index="/reviews"><el-icon><ChatDotRound /></el-icon><span>评价治理</span></el-menu-item>
           <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon><span>本周当选</span></el-menu-item>
           <el-menu-item index="/announcements"><el-icon><Bell /></el-icon><span>公告管理</span></el-menu-item>
-        </el-menu>
 
-        <div class="nav-group-label">智能与系统</div>
-        <el-menu :default-active="route.path" class="apple-menu" router>
+          <div class="nav-group-label">智能与系统</div>
           <el-menu-item index="/ai-models"><el-icon><Cpu /></el-icon><span>AI 模型</span></el-menu-item>
           <el-menu-item index="/recommend-monitor"><el-icon><DataAnalysis /></el-icon><span>推荐监控</span></el-menu-item>
           <el-menu-item index="/operation-logs"><el-icon><Document /></el-icon><span>平台日志</span></el-menu-item>
@@ -316,7 +312,7 @@ onUnmounted(() => {
 }
 .apple-menu { position: relative; z-index: 1; border-right: none !important; background: transparent !important; }
 .apple-menu :deep(.el-menu-item) {
-  height: 38px; line-height: 38px; border-radius: 10px; margin-bottom: 2px; padding: 0 12px !important;
+  height: 38px; line-height: 38px; border-radius: 12px; margin-bottom: 2px; padding: 0 12px !important;
   color: var(--app-text-secondary); font-size: 13.5px; font-weight: 500;
   transition: background-color 0.16s ease, color 0.16s ease;
 }
