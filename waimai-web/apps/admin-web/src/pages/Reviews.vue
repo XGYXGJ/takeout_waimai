@@ -1,5 +1,17 @@
 <template>
   <div class="reviews-page">
+    <!-- 星级评分分布细线柱图（系统主题蓝，支持点击星级联动筛选） -->
+    <NordicRatingDistribution
+      title="全平台星级评分分布"
+      :avg-rating="avgRating"
+      :total="stats.all"
+      :distribution="ratingDist"
+      :good-rate="goodRate"
+      :extra-metrics="extraMetrics"
+      :model-value="rating ?? null"
+      @update:model-value="onSelectStar"
+    />
+
     <!-- AI 情感分布概览卡 -->
     <div class="stat-row">
       <div
@@ -148,6 +160,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { formatDateTime } from '@waimai/shared';
+import NordicRatingDistribution from '@waimai/shared/src/components/NordicRatingDistribution.vue';
 import { apiReviews, apiDeleteReview } from '@/api';
 
 const loading = ref(false);
@@ -158,13 +171,42 @@ const size = ref(12);
 const keyword = ref('');
 const sentiment = ref('');
 const rating = ref<number | undefined>(undefined);
-const stats = ref({ all: 0, neg: 0, neu: 0, pos: 0 });
+const stats = ref({ all: 0, neg: 0, neu: 0, pos: 0, unanalyzed: 0 });
+const avgRating = ref<number>(5);
+const ratingDist = ref<Record<string, number>>({ '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 });
 
 const drawerVisible = ref(false);
 const current = ref<any>(null);
 
+const goodRate = computed(() => {
+  const totalCnt = Number(stats.value.all || 0);
+  if (totalCnt <= 0) return 100;
+  const high = Number(ratingDist.value['5'] || 0) + Number(ratingDist.value['4'] || 0);
+  const distSum = ['5', '4', '3', '2', '1'].reduce((s, k) => s + Number(ratingDist.value[k] || 0), 0);
+  if (distSum > 0) return Math.round((high * 100) / distSum);
+  return Math.round((Number(stats.value.pos || 0) * 100) / totalCnt);
+});
+
+const extraMetrics = computed(() => {
+  const list = [
+    { label: '好评', value: `${stats.value.pos} 条` },
+    { label: '中性', value: `${stats.value.neu} 条` },
+    { label: '差评', value: `${stats.value.neg} 条` },
+  ];
+  if (Number(stats.value.unanalyzed || 0) > 0) {
+    list.push({ label: '待分析', value: `${stats.value.unanalyzed} 条` });
+  }
+  return list;
+});
+
 const statCards = computed(() => [
-  { label: '全部评价', value: '', count: stats.value.all, hint: '点击查看全量评价', color: '' },
+  {
+    label: '全部评价',
+    value: '',
+    count: stats.value.all,
+    hint: stats.value.unanalyzed > 0 ? `含 ${stats.value.unanalyzed} 条待补全情感` : '点击查看全量评价',
+    color: '',
+  },
   { label: 'AI 识别差评', value: 'NEG', count: stats.value.neg, hint: '优先治理与客诉排查', color: '#ff3b30' },
   { label: '中性评价', value: 'NEU', count: stats.value.neu, hint: '常规反馈与改进建议', color: '#ff9500' },
   { label: 'AI 识别好评', value: 'POS', count: stats.value.pos, hint: '正向口碑评价', color: '#28a745' },
@@ -197,6 +239,12 @@ function parseImages(images: string): string[] {
 
 function selectSentiment(val: string) {
   sentiment.value = val;
+  page.value = 1;
+  load();
+}
+
+function onSelectStar(star: number | null) {
+  rating.value = star ?? undefined;
   page.value = 1;
   load();
 }
@@ -251,7 +299,37 @@ async function load() {
     if (seq !== loadSeq) return;
     records.value = data?.records || [];
     total.value = Number(data?.total || 0);
-    if (data?.stats) stats.value = data.stats;
+    if (data?.stats) {
+      stats.value = {
+        all: Number(data.stats.all || 0),
+        neg: Number(data.stats.neg || 0),
+        neu: Number(data.stats.neu || 0),
+        pos: Number(data.stats.pos || 0),
+        unanalyzed: Number(data.stats.unanalyzed || 0),
+      };
+    }
+    if (data?.ratingDist) {
+      ratingDist.value = {
+        '5': Number(data.ratingDist['5'] || 0),
+        '4': Number(data.ratingDist['4'] || 0),
+        '3': Number(data.ratingDist['3'] || 0),
+        '2': Number(data.ratingDist['2'] || 0),
+        '1': Number(data.ratingDist['1'] || 0),
+      };
+    } else if (!sentiment.value && !keyword.value.trim() && rating.value == null && records.value.length) {
+      const fb: Record<string, number> = { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
+      for (const r of records.value) {
+        const k = String(Math.max(1, Math.min(5, Number(r?.rating || 5))));
+        fb[k] = (fb[k] || 0) + 1;
+      }
+      ratingDist.value = fb;
+    }
+    if (data?.avgRating != null) {
+      avgRating.value = Number(data.avgRating);
+    } else if (records.value.length) {
+      const sum = records.value.reduce((acc: number, r: any) => acc + Number(r?.rating || 5), 0);
+      avgRating.value = Number((sum / records.value.length).toFixed(1));
+    }
   } catch (e: any) {
     if (seq === loadSeq) ElMessage.error(e?.message || '评价列表加载失败');
   } finally {

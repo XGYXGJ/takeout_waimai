@@ -171,9 +171,10 @@ public class MerchantController {
     @RequireRole("MERCHANT")
     @GetMapping("/reviews")
     public R<Map<String, Object>> merchantReviews(@RequestParam(defaultValue = "all") String filter,
+                                                  @RequestParam(required = false) Integer rating,
                                                   @RequestParam(defaultValue = "1") int page,
                                                   @RequestParam(defaultValue = "20") int size) {
-        return R.ok(reviewService.merchantManageReviews(merchantId(), filter, page, size));
+        return R.ok(reviewService.merchantManageReviews(merchantId(), filter, rating, page, size));
     }
 
     /* ---------- 商户端：竞价排名 ---------- */

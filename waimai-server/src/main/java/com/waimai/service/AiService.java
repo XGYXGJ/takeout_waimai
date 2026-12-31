@@ -1006,31 +1006,46 @@ public class AiService {
 
     public void analyzeSentiment(Long reviewId) {
         Review r = reviewMapper.selectById(reviewId);
-        if (r == null || r.getContent() == null || r.getContent().isBlank()) return;
-        try {
-            String content = r.getContent();
-            String raw = llmGateway.chat(List.of(
-                    Map.of("role", "system", "content", AiPrompts.SENTIMENT_SYSTEM),
-                    Map.of("role", "user", "content", content)
-            ), true, 0.2, 100);
-            JsonNode node = llmGateway.parseJson(raw);
-            if (node != null && node.has("sentiment")) {
-                String s = node.get("sentiment").asText("NEU").trim().toUpperCase();
-                if (!Set.of("POS", "NEU", "NEG").contains(s)) s = "NEU";
-                r.setSentiment(s);
-                if (node.has("score")) {
-                    double rawScore = node.get("score").asDouble(0.5);
-                    if (!Double.isFinite(rawScore)) rawScore = 0.5;
-                    double clamped = Math.max(0.0, Math.min(1.0, rawScore));
-                    r.setSentimentScore(java.math.BigDecimal.valueOf(clamped)
-                            .setScale(2, java.math.RoundingMode.HALF_UP));
-                } else {
-                    r.setSentimentScore(null);
+        if (r == null) return;
+        boolean analyzed = false;
+        if (r.getContent() != null && !r.getContent().isBlank()) {
+            try {
+                String content = r.getContent();
+                String raw = llmGateway.chat(List.of(
+                        Map.of("role", "system", "content", AiPrompts.SENTIMENT_SYSTEM),
+                        Map.of("role", "user", "content", content)
+                ), true, 0.2, 100);
+                JsonNode node = llmGateway.parseJson(raw);
+                if (node != null && node.has("sentiment")) {
+                    String s = node.get("sentiment").asText("NEU").trim().toUpperCase();
+                    if (!Set.of("POS", "NEU", "NEG").contains(s)) s = "NEU";
+                    r.setSentiment(s);
+                    if (node.has("score")) {
+                        double rawScore = node.get("score").asDouble(0.5);
+                        if (!Double.isFinite(rawScore)) rawScore = 0.5;
+                        double clamped = Math.max(0.0, Math.min(1.0, rawScore));
+                        r.setSentimentScore(java.math.BigDecimal.valueOf(clamped)
+                                .setScale(2, java.math.RoundingMode.HALF_UP));
+                    } else {
+                        r.setSentimentScore(null);
+                    }
+                    reviewMapper.updateById(r);
+                    analyzed = true;
                 }
-                reviewMapper.updateById(r);
+            } catch (Exception e) {
+                log.warn("sentiment analyze error, fallback to rating-based label: {}", e.getMessage());
             }
-        } catch (Exception e) {
-            log.warn("sentiment analyze error: {}", e.getMessage());
+        }
+        // 外部模型异常或无文字评价时按星级兜底落库，确保评价治理统计与标签始终完整闭环
+        if (!analyzed && (r.getSentiment() == null || r.getSentiment().isBlank())) {
+            int star = r.getRating() == null ? 3 : r.getRating();
+            String fb = star >= 4 ? "POS" : (star <= 2 ? "NEG" : "NEU");
+            double fbScore = star >= 4 ? 0.85 : (star <= 2 ? 0.15 : 0.50);
+            r.setSentiment(fb);
+            r.setSentimentScore(java.math.BigDecimal.valueOf(fbScore).setScale(2, java.math.RoundingMode.HALF_UP));
+            try {
+                reviewMapper.updateById(r);
+            } catch (Exception ignored) { }
         }
     }
 

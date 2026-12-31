@@ -153,19 +153,41 @@ public class ReviewService {
             records.add(vo);
         }
 
+        Map<String, Long> ratingDist = buildRatingDist(allRatings);
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("avgRating", Math.round(avg * 10) / 10.0);
         resp.put("total", allRatings.size());
         resp.put("goodRate", allRatings.isEmpty() ? 0 : Math.round((posCount * 100.0 / allRatings.size()) * 10) / 10.0);
+        resp.put("ratingDist", ratingDist);
         resp.put("records", records);
         return resp;
     }
 
+    private static Map<String, Long> buildRatingDist(List<Review> list) {
+        Map<String, Long> dist = new LinkedHashMap<>();
+        for (int s = 5; s >= 1; s--) dist.put(String.valueOf(s), 0L);
+        if (list != null) {
+            for (Review r : list) {
+                if (r != null && r.getRating() != null) {
+                    int s = r.getRating();
+                    if (s >= 1 && s <= 5) {
+                        dist.merge(String.valueOf(s), 1L, Long::sum);
+                    }
+                }
+            }
+        }
+        return dist;
+    }
+
+    public Map<String, Object> merchantManageReviews(Long merchantId, String filter, int page, int size) {
+        return merchantManageReviews(merchantId, filter, null, page, size);
+    }
+
     /**
      * 商户端专属评价管理分页列表（由 @RequireRole("MERCHANT") 接口调用，严格绑定当前商户）：
-     * 返回全量真实评分汇总 + 分页评价明细（附带脱敏手机号、脱敏昵称、关联订单号与实付金额、情感标签）。
+     * 返回全量真实评分汇总、5~1星分布 + 分页评价明细（附带脱敏手机号、脱敏昵称、关联订单号与实付金额、情感标签）。
      */
-    public Map<String, Object> merchantManageReviews(Long merchantId, String filter, int page, int size) {
+    public Map<String, Object> merchantManageReviews(Long merchantId, String filter, Integer rating, int page, int size) {
         int safePage = Math.max(1, Math.min(page, 10000));
         int safeSize = Math.min(Math.max(1, size), 100);
         long offset = (long) (safePage - 1) * safeSize;
@@ -201,6 +223,9 @@ public class ReviewService {
             q.ge("rating", 4);
         } else if ("neg".equals(f)) {
             q.and(w -> w.le("rating", 2).or().in("sentiment", "NEG", "NEGATIVE"));
+        }
+        if (rating != null && rating >= 1 && rating <= 5) {
+            q.eq("rating", rating);
         }
         Long filteredTotal = reviewMapper.selectCount(q);
         List<Review> list = reviewMapper.selectList(q
@@ -256,6 +281,7 @@ public class ReviewService {
         resp.put("avgRating", Math.round(avg * 10) / 10.0);
         resp.put("total", allMeta.size());
         resp.put("goodRate", allMeta.isEmpty() ? 0 : Math.round((posCount * 100.0 / allMeta.size()) * 10) / 10.0);
+        resp.put("ratingDist", buildRatingDist(allMeta));
         resp.put("unrepliedCount", unrepliedCount);
         resp.put("posCount", posCount);
         resp.put("negCount", negCount);

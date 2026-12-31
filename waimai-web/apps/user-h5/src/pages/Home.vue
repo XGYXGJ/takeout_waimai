@@ -906,7 +906,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.home { min-height: 100vh; padding-bottom: calc(82px + env(safe-area-inset-bottom)); background: var(--wm-bg-page); }
+.home { min-height: 100vh; padding-bottom: calc(96px + env(safe-area-inset-bottom)); background: var(--wm-bg-page); }
 .apple-nav {
   position: sticky; top: 0; z-index: 30; padding: 10px 14px 10px; background: var(--wm-material-bg);
   backdrop-filter: var(--wm-material-blur); -webkit-backdrop-filter: var(--wm-material-blur);

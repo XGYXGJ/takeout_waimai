@@ -9,7 +9,8 @@
         <van-icon name="search" size="15" class="search-ico" />
         <input
           v-model="keyword"
-          type="search"
+          type="text"
+          enterkeyhint="search"
           class="search-input"
           placeholder="搜索商家、招牌菜、奶茶小吃"
           @keyup.enter="search"

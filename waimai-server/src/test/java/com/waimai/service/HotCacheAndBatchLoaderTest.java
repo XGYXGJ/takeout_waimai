@@ -1,12 +1,19 @@
 package com.waimai.service;
 
+import com.waimai.ai.engine.LlmGateway;
 import com.waimai.common.cache.HotCache;
 import com.waimai.common.util.BatchLoaders;
 import com.waimai.entity.Merchant;
+import com.waimai.entity.Orders;
+import com.waimai.entity.Review;
+import com.waimai.entity.RiderLocation;
 import com.waimai.mapper.MerchantMapper;
+import com.waimai.mapper.OrdersMapper;
+import com.waimai.mapper.ReviewMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Map;
@@ -299,5 +306,93 @@ class HotCacheAndBatchLoaderTest {
         } finally {
             HotCache.RedisCircuit.reset();
         }
+    }
+
+    @Test
+    @DisplayName("AdminService.inferRiderRegion 剥离省份前缀且区县仅匹配主城，不出现跨城拼接")
+    void inferRiderRegionPairsDistrictWithMainCity() {
+        AdminService admin = mock(AdminService.class, CALLS_REAL_METHODS);
+        Orders o1 = new Orders();
+        o1.setAddressSnapshot("{\"detail\":\"广东省阳江市江城区东风一路88号\"}");
+        Orders o2 = new Orders();
+        o2.setAddressSnapshot("{\"detail\":\"广东省阳江市江城区西平路12号\"}");
+        Orders o3 = new Orders();
+        o3.setAddressSnapshot("{\"detail\":\"广东省广州市海珠区新港中路397号\"}");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> region = ReflectionTestUtils.invokeMethod(
+                admin, "inferRiderRegion", List.of(o1, o2, o3), Map.<Long, Merchant>of(), (RiderLocation) null);
+        assertNotNull(region);
+        assertEquals("阳江市", region.get("city"));
+        assertEquals("江城区", region.get("district"));
+        assertEquals("阳江市 · 江城区", region.get("serviceArea"));
+
+        // 即使历史订单中另一城市有不同区名，也不应串接到主城
+        Orders o4 = new Orders();
+        o4.setAddressSnapshot("{\"detail\":\"广东省阳江市海陵岛大角湾\"}");
+        Orders o5 = new Orders();
+        o5.setAddressSnapshot("{\"detail\":\"广东省广州市海珠区客村立交\"}");
+        Orders o6 = new Orders();
+        o6.setAddressSnapshot("{\"detail\":\"广东省广州市海珠区琶洲保利\"}");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> region2 = ReflectionTestUtils.invokeMethod(
+                admin, "inferRiderRegion", List.of(o1, o4, o4, o5, o6), Map.<Long, Merchant>of(), (RiderLocation) null);
+        assertNotNull(region2);
+        assertEquals("阳江市", region2.get("city"));
+        assertEquals("江城区", region2.get("district"), "主城为阳江市时不得错配广州市海珠区");
+        assertEquals("阳江市 · 江城区", region2.get("serviceArea"));
+    }
+
+    @Test
+    @DisplayName("ReviewService 返回真实 5~1 星 ratingDist，商家管理端支持按星筛选")
+    void reviewServiceReturnsRatingDistribution() {
+        ReviewMapper reviewMapper = mock(ReviewMapper.class);
+        OrdersMapper ordersMapper = mock(OrdersMapper.class);
+        AiService aiService = mock(AiService.class);
+        MerchantService merchantService = mock(MerchantService.class);
+        MerchantMapper merchantMapper = mock(MerchantMapper.class);
+
+        Review r5 = new Review(); r5.setId(1L); r5.setRating(5); r5.setSentiment("POS"); r5.setUserId(10L);
+        Review r4 = new Review(); r4.setId(2L); r4.setRating(4); r4.setSentiment("POS"); r4.setUserId(11L);
+        Review r2 = new Review(); r2.setId(3L); r2.setRating(2); r2.setSentiment("NEG"); r2.setUserId(12L);
+        when(reviewMapper.selectList(any())).thenReturn(List.of(r5, r4, r2), List.of(r5));
+        when(reviewMapper.selectCount(any())).thenReturn(1L);
+
+        ReviewService svc = new ReviewService(reviewMapper, ordersMapper, aiService, merchantService, merchantMapper);
+        Map<String, Object> res = svc.merchantManageReviews(8L, "all", 5, 1, 20);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Long> dist = (Map<String, Long>) res.get("ratingDist");
+        assertNotNull(dist);
+        assertEquals(1L, dist.get("5"));
+        assertEquals(1L, dist.get("4"));
+        assertEquals(0L, dist.get("3"));
+        assertEquals(1L, dist.get("2"));
+        assertEquals(0L, dist.get("1"));
+        assertEquals(3, ((Number) res.get("total")).intValue());
+        assertEquals(1L, ((Number) res.get("filteredTotal")).longValue());
+    }
+
+    @Test
+    @DisplayName("AiService.analyzeSentiment 在外部模型异常时按星级兜底落库，避免未分类评价")
+    void aiSentimentFallsBackToRatingWhenLlmFails() {
+        ReviewMapper reviewMapper = mock(ReviewMapper.class);
+        LlmGateway llm = mock(LlmGateway.class);
+        AiService ai = mock(AiService.class, CALLS_REAL_METHODS);
+        ReflectionTestUtils.setField(ai, "reviewMapper", reviewMapper);
+        ReflectionTestUtils.setField(ai, "llmGateway", llm);
+
+        Review r = new Review();
+        r.setId(99L);
+        r.setRating(5);
+        r.setContent("味道很赞，配送也快！");
+        when(reviewMapper.selectById(99L)).thenReturn(r);
+        when(llm.chat(anyList(), anyBoolean(), anyDouble(), anyInt())).thenThrow(new RuntimeException("upstream timeout"));
+
+        ai.analyzeSentiment(99L);
+
+        assertEquals("POS", r.getSentiment());
+        assertNotNull(r.getSentimentScore());
+        verify(reviewMapper, times(1)).updateById(r);
     }
 }

@@ -3,29 +3,23 @@
     <van-nav-bar :title="shopName ? `${shopName} · 评价` : '用户评价'" left-arrow @click-left="$router.back()" />
 
     <div class="reviews-wrap">
-      <!-- 评分总览卡 -->
-      <section class="score-card">
-        <div class="score-left">
-          <div class="score-big tabular-nums">{{ Number(summary.total > 0 ? (summary.avgRating ?? 5) : 5).toFixed(1) }}</div>
-          <van-rate :model-value="Number(summary.total > 0 ? (summary.avgRating ?? 5) : 5)" allow-half readonly :size="14" color="#ff8a00" />
-          <div class="score-sub">共 {{ summary.total || 0 }} 条评价</div>
-        </div>
-        <div class="score-divider"></div>
-        <div class="score-right">
-          <div class="rate-row">
-            <span class="rate-label">好评率</span>
-            <span class="rate-val tabular-nums">{{ summary.total > 0 ? (summary.goodRate ?? 0) : 100 }}%</span>
-          </div>
-          <div class="rate-row">
-            <span class="rate-label">有图评价</span>
-            <span class="rate-val tabular-nums">{{ withImageCount }} 条</span>
-          </div>
-          <div class="rate-row">
-            <span class="rate-label">差评数</span>
-            <span class="rate-val tabular-nums">{{ badCount }} 条</span>
-          </div>
-        </div>
-      </section>
+      <!-- 星级评分分布细线柱图（系统主题珊瑚红，支持点击星级筛选） -->
+      <div class="dist-holder">
+        <NordicRatingDistribution
+          title="店铺星级评分分布"
+          compact
+          :avg-rating="summary.total > 0 ? (summary.avgRating ?? 5) : 5"
+          :total="summary.total || allRecords.length"
+          :distribution="ratingDist"
+          :good-rate="summary.total > 0 ? (summary.goodRate ?? 0) : 100"
+          :extra-metrics="[
+            { label: '有图评价', value: `${withImageCount} 条` },
+            { label: '差评', value: `${badCount} 条` },
+          ]"
+          :model-value="selectedStar"
+          @update:model-value="onSelectStar"
+        />
+      </div>
 
       <!-- 筛选胶囊 -->
       <section class="filter-chips">
@@ -34,8 +28,8 @@
           :key="f.value"
           type="button"
           class="chip"
-          :class="{ active: filter === f.value }"
-          @click="filter = f.value"
+          :class="{ active: selectedStar == null && filter === f.value }"
+          @click="onChipClick(f.value)"
         >
           {{ f.label }}
           <span class="chip-num">{{ f.count }}</span>
@@ -89,6 +83,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { showImagePreview } from 'vant';
+import NordicRatingDistribution from '@waimai/shared/src/components/NordicRatingDistribution.vue';
 import { apiMerchantDetail, apiMerchantReviews } from '@/api';
 
 const route = useRoute();
@@ -97,6 +92,7 @@ const merchantId = Number(route.params.id);
 const loading = ref(true);
 const shopName = ref('');
 const filter = ref<'all' | 'good' | 'image' | 'bad'>('all');
+const selectedStar = ref<number | null>(null);
 const summary = ref<any>({ avgRating: 5, total: 0, goodRate: 100, records: [] });
 
 function parseImages(raw: any): string[] {
@@ -116,6 +112,35 @@ const goodCount = computed(() => allRecords.value.filter((r) => Number(r.rating 
 const badCount = computed(() => allRecords.value.filter((r) => Number(r.rating || 0) <= 2 || r.sentiment === 'NEG').length);
 const withImageCount = computed(() => allRecords.value.filter((r) => parseImages(r.images).length > 0).length);
 
+const ratingDist = computed<Record<string, number>>(() => {
+  const fromApi = summary.value?.ratingDist;
+  if (fromApi && typeof fromApi === 'object') {
+    return {
+      '5': Number(fromApi['5'] || 0),
+      '4': Number(fromApi['4'] || 0),
+      '3': Number(fromApi['3'] || 0),
+      '2': Number(fromApi['2'] || 0),
+      '1': Number(fromApi['1'] || 0),
+    };
+  }
+  const dist: Record<string, number> = { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
+  for (const r of allRecords.value) {
+    const k = String(Math.max(1, Math.min(5, Math.round(Number(r.rating || 5)))));
+    dist[k] = (dist[k] || 0) + 1;
+  }
+  return dist;
+});
+
+function onSelectStar(star: number | null) {
+  selectedStar.value = star;
+  if (star != null) filter.value = 'all';
+}
+
+function onChipClick(val: 'all' | 'good' | 'image' | 'bad') {
+  selectedStar.value = null;
+  filter.value = val;
+}
+
 const filters = computed(() => [
   { label: '全部', value: 'all' as const, count: allRecords.value.length },
   { label: '好评', value: 'good' as const, count: goodCount.value },
@@ -125,6 +150,7 @@ const filters = computed(() => [
 
 const filteredRecords = computed(() =>
   allRecords.value.filter((r) => {
+    if (selectedStar.value != null) return Math.round(Number(r.rating || 0)) === selectedStar.value;
     if (filter.value === 'good') return Number(r.rating || 0) >= 4;
     if (filter.value === 'image') return parseImages(r.images).length > 0;
     if (filter.value === 'bad') return Number(r.rating || 0) <= 2 || r.sentiment === 'NEG';
@@ -160,18 +186,7 @@ onMounted(async () => {
 <style scoped>
 .reviews-page { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: 32px; }
 .reviews-wrap { max-width: 780px; margin: 0 auto; padding: 12px; }
-.score-card {
-  display: flex; align-items: center; gap: 16px; padding: 18px 16px; margin-bottom: 12px; border-radius: 18px;
-  background: var(--wm-bg-card); box-shadow: var(--wm-shadow-1);
-}
-.score-left { flex: 0 0 116px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.score-big { font-size: 32px; font-weight: 700; color: var(--wm-primary); line-height: 1; }
-.score-sub { font-size: 11.5px; color: var(--wm-text-3); }
-.score-divider { width: 1px; height: 58px; background: var(--wm-hairline); }
-.score-right { flex: 1; display: flex; flex-direction: column; gap: 7px; }
-.rate-row { display: flex; justify-content: space-between; font-size: 13px; }
-.rate-label { color: var(--wm-text-3); }
-.rate-val { font-weight: 600; color: var(--wm-text-1); }
+.dist-holder { margin-bottom: 12px; }
 .filter-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .chip {
   border: 0.5px solid var(--wm-border); background: var(--wm-bg-card); color: var(--wm-text-2); border-radius: 999px;

@@ -416,11 +416,12 @@ public class AdminService {
         return mins <= 0 ? 1L : Math.min(mins, 360L);
     }
 
-    /** 结合骑手历史配送地址、取餐商户地址及最近上报定位，推导常驻接单城市与片区 */
+    /** 结合骑手历史配送地址、取餐商户地址及最近上报定位，推导常驻接单城市与片区（按城市→区县归属计数，杜绝跨城错配） */
     private Map<String, Object> inferRiderRegion(List<Orders> orders, Map<Long, Merchant> mMap, RiderLocation latestLoc) {
         Map<String, Integer> cityCounter = new LinkedHashMap<>();
-        Map<String, Integer> districtCounter = new LinkedHashMap<>();
-        java.util.regex.Pattern cityPat = java.util.regex.Pattern.compile("([\\u4e00-\\u9fa5]{2,5}市)");
+        Map<String, Map<String, Integer>> cityDistrictCounter = new LinkedHashMap<>();
+        java.util.regex.Pattern provPrefixPat = java.util.regex.Pattern.compile("^[\\u4e00-\\u9fa5]{2,5}(?:省|自治区)");
+        java.util.regex.Pattern cityPat = java.util.regex.Pattern.compile("([\\u4e00-\\u9fa5]{2,4}市)");
         java.util.regex.Pattern distPat = java.util.regex.Pattern.compile("市([\\u4e00-\\u9fa5]{2,5}[区县])");
 
         for (Orders o : orders) {
@@ -430,20 +431,25 @@ public class AdminService {
                 if (m != null) addr = m.getAddress();
             }
             if (addr == null || addr.isBlank()) continue;
-            java.util.regex.Matcher cm = cityPat.matcher(addr);
+            String stripped = provPrefixPat.matcher(addr.trim()).replaceFirst("");
+            java.util.regex.Matcher cm = cityPat.matcher(stripped);
             if (cm.find()) {
-                cityCounter.merge(cm.group(1), 1, Integer::sum);
-            }
-            java.util.regex.Matcher dm = distPat.matcher(addr);
-            if (dm.find()) {
-                districtCounter.merge(dm.group(1), 1, Integer::sum);
+                String c = cm.group(1);
+                cityCounter.merge(c, 1, Integer::sum);
+                java.util.regex.Matcher dm = distPat.matcher(stripped);
+                if (dm.find()) {
+                    cityDistrictCounter
+                            .computeIfAbsent(c, k -> new LinkedHashMap<>())
+                            .merge(dm.group(1), 1, Integer::sum);
+                }
             }
         }
 
         String mainCity = cityCounter.entrySet().stream()
                 .max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("");
-        String mainDistrict = districtCounter.entrySet().stream()
-                .max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("");
+        String mainDistrict = mainCity.isBlank() ? ""
+                : cityDistrictCounter.getOrDefault(mainCity, Collections.emptyMap()).entrySet().stream()
+                        .max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("");
 
         if (mainCity.isBlank() && latestLoc != null && latestLoc.getLng() != null && latestLoc.getLat() != null) {
             double lng = latestLoc.getLng().doubleValue();
@@ -1158,11 +1164,39 @@ public class AdminService {
         long offset = (long) (safePage - 1) * safeSize;
         List<Review> list = reviewMapper.selectList(qw.last("limit " + offset + "," + safeSize));
 
-        // 情感分布概览（兼容 NEG/NEGATIVE、NEU/NEUTRAL、POS/POSITIVE 历史与实时双口径）
+        // 情感分布概览（兼容 NEG/NEGATIVE、NEU/NEUTRAL、POS/POSITIVE 历史与实时双口径）+ 1~5 星评分分布
         long allCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId));
         long negCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).in("sentiment", List.of("NEG", "NEGATIVE")));
         long neuCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).in("sentiment", List.of("NEU", "NEUTRAL")));
         long posCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).in("sentiment", List.of("POS", "POSITIVE")));
+        long unanalyzedCnt = Math.max(0L, allCnt - negCnt - neuCnt - posCnt);
+
+        Map<String, Long> ratingDist = new LinkedHashMap<>();
+        for (int s = 5; s >= 1; s--) ratingDist.put(String.valueOf(s), 0L);
+        List<Map<String, Object>> ratingRows = reviewMapper.selectMaps(new QueryWrapper<Review>()
+                .select("rating AS r", "COUNT(*) AS cnt")
+                .eq(merchantId != null, "merchant_id", merchantId)
+                .isNotNull("rating")
+                .groupBy("rating"));
+        long ratingTotal = 0L;
+        long ratingWeightedSum = 0L;
+        if (ratingRows != null) {
+            for (Map<String, Object> rr : ratingRows) {
+                if (rr == null) continue;
+                Object rv = rr.get("r") != null ? rr.get("r") : rr.get("R");
+                Object cv = rr.get("cnt") != null ? rr.get("cnt") : rr.get("CNT");
+                if (rv instanceof Number rn && cv instanceof Number cn) {
+                    int star = rn.intValue();
+                    long cnt = cn.longValue();
+                    if (star >= 1 && star <= 5) {
+                        ratingDist.put(String.valueOf(star), cnt);
+                        ratingTotal += cnt;
+                        ratingWeightedSum += (long) star * cnt;
+                    }
+                }
+            }
+        }
+        double avgRating = ratingTotal > 0 ? Math.round((ratingWeightedSum * 10.0) / ratingTotal) / 10.0 : 0.0;
 
         // 关联查询店铺名
         Set<Long> mids = new HashSet<>();
@@ -1181,7 +1215,10 @@ public class AdminService {
             row.put("rating",       r.getRating());
             row.put("content",      r.getContent());
             row.put("images",       r.getImages());
-            row.put("sentiment",    normalizeSentiment(r.getSentiment()));
+            String sent = (r.getSentiment() == null || r.getSentiment().isBlank())
+                    ? (r.getRating() == null ? "NEU" : (r.getRating() >= 4 ? "POS" : r.getRating() <= 2 ? "NEG" : "NEU"))
+                    : normalizeSentiment(r.getSentiment());
+            row.put("sentiment",    sent);
             row.put("sentimentScore", r.getSentimentScore());
             row.put("reply",        r.getReply());
             row.put("createdAt",    r.getCreatedAt());
@@ -1190,7 +1227,9 @@ public class AdminService {
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("total", total);
         res.put("records", records);
-        res.put("stats", Map.of("all", allCnt, "neg", negCnt, "neu", neuCnt, "pos", posCnt));
+        res.put("avgRating", avgRating);
+        res.put("ratingDist", ratingDist);
+        res.put("stats", Map.of("all", allCnt, "neg", negCnt, "neu", neuCnt, "pos", posCnt, "unanalyzed", unanalyzedCnt));
         return res;
     }
 

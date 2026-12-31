@@ -124,12 +124,12 @@
             row-class-name="clickable-row"
             @row-click="openDetail"
           >
-            <el-table-column label="下单时间" width="142">
+            <el-table-column label="下单时间" width="126">
               <template #default="{ row }">
                 <span class="time-text tabular-nums">{{ fmtTime(row.createdAt) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="点单人" width="160">
+            <el-table-column label="点单人" width="134" show-overflow-tooltip>
               <template #default="{ row }">
                 <div class="buyer-cell">
                   <span class="buyer-name">{{ row.userNickname }}</span>
@@ -137,21 +137,21 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column prop="itemsSummary" label="所点菜品" min-width="200" show-overflow-tooltip />
-            <el-table-column prop="orderNo" label="订单号" width="185" show-overflow-tooltip />
-            <el-table-column label="实付金额" width="105">
+            <el-table-column prop="itemsSummary" label="所点菜品" min-width="155" show-overflow-tooltip />
+            <el-table-column prop="orderNo" label="订单号" width="202" show-overflow-tooltip />
+            <el-table-column label="实付金额" width="92">
               <template #default="{ row }">
                 <span class="amt-text tabular-nums">¥{{ money(row.payAmount) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="状态" width="96">
+            <el-table-column label="状态" width="86">
               <template #default="{ row }">
                 <el-tag size="small" :type="statusTag(row.status)">
                   {{ statusMap[row.status] || row.status }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="140" align="right">
+            <el-table-column label="操作" width="126" align="right">
               <template #default="{ row }">
                 <el-button size="small" plain @click.stop="openDetail(row)">详情</el-button>
                 <el-button
@@ -182,7 +182,7 @@
         @row-click="openDetail"
         empty-text="当前筛选条件下暂无订单"
       >
-        <el-table-column label="所属商户与店铺地址" min-width="180" show-overflow-tooltip>
+        <el-table-column label="所属商户与店铺地址" min-width="156" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="shop-cell">
               <span class="shop-link">{{ row.shopName }}</span>
@@ -192,7 +192,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="点单人" width="128" show-overflow-tooltip>
+        <el-table-column label="点单人" width="118" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="buyer-cell">
               <span class="buyer-name">{{ row.userNickname }}</span>
@@ -200,26 +200,26 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="下单时间" width="128">
+        <el-table-column label="下单时间" width="118">
           <template #default="{ row }">
             <span class="time-text tabular-nums">{{ fmtTime(row.createdAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="itemsSummary" label="所点菜品" min-width="150" show-overflow-tooltip />
-        <el-table-column prop="orderNo" label="订单号" width="148" show-overflow-tooltip />
-        <el-table-column label="实付" width="88" align="right">
+        <el-table-column prop="itemsSummary" label="所点菜品" min-width="132" show-overflow-tooltip />
+        <el-table-column prop="orderNo" label="订单号" width="196" show-overflow-tooltip />
+        <el-table-column label="实付" width="82" align="right">
           <template #default="{ row }">
             <span class="amt-text tabular-nums">¥{{ money(row.payAmount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="86">
+        <el-table-column label="状态" width="82">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTag(row.status)">
               {{ statusMap[row.status] || row.status }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="148" align="right" fixed="right">
+        <el-table-column label="操作" width="136" align="right" fixed="right">
           <template #default="{ row }">
             <div class="row-actions" @click.stop>
               <el-button size="small" plain @click="openDetail(row)">详情</el-button>
@@ -386,8 +386,13 @@
                 hollow
               >
                 <span class="log-text">
-                  {{ l.fromStatus ? `${statusMap[l.fromStatus] || l.fromStatus} → ` : '' }}
-                  <b>{{ statusMap[l.toStatus] || l.toStatus }}</b>
+                  <template v-if="l.fromStatus && l.fromStatus === l.toStatus && String(l.operator || '').startsWith('rider:')">
+                    <b>骑手已抢单接单</b>（当前状态：{{ statusMap[l.toStatus] || l.toStatus }}）
+                  </template>
+                  <template v-else>
+                    {{ l.fromStatus ? `${statusMap[l.fromStatus] || l.fromStatus} → ` : '' }}
+                    <b>{{ statusMap[l.toStatus] || l.toStatus }}</b>
+                  </template>
                 </span>
                 <span v-if="l.operator" class="log-op">（操作人：{{ l.operator }}）</span>
               </el-timeline-item>

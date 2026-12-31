@@ -5,7 +5,7 @@ import {
   ElDatePicker, ElDescriptions, ElDescriptionsItem, ElDialog, ElDrawer, ElDropdown,
   ElDropdownItem, ElDropdownMenu, ElEmpty, ElForm, ElFormItem, ElHeader, ElIcon, ElImage,
   ElInput, ElInputNumber, ElLoading, ElMain, ElMenu, ElMenuItem, ElMessage, ElMessageBox,
-  ElNotification, ElOption, ElPagination, ElPopconfirm, ElRadioButton, ElRadioGroup, ElRow,
+  ElNotification, ElOption, ElPagination, ElPopconfirm, ElRadio, ElRadioButton, ElRadioGroup, ElRow,
   ElSelect, ElSwitch, ElTabPane, ElTable, ElTableColumn, ElTabs, ElTag, ElTimeline,
   ElTimelineItem, ElTooltip, provideGlobalConfig,
 } from 'element-plus';
@@ -34,7 +34,7 @@ const epComponents = [
   ElDatePicker, ElDescriptions, ElDescriptionsItem, ElDialog, ElDrawer, ElDropdown,
   ElDropdownItem, ElDropdownMenu, ElEmpty, ElForm, ElFormItem, ElHeader, ElIcon, ElImage,
   ElInput, ElInputNumber, ElLoading, ElMain, ElMenu, ElMenuItem, ElMessage, ElMessageBox,
-  ElNotification, ElOption, ElPagination, ElPopconfirm, ElRadioButton, ElRadioGroup, ElRow,
+  ElNotification, ElOption, ElPagination, ElPopconfirm, ElRadio, ElRadioButton, ElRadioGroup, ElRow,
   ElSelect, ElSwitch, ElTabPane, ElTable, ElTableColumn, ElTabs, ElTag, ElTimeline,
   ElTimelineItem, ElTooltip,
 ];

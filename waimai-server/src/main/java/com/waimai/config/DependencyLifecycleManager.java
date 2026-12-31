@@ -127,10 +127,12 @@ public class DependencyLifecycleManager {
 
             List<String> alreadyRunning = runningServices(composeCmd, compose);
             if (alreadyRunning.containsAll(serviceList)) {
-                log.info("[依赖] {} 已在运行，后端关闭时会一并停止（waimai.deps.stop-on-shutdown 控制）",
+                // 容器原本已由外部或既有后端进程拉起：切勿设为 managed=true，
+                // 避免本进程因 8081 端口冲突退出时触发 shutdown hook 误杀正在运行的 Redis/RabbitMQ！
+                log.info("[依赖] {} 已在运行，沿用既有容器（本进程退出时不主动停止它们）",
                         String.join(", ", serviceList));
-                managed = true;
-                return true;
+                managed = false;
+                return false;
             }
 
             log.info("[依赖] 启动前置：正在拉起 docker 依赖 {}（首次构建镜像可能较久）...",

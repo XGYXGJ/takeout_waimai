@@ -31,14 +31,14 @@
         </div>
       </template>
       <el-table :data="pendingOrders" row-key="id" :row-class-name="tableRowClassName" v-loading="loadingOrders" empty-text="暂无待处理订单">
-        <el-table-column label="订单号" width="172">
+        <el-table-column label="订单号" width="204" show-overflow-tooltip>
           <template #default="{ row }">
             <button type="button" class="dash-order-link tabular-nums" @click="$router.push(`/orders/${row.id}`)">
               {{ row.orderNo }}
             </button>
           </template>
         </el-table-column>
-        <el-table-column label="所点菜品与规格" min-width="200">
+        <el-table-column label="所点菜品与规格" min-width="165">
           <template #default="{ row }">
             <div v-if="(row.items || []).length" style="display:flex;flex-direction:column;gap:2px;">
               <div v-for="(it, idx) in row.items" :key="idx" style="font-size:12.5px;">
@@ -50,24 +50,24 @@
             <span v-else style="color:#999;">—</span>
           </template>
         </el-table-column>
-        <el-table-column prop="remark" label="备注" width="130" show-overflow-tooltip>
+        <el-table-column prop="remark" label="备注" width="106" show-overflow-tooltip>
           <template #default="{ row }">
             <span v-if="row.remark" style="color:#e67e22;">{{ row.remark }}</span>
             <span v-else style="color:#bbb;">无</span>
           </template>
         </el-table-column>
-        <el-table-column prop="addressText" label="配送地址" min-width="160" show-overflow-tooltip />
-        <el-table-column label="实付金额" width="100">
+        <el-table-column prop="addressText" label="配送地址" min-width="138" show-overflow-tooltip />
+        <el-table-column label="实付金额" width="90">
           <template #default="{ row }">
             <span class="amount-text tabular-nums">¥{{ Number(row.payAmount || 0).toFixed(2) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="95">
+        <el-table-column prop="status" label="状态" width="88">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160" align="right">
+        <el-table-column label="操作" width="144" align="right" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status === 'PAID'" size="small" type="primary" :loading="actingId === row.id" :disabled="actingId !== null" @click="accept(row.id)">接单</el-button>
             <el-button v-if="row.status === 'PAID'" size="small" type="danger" plain :loading="actingId === row.id" :disabled="actingId !== null" @click="reject(row.id)">拒单</el-button>

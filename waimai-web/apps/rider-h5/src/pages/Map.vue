@@ -12,8 +12,11 @@
           <div id="map" class="map"></div>
           <!-- 悬浮液态玻璃阶段与路径规划摘要条 -->
           <div class="route-hud liquid-glass-strong" v-if="routeSummary">
-            <span class="hud-phase" :class="isDelivering ? 'hud-phase--deliver' : 'hud-phase--pickup'">
-              {{ isDelivering ? '配送中' : '待取餐' }}
+            <span
+              class="hud-phase"
+              :class="isDelivered ? 'hud-phase--done' : isDelivering ? 'hud-phase--deliver' : 'hud-phase--pickup'"
+            >
+              {{ isDelivered ? '已送达' : isOrderEnded ? '已结束' : isDelivering ? '配送中' : '待取餐' }}
             </span>
             <span class="hud-text">{{ routeSummary }}</span>
           </div>
@@ -70,7 +73,7 @@
         </div>
 
         <div class="route-legs">
-          <div class="leg-item" :class="{ active: !isDelivering }">
+          <div class="leg-item" :class="{ active: !isDelivering && !isOrderEnded }">
             <span class="leg-tag leg-tag--shop">取餐段</span>
             <div class="leg-main">
               <div class="leg-label">骑手 → {{ merchantInfo.shopName || '取餐商家' }}</div>
@@ -100,7 +103,13 @@
             <span class="sim-title">模拟骑行</span>
             <span class="sim-sub">{{ statusText }}</span>
           </div>
-          <van-switch v-model="simulate" size="20" active-color="var(--rider-primary)" @change="onSimulateChange" />
+          <van-switch
+            v-model="simulate"
+            size="20"
+            :disabled="isOrderEnded"
+            active-color="var(--rider-primary)"
+            @change="onSimulateChange"
+          />
         </div>
       </section>
 
@@ -282,6 +291,11 @@ const destCoord = ref<{ lng: number; lat: number } | null>(null);
 const savedLoc = ref(getSavedLocation());
 
 const isDelivering = computed(() => order.value?.status === 'DELIVERING');
+const isDelivered = computed(() => order.value?.status === 'DELIVERED');
+const isOrderEnded = computed(() => {
+  const s = order.value?.status;
+  return !!s && s !== 'ACCEPTED' && s !== 'WAITING_PICKUP' && s !== 'DELIVERING';
+});
 
 const merchantInfo = computed(() => {
   const m = order.value?.merchant || {};
@@ -323,6 +337,8 @@ const totalItemQty = computed(() =>
 );
 
 const routeSummary = computed(() => {
+  if (isDelivered.value) return '订单已送达 · 配送完成';
+  if (isOrderEnded.value) return '订单已结束 · 历史路线参考';
   const leg = isDelivering.value ? deliveryLeg.value : pickupLeg.value || deliveryLeg.value;
   if (!leg) return '';
   const target = isDelivering.value ? '送达顾客' : '到店取餐';
@@ -731,6 +747,9 @@ async function doDeliver() {
     showToast('已确认送达');
     stopSimulate();
     stopRealGps();
+    simulate.value = false;
+    statusText.value = '订单已送达，配送已完成';
+    remainKm.value = 0;
     await loadOrder();
   } catch (e: any) {
     showToast(e?.message || '操作失败');
@@ -875,6 +894,7 @@ onUnmounted(() => {
 .hud-phase { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; }
 .hud-phase--pickup { background: #007aff; }
 .hud-phase--deliver { background: var(--rider-primary); }
+.hud-phase--done { background: #16a34a; }
 .hud-text { font-size: 12.5px; font-weight: 600; color: var(--rider-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .legend {
   position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 10; display: flex; align-items: center;

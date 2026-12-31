@@ -730,7 +730,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.merchant-detail { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+.merchant-detail { min-height: 100vh; background: var(--wm-bg-page); padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
 .shop {
   margin: 12px; padding: 16px; background: var(--wm-bg-card); border-radius: 18px; border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);

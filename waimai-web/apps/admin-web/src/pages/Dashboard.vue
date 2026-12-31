@@ -139,6 +139,7 @@ function renderTrendChart() {
     },
     yAxis: {
       type: 'value',
+      minInterval: 1,
       splitLine: { lineStyle: { color: splitLineColor, type: 'dashed' } },
       axisLabel: { color: yLabelColor, fontSize: 12 },
     },
@@ -202,8 +203,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.dashboard { display: flex; flex-direction: column; gap: 18px; }
-.kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+.dashboard { display: flex; flex-direction: column; gap: 18px; overflow-x: clip; }
+.kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 1200px) {
   .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -211,14 +212,14 @@ onUnmounted(() => {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .stat-card {
-  background: var(--app-bg-surface); border: 1px solid var(--app-separator); border-radius: var(--app-radius-lg);
-  padding: 18px 20px; box-shadow: var(--app-shadow-card); transition: transform 0.18s ease, box-shadow 0.18s ease;
+  min-width: 0; background: var(--app-bg-surface); border: 1px solid var(--app-separator); border-radius: var(--app-radius-lg);
+  padding: 15px 16px; box-shadow: var(--app-shadow-card); transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 .stat-card:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.045); }
-.stat-top { display: flex; align-items: center; justify-content: space-between; }
-.stat-label { color: var(--app-text-secondary); font-size: 13px; font-weight: 500; }
-.stat-icon { width: 32px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; }
-.stat-value { font-size: 26px; font-weight: 700; margin-top: 12px; color: var(--app-text-primary); letter-spacing: -0.02em; }
+.stat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.stat-label { color: var(--app-text-secondary); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-icon { flex-shrink: 0; width: 32px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; }
+.stat-value { font-size: 24px; font-weight: 700; margin-top: 10px; color: var(--app-text-primary); letter-spacing: -0.02em; }
 .hd { display: flex; justify-content: space-between; align-items: center; }
 .gmv-list { display: flex; flex-direction: column; }
 .gmv-item {

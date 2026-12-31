@@ -7,11 +7,11 @@
       </div>
       <div class="bs-center tabular-nums">{{ nowText }}</div>
       <div class="bs-right">
-        <el-button size="small" type="primary" plain @click="refreshAll" :loading="loading">刷新</el-button>
-        <el-button size="small" plain @click="toggleFullscreen">
+        <el-button size="small" class="bs-btn bs-btn--primary" @click="refreshAll" :loading="loading">刷新</el-button>
+        <el-button size="small" class="bs-btn" @click="toggleFullscreen">
           {{ isFullscreen ? '退出全屏' : '全屏展示' }}
         </el-button>
-        <el-button size="small" type="info" plain @click="backToConsole">返回控制台</el-button>
+        <el-button size="small" class="bs-btn" @click="backToConsole">返回控制台</el-button>
       </div>
     </header>
 
@@ -204,6 +204,7 @@ function renderTrend(trend: any[]) {
     },
     yAxis: {
       type: 'value',
+      minInterval: 1,
       axisLabel: { color: '#94a3b8' },
       splitLine: { lineStyle: { color: 'rgba(148,163,184,0.12)' } },
     },
@@ -289,6 +290,7 @@ function renderFunnel(f: any) {
     },
     yAxis: {
       type: 'value',
+      minInterval: 1,
       axisLabel: { color: '#94a3b8' },
       splitLine: { lineStyle: { color: 'rgba(148,163,184,0.12)' } },
     },
@@ -349,6 +351,29 @@ onUnmounted(() => {
 .bs-title { font-size: 20px; font-weight: 700; letter-spacing: 0.04em; }
 .bs-center { font-size: 16px; font-weight: 600; color: #38bdf8; }
 .bs-right { display: flex; gap: 8px; }
+.bs-right :deep(.bs-btn) {
+  background: rgba(30, 41, 59, 0.85) !important;
+  border-color: rgba(148, 163, 184, 0.42) !important;
+  color: #e2e8f0 !important;
+  font-weight: 500;
+}
+.bs-right :deep(.bs-btn:hover),
+.bs-right :deep(.bs-btn:focus-visible) {
+  background: rgba(51, 65, 85, 0.95) !important;
+  border-color: rgba(125, 211, 252, 0.72) !important;
+  color: #ffffff !important;
+}
+.bs-right :deep(.bs-btn--primary) {
+  background: rgba(14, 116, 144, 0.42) !important;
+  border-color: rgba(56, 189, 248, 0.62) !important;
+  color: #bae6fd !important;
+}
+.bs-right :deep(.bs-btn--primary:hover),
+.bs-right :deep(.bs-btn--primary:focus-visible) {
+  background: rgba(2, 132, 199, 0.62) !important;
+  border-color: #38bdf8 !important;
+  color: #ffffff !important;
+}
 .bs-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-bottom: 18px; }
 .kpi-tile { padding: 16px 18px; border-radius: 14px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.16); }
 .kpi-label { font-size: 12.5px; color: #94a3b8; }

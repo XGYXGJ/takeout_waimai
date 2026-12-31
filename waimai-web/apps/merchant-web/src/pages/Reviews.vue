@@ -1,5 +1,18 @@
 <template>
-  <el-card>
+  <div class="reviews-page">
+    <!-- 星级评分分布细线柱图（系统主题暖橙，点击星级即时筛选） -->
+    <NordicRatingDistribution
+      title="本店星级评分分布"
+      :avg-rating="avgRating"
+      :total="totalReviews"
+      :distribution="ratingDist"
+      :good-rate="goodRate"
+      :extra-metrics="unrepliedCount > 0 ? [{ label: '待回复', value: `${unrepliedCount} 条` }] : [{ label: '回复率', value: '100%' }]"
+      :model-value="selectedRating"
+      @update:model-value="onRatingFilter"
+    />
+
+    <el-card>
     <template #header>
       <div class="rv-head">
         <div class="rv-head-left">
@@ -8,6 +21,9 @@
           <el-tag size="small" type="success" effect="plain">好评率 {{ goodRate }}%</el-tag>
           <el-tag size="small" type="info" effect="plain">共 {{ totalReviews }} 条</el-tag>
           <el-tag v-if="unrepliedCount > 0" size="small" type="danger" effect="plain">待回复 {{ unrepliedCount }} 条</el-tag>
+          <el-tag v-if="selectedRating != null" size="small" type="primary" closable @close="onRatingFilter(null)">
+            筛选：{{ selectedRating }} 星
+          </el-tag>
           <span class="rv-hint">点击任意评价行可展开完整详情卡片</span>
         </div>
         <div class="rv-head-right">
@@ -191,6 +207,7 @@
       />
     </div>
   </el-card>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -198,12 +215,14 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { formatDateTime, resolveAssetUrl } from '@waimai/shared';
+import NordicRatingDistribution from '@waimai/shared/src/components/NordicRatingDistribution.vue';
 import { apiMerchantManageReviews, apiReplyReview } from '@/api';
 
 const router = useRouter();
 const reviews = ref<any[]>([]);
 const loading = ref(false);
 const filterMode = ref<'all' | 'unreplied' | 'neg'>('all');
+const selectedRating = ref<number | null>(null);
 const page = ref(1);
 const size = ref(20);
 const filteredTotal = ref(0);
@@ -211,11 +230,18 @@ const totalReviews = ref(0);
 const avgRating = ref('5.0');
 const goodRate = ref(100);
 const unrepliedCount = ref(0);
+const ratingDist = ref<Record<string, number>>({ '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 });
 const replyingId = ref<number | null>(null);
 const expandedRowKeys = ref<Array<number | string>>([]);
 let loadSeq = 0;
 
 function onFilterChange() {
+  page.value = 1;
+  load();
+}
+
+function onRatingFilter(star: number | null) {
+  selectedRating.value = star;
   page.value = 1;
   load();
 }
@@ -297,6 +323,7 @@ async function load() {
   try {
     const data: any = await apiMerchantManageReviews({
       filter: filterMode.value,
+      rating: selectedRating.value ?? undefined,
       page: page.value,
       size: size.value,
     });
@@ -308,6 +335,22 @@ async function load() {
     avgRating.value = totalReviews.value > 0 ? Number(data?.avgRating ?? 5).toFixed(1) : '5.0';
     goodRate.value = totalReviews.value > 0 ? Math.round(Number(data?.goodRate ?? 100)) : 100;
     unrepliedCount.value = Number(data?.unrepliedCount ?? 0);
+    if (data?.ratingDist) {
+      ratingDist.value = {
+        '5': Number(data.ratingDist['5'] || 0),
+        '4': Number(data.ratingDist['4'] || 0),
+        '3': Number(data.ratingDist['3'] || 0),
+        '2': Number(data.ratingDist['2'] || 0),
+        '1': Number(data.ratingDist['1'] || 0),
+      };
+    } else if (filterMode.value === 'all' && selectedRating.value == null && rows.length) {
+      const fb: Record<string, number> = { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
+      for (const r of rows) {
+        const k = String(Math.max(1, Math.min(5, Number(r?.rating || 5))));
+        fb[k] = (fb[k] || 0) + 1;
+      }
+      ratingDist.value = fb;
+    }
     // 清理当前页已不存在的展开行 key，避免翻页/筛选后残留无效展开状态
     const validIds = new Set(rows.map((r: any) => r.id));
     expandedRowKeys.value = expandedRowKeys.value.filter((id) => validIds.has(id));
@@ -326,6 +369,7 @@ onMounted(load);
 </script>
 
 <style scoped>
+.reviews-page { display: flex; flex-direction: column; gap: 16px; }
 .rv-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rv-head-left, .rv-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rv-title { font-weight: 600; margin-right: 4px; }

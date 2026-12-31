@@ -44,7 +44,7 @@
     </template>
   </el-dialog>
 
-  <el-drawer v-model="inboxVisible" title="平台公告箱" size="500px" destroy-on-close>
+  <el-drawer v-model="inboxVisible" title="平台公告箱" size="min(460px, 92vw)" append-to-body destroy-on-close>
     <div class="inbox-toolbar">
       <el-radio-group v-model="filterMode" size="small">
         <el-radio-button value="ALL">全部 ({{ records.length }})</el-radio-button>

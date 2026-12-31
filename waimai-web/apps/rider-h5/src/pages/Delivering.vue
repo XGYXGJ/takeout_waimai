@@ -29,7 +29,7 @@
     </section>
 
     <div class="order-grid">
-      <article class="order-card" v-for="o in orders" :key="o.orderId">
+      <article class="order-card" v-for="o in orders" :key="o.orderId" @click="goMap(o.orderId)">
         <div class="card-head">
           <div class="head-left">
             <span class="shop-name">{{ o.merchantName || '未知商家' }}</span>
@@ -96,7 +96,7 @@
           v-if="o.remark && o.remark.trim()"
           class="remark-box"
           :class="{ collapsed: isCollapsed(o.orderId) }"
-          @click="toggleRemark(o.orderId)"
+          @click.stop="toggleRemark(o.orderId)"
         >
           <div class="remark-head">
             <span class="remark-tag">
@@ -128,7 +128,7 @@
 
         <div class="card-foot">
           <span class="order-no">#{{ String(o.orderNo || '').slice(-6) || o.orderId }}</span>
-          <div class="ops">
+          <div class="ops" @click.stop>
             <van-button size="small" round plain icon="chat-o" @click="goChat(o.orderId)">沟通</van-button>
             <van-button size="small" round plain icon="location-o" @click="goMap(o.orderId)">地图</van-button>
             <van-button
@@ -299,6 +299,7 @@ onMounted(load);
 
 <style scoped>
 .delivering { min-height: 100vh; padding-bottom: calc(74px + env(safe-area-inset-bottom)); background: var(--rider-bg-page); }
+.order-card { cursor: pointer; }
 .rider-self-card {
   margin: 10px 12px 0; padding: 12px 14px; display: flex; align-items: center; gap: 10px;
   background: linear-gradient(135deg, var(--rider-primary-50) 0%, var(--rider-bg-card) 100%); border-radius: 16px;

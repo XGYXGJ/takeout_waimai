@@ -85,30 +85,30 @@
       </div>
 
       <el-table :data="campaigns" v-loading="loading" empty-text="暂无搜索关键词推广计划">
-        <el-table-column prop="keyword" label="关键词" min-width="130" />
-        <el-table-column label="单次点击价（平台统一）" width="175">
+        <el-table-column prop="keyword" label="关键词" min-width="112" show-overflow-tooltip />
+        <el-table-column label="单次点击价" width="146">
           <template #default="{ row }">
             <span class="tabular-nums" style="font-weight: 600; color: #ff6a00">¥{{ money(row.bid ?? rules.unitBid) }}</span>
-            <el-tag size="small" type="info" effect="plain" style="margin-left: 6px">平台统一定价</el-tag>
+            <el-tag size="small" type="info" effect="plain" style="margin-left: 5px">平台统价</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="日预算" width="110">
+        <el-table-column label="日预算" width="92">
           <template #default="{ row }"><span class="tabular-nums">¥{{ money(row.dailyBudget) }}</span></template>
         </el-table-column>
-        <el-table-column label="今日花费" width="110">
+        <el-table-column label="今日花费" width="92">
           <template #default="{ row }"><span class="tabular-nums">¥{{ money(row.todaySpent) }}</span></template>
         </el-table-column>
-        <el-table-column label="投放有效期" width="205">
+        <el-table-column label="投放有效期" width="184">
           <template #default="{ row }">
             <span class="tabular-nums">{{ row.startDate && row.endDate ? (row.startDate + ' ~ ' + row.endDate) : '长期有效' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="状态" width="88">
           <template #default="{ row }">
             <el-tag :type="campaignState(row).type" size="small">{{ campaignState(row).text }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="228" fixed="right">
+        <el-table-column label="操作" width="196" fixed="right">
           <template #default="{ row }">
             <el-button
               size="small"
