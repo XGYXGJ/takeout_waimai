@@ -37,6 +37,7 @@ export function useAnnouncementCenter(opts: AnnouncementCenterOptions) {
   let countdownTimer: number | null = null;
   let unmounted = false;
   let checkSeq = 0;
+  let inboxSeq = 0;
   let initializedPopupId: number | null = null;
 
   const inboxVisible = ref(false);
@@ -129,6 +130,7 @@ export function useAnnouncementCenter(opts: AnnouncementCenterOptions) {
   }
 
   async function loadInbox(silent = false) {
+    const seq = ++inboxSeq;
     if (opts.canFetch && !opts.canFetch()) {
       records.value = [];
       setUnread(0);
@@ -137,12 +139,13 @@ export function useAnnouncementCenter(opts: AnnouncementCenterOptions) {
     if (!silent) inboxLoading.value = true;
     try {
       const res: any = await opts.fetchList();
+      if (unmounted || seq !== inboxSeq) return;
       records.value = Array.isArray(res?.records) ? res.records : [];
       setUnread(Number(res?.unreadCount ?? records.value.filter((x) => !x.isRead).length));
     } catch {
       /* 静默 */
     } finally {
-      if (!silent) inboxLoading.value = false;
+      if (!silent && !unmounted && seq === inboxSeq) inboxLoading.value = false;
     }
   }
 

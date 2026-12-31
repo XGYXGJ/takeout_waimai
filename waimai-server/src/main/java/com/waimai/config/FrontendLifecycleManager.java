@@ -25,8 +25,8 @@ import java.util.List;
 @Order(1000)
 public class FrontendLifecycleManager implements ApplicationRunner {
 
-    /** 是否自动启动前端（生产环境置 false） */
-    @Value("${waimai.frontend.auto-start:true}")
+    /** 是否自动启动前端（默认 false，仅在 application-dev.yml 中显式开启） */
+    @Value("${waimai.frontend.auto-start:false}")
     private boolean autoStart;
 
     /** 四端 dev 端口，与各 app 的 vite.config.ts 保持一致 */
@@ -59,6 +59,10 @@ public class FrontendLifecycleManager implements ApplicationRunner {
 
         try {
             for (int port : PORTS) {
+                if (isPortInUse(port)) {
+                    log.info("[前端] 端口 {} 已被占用，跳过重复启动 {}", port, appNameByPort(port));
+                    continue;
+                }
                 Process p = startDevServer(webDir, port);
                 if (p != null) {
                     childProcesses.add(p);

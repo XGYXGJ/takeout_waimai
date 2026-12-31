@@ -879,10 +879,16 @@ class FullAuditP0P1FixTest {
         svc.blacklist("tok-abc", new java.util.Date(System.currentTimeMillis() + 60_000L));
         assertTrue(svc.isBlacklisted("tok-abc"));
 
-        // 默认 dev（failClosed=false）：未见过的 token 放行
-        assertFalse(svc.isBlacklisted("tok-unknown"));
+        // 默认安全（failClosed=true）：Redis 故障期未知 token 必须拒绝放行
+        assertTrue(svc.isBlacklisted("tok-unknown"));
+        assertTrue(svc.isRevokedByPasswordChange(1L, new java.util.Date()));
 
-        // 开启 prod failClosed=true：Redis 故障期未知 token 必须拒绝放行
+        // dev 环境显式关闭（failClosed=false）：未见过的 token 放行，已知本机黑名单仍拦截
+        ReflectionTestUtils.setField(svc, "failClosedOnRedisError", false);
+        assertFalse(svc.isBlacklisted("tok-unknown"));
+        assertTrue(svc.isBlacklisted("tok-abc"));
+
+        // 切回 prod failClosed=true：再次严格拦截
         ReflectionTestUtils.setField(svc, "failClosedOnRedisError", true);
         assertTrue(svc.isBlacklisted("tok-unknown"));
         assertTrue(svc.isRevokedByPasswordChange(1L, new java.util.Date()));

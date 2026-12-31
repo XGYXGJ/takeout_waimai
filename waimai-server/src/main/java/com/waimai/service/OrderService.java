@@ -83,7 +83,7 @@ public class OrderService {
             hotCache.evictAfterCommit("merchant:dash:" + merchantId);
             if (includeDetailAndListings) {
                 hotCache.evictAfterCommit("merchant:detail:" + merchantId);
-                hotCache.evictPrefixAfterCommit("merchant:home:", "merchant:list:");
+                hotCache.evictPrefixAfterCommit("merchant:home:", "merchant:list:", "hall:");
             }
         }
         hotCache.evictPrefixAfterCommit("admin:dashboard", "admin:income:", "admin:riders:");

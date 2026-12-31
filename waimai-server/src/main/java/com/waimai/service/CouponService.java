@@ -256,6 +256,9 @@ public class CouponService {
         if (!expiredIds.isEmpty()) {
             userCouponMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<UserCoupon>()
                     .set("status", 2).in("id", expiredIds).eq("status", 0));
+            if (hotCache != null && userId != null) {
+                hotCache.evict("coupon:hall:u:" + userId);
+            }
         }
         return Map.of("records", records);
     }

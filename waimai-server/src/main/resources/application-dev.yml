@@ -22,3 +22,11 @@ logging:
   level:
     # 关闭高开销同步逐行 SQL 结果刷屏日志（排查 SQL 时可临时改回 debug）
     com.waimai.mapper: warn
+
+waimai:
+  frontend:
+    auto-start: true
+  deps:
+    auto-start: true
+  security:
+    token-blacklist-fail-closed: false

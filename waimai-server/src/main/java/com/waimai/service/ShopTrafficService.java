@@ -116,6 +116,9 @@ public class ShopTrafficService {
             trafficMapper.insert(ev);
             accepted.add(ev);
         }
+        if (!accepted.isEmpty() && hotCache != null) {
+            hotCache.evictPrefixAfterCommit("traffic:");
+        }
         return accepted;
     }
 
@@ -147,6 +150,9 @@ public class ShopTrafficService {
             ev.setAmount(order.getPayAmount());
             ev.setCreatedAt(order.getCreatedAt() != null ? order.getCreatedAt() : LocalDateTime.now());
             trafficMapper.insert(ev);
+            if (hotCache != null) {
+                hotCache.evictPrefixAfterCommit("traffic:");
+            }
         } catch (Exception e) {
             log.warn("recordOrderConversion failed for order {}: {}", order.getId(), e.getMessage());
         }

@@ -16,6 +16,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -266,11 +268,29 @@ public class TrackService {
             if (batch.size() >= 500) break;
         }
         batch.forEach(riderLocationMapper::insert);
-        // 清理本机缓冲中已成功归档的旧点，避免内存滞留
+        // 仅在无其他在途并单时，延迟至事务提交后清理本机离线缓冲，防止回滚丢点或误删并单的未归档轨迹
         if (!batch.isEmpty() && localBuf != null) {
             final long watermark = maxArchivedTs;
-            localBuf.removeIf(p -> p.ts() <= watermark);
-            if (localBuf.isEmpty()) localTrackBuffer.remove(riderId, localBuf);
+            Long otherActive = ordersMapper.selectCount(new QueryWrapper<Orders>()
+                    .eq("rider_id", riderId)
+                    .ne("id", orderId)
+                    .in("status", List.of("ACCEPTED", "WAITING_PICKUP", "DELIVERING")));
+            if (otherActive == null || otherActive == 0L) {
+                Runnable cleanup = () -> {
+                    localBuf.removeIf(p -> p.ts() <= watermark);
+                    if (localBuf.isEmpty()) localTrackBuffer.remove(riderId, localBuf);
+                };
+                if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            cleanup.run();
+                        }
+                    });
+                } else {
+                    cleanup.run();
+                }
+            }
         }
         return batch.size();
     }

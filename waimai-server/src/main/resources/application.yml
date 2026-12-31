@@ -68,14 +68,14 @@ waimai:
       connect-timeout-ms: 3000
       read-timeout-ms: 15000
   frontend:
-    # 后端启动后自动拉起四端前端 dev server，后端关闭时自动停止（Windows/macOS/Linux 通用）
-    auto-start: true
+    # 后端启动后自动拉起四端前端 dev server（默认关闭，仅在 application-dev.yml 开启）
+    auto-start: false
   deps:
     # 后端启动「前置」阶段（Spring 容器 refresh 之前）就把 docker 依赖拉起来，后端关闭时一起停止，
     # 这样在 IDEA 里启动 WaimaiApplication 就等于启动全部功能，而且不会有启动期连接报错。
     # 需要 Docker Desktop 已启动；Docker 没起来只会告警，不影响后端本身启动。
-    # 生产环境（server 跑在容器里）请置 false，容器编排交给 docker compose / K8s
-    auto-start: true
+    # 公共配置默认关闭，仅在 application-dev.yml 中开启；生产环境容器编排交给 docker compose / K8s
+    auto-start: false
     # 需要接管的 compose 服务名；AI 能力已内置在 Java 后端，仅需 Redis + RabbitMQ；
     # MySQL 是本机 Windows 服务（3306），不由 docker 管理（见下面的 check-database）
     services: redis,rabbitmq

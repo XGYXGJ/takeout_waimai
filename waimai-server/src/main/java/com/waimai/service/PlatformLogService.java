@@ -93,6 +93,9 @@ public class PlatformLogService {
             row.setIp(truncate(normalizeIp(ip), 64));
             row.setCreatedAt(LocalDateTime.now());
             platformLogMapper.insert(row);
+            if (hotCache != null) {
+                hotCache.evictPrefix("plog:overview:");
+            }
         } catch (Exception e) {
             log.debug("[PlatformLog] 写入跳过 action={} path={}: {}", action, path, e.getMessage());
         }

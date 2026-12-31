@@ -637,7 +637,7 @@ public class DependencyLifecycleManager {
             int databasePort = matched && matcher.group(2) != null ? Integer.parseInt(matcher.group(2)) : 3306;
 
             return new Config(
-                    env.getProperty("waimai.deps.auto-start", Boolean.class, Boolean.TRUE),
+                    env.getProperty("waimai.deps.auto-start", Boolean.class, Boolean.FALSE),
                     env.getProperty("waimai.deps.services", "redis,rabbitmq"),
                     env.getProperty("waimai.deps.compose-file", ""),
                     env.getProperty("waimai.deps.ai-health-url", aiBaseUrl + "/health"),

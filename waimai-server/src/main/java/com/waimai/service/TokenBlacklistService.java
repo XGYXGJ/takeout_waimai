@@ -31,8 +31,8 @@ public class TokenBlacklistService {
 
     private final StringRedisTemplate redis;
 
-    @Value("${waimai.security.token-blacklist-fail-closed:false}")
-    private boolean failClosedOnRedisError = false;
+    @Value("${waimai.security.token-blacklist-fail-closed:true}")
+    private boolean failClosedOnRedisError = true;
 
     /** 本机内存兜底表（tokenHash -> 过期时间戳 ms），防止单机 Redis 瞬时抖动放行已登出 token */
     private final ConcurrentHashMap<String, Long> localBlacklist = new ConcurrentHashMap<>();
